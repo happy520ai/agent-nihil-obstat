@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runAudit } from '../../src/audit/index.ts';
+import { createOsvOnlineScanner } from '../../src/audit/osv.ts';
 import { packageEntries, scanDrift } from '../../src/audit/drift.ts';
 import { loadGovernancePolicy, scanGovernance } from '../../src/audit/governance.ts';
-import { AuditInputError, type AuditFinding, type AuditGraphView, type GovernancePolicy } from '../../src/audit/types.ts';
+import { AuditInputError, type AuditFinding, type AuditGraphView, type GovernancePolicy, type OnlineScannerRequest } from '../../src/audit/types.ts';
 
 async function temp(prefix: string): Promise<string> { return mkdtemp(join(tmpdir(), prefix)); }
 
@@ -19,6 +20,98 @@ async function write(root: string, path: string, source: string): Promise<void> 
 async function writeJson(root: string, path: string, value: unknown): Promise<void> {
   await write(root, path, JSON.stringify(value));
 }
+
+test('OSV scanner batches locked npm packages and maps vulnerability metadata without external requests', async () => {
+  let requestUrl = '';
+  let requestBody: unknown;
+  const scanner = createOsvOnlineScanner(async (input, init) => {
+    requestUrl = String(input);
+    requestBody = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({
+      results: [{ vulns: [{ id: 'GHSA-abcd-1234-efgh', database_specific: { severity: 'HIGH' } }] }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  });
+  const findings = await scanner({
+    scope: 'deps', confirm: true, root: '/fixture',
+    packages: [
+      { name: 'alpha', version: '1.2.3' },
+      { name: 'alpha', version: '1.2.3' },
+      { name: 'alpha', version: 'unknown' },
+    ],
+  });
+
+  assert.equal(requestUrl, 'https://api.osv.dev/v1/querybatch');
+  assert.deepEqual(requestBody, { queries: [{ package: { name: 'alpha', ecosystem: 'npm' }, version: '1.2.3' }] });
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0]?.rule, 'osv/GHSA-abcd-1234-efgh');
+  assert.equal(findings[0]?.severity, 'high');
+  assert.match(findings[0]?.fingerprint ?? '', /^[a-f0-9]{64}$/);
+
+  const emptyScanner = createOsvOnlineScanner(async () => { throw new Error('must not fetch for an empty package list'); });
+  assert.deepEqual(await emptyScanner({ scope: 'deps', confirm: true, root: '/fixture', packages: [] }), []);
+});
+
+test('OSV scanner reports failed requests without returning partial findings', async () => {
+  const scanner = createOsvOnlineScanner(async () => new Response('unavailable', { status: 503 }));
+  await assert.rejects(scanner({ scope: 'deps', confirm: true, root: '/fixture', packages: [{ name: 'alpha', version: '1.2.3' }] }), /HTTP 503/);
+});
+
+test('OSV scanner keeps a conservative severity when the batch omits a rating', async () => {
+  const scanner = createOsvOnlineScanner(async () => new Response(JSON.stringify({
+    results: [{
+      vulns: [
+        { id: 'CVE-2024-0002', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }] },
+        { id: 'CVE-2024-0003' },
+      ],
+    }],
+  }), { status: 200 }));
+  const findings = await scanner({
+    scope: 'deps', confirm: true, root: '/fixture',
+    packages: [{ name: 'alpha', version: '1.2.3' }],
+  });
+  // A CVSS vector is not a base score, so both entries keep the existing default.
+  assert.deepEqual(findings.map((finding) => finding.severity), ['medium', 'medium']);
+
+  const clean = createOsvOnlineScanner(async () => new Response(JSON.stringify({ results: [{}] }), { status: 200 }));
+  assert.deepEqual(
+    await clean({ scope: 'deps', confirm: true, root: '/fixture', packages: [{ name: 'alpha', version: '1.2.3' }] }),
+    [],
+    'an empty result object is the documented "no vulnerabilities" shape',
+  );
+});
+
+test('OSV scanner rejects malformed or misaligned batches instead of reporting zero vulnerabilities', async () => {
+  const request: OnlineScannerRequest = {
+    scope: 'deps', confirm: true, root: '/fixture',
+    packages: [{ name: 'alpha', version: '1.2.3' }, { name: 'beta', version: '2.0.0' }],
+  };
+  const respond = (body: unknown) => createOsvOnlineScanner(async () => new Response(JSON.stringify(body), { status: 200 }));
+
+  await assert.rejects(respond({ results: [{}] })(request), /1 results for 2 queries/);
+  await assert.rejects(respond({ results: [{}, {}, {}] })(request), /3 results for 2 queries/);
+  await assert.rejects(respond({ results: [{ vulns: {} }, {}] })(request), /malformed vulnerabilities at index 0/);
+  await assert.rejects(respond({ results: [null, {}] })(request), /malformed result at index 0/);
+  await assert.rejects(respond({ results: [{ vulns: [null] }, {}] })(request), /malformed vulnerability at index 0/);
+  await assert.rejects(respond({ results: [{ vulns: [{ severity: [] }] }, {}] })(request), /vulnerability without a usable id/);
+  await assert.rejects(respond({ nope: true })(request), /invalid batch response/);
+});
+
+test('OSV scanner splits batches at the API limit and keeps results aligned', async () => {
+  const calls: number[] = [];
+  const scanner = createOsvOnlineScanner(async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { queries: Array<{ package: { name: string } }> };
+    calls.push(body.queries.length);
+    const results = body.queries.map((query) => (
+      query.package.name === 'pkg-1000' ? { vulns: [{ id: 'CVE-2024-1000' }] } : {}
+    ));
+    return new Response(JSON.stringify({ results }), { status: 200 });
+  });
+  const packages = Array.from({ length: 1001 }, (_, index) => ({ name: `pkg-${index}`, version: '1.0.0' }));
+  const findings = await scanner({ scope: 'deps', confirm: true, root: '/fixture', packages });
+  assert.deepEqual(calls, [1000, 1]);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0]?.rule, 'osv/CVE-2024-1000');
+});
 
 function graph(
   edges: Array<{ from: string; to: string }>,

@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { runCli } from '../../src/surface/cli.ts';
+import type { OnlineScanner } from '../../src/audit/types.ts';
 
 function initGitProject(root: string): void {
   writeFileSync(join(root, '.gitignore'), '.ano/\n');
@@ -98,6 +99,50 @@ test('T-153 CLI 参数/标志错误出口返回 2 且不落盘', async (t) => {
   const missingScope = await runCli(['audit']);
   assert.equal(missingScope.code, 2);
   assert.match(missingScope.output, /requires a scope/u);
+});
+
+test('CLI injects the OSV scanner only for deps scope and rejects unknown audit flags', async (t) => {
+  const root = rootFor(t);
+  initGitProject(root);
+  writeFileSync(join(root, 'package-lock.json'), JSON.stringify({
+    lockfileVersion: 3,
+    packages: { 'node_modules/alpha': { name: 'alpha', version: '1.2.3' } },
+  }));
+
+  let calls = 0;
+  const observed: string[][] = [];
+  const scanner: OnlineScanner = async (request) => {
+    calls += 1;
+    observed.push(request.packages.map((pkg) => `${pkg.name}@${pkg.version}`));
+    return [];
+  };
+
+  const deps = await runCli(['audit', 'deps', '--online', '--confirm', '--root', root], { auditOnlineScanner: scanner });
+  assert.equal(deps.code, 0, deps.output);
+  assert.equal(calls, 1);
+  assert.deepEqual(observed, [['alpha@1.2.3']]);
+  const depsResult = JSON.parse(deps.output) as { scope: string; network: { performed: boolean } };
+  assert.equal(depsResult.scope, 'deps');
+  assert.equal(depsResult.network.performed, true);
+
+  const security = await runCli(['audit', 'security', '--online', '--confirm', '--root', root], { auditOnlineScanner: scanner });
+  assert.equal(security.code, 0, security.output);
+  assert.equal(calls, 1, 'a non-deps scope must not receive the OSV scanner');
+  const securityResult = JSON.parse(security.output) as {
+    network: { performed: boolean; refused?: string };
+    degraded: string[];
+  };
+  assert.equal(securityResult.network.performed, false);
+  assert.equal(securityResult.network.refused, 'not-configured');
+  assert.ok(securityResult.degraded.includes('online-scanner-not-configured'));
+
+  const badFlag = await runCli(['audit', 'deps', '--nope', '--root', root], { auditOnlineScanner: scanner });
+  assert.equal(badFlag.code, 2);
+  assert.match(badFlag.output, /audit does not accept --nope/u);
+
+  const flagInsteadOfScope = await runCli(['audit', '--online', '--confirm', '--root', root], { auditOnlineScanner: scanner });
+  assert.equal(flagInsteadOfScope.code, 2);
+  assert.match(flagInsteadOfScope.output, /requires a scope/u);
 });
 
 test('T-153 clients install/restore 文本渲染、dry-run 退出码与幂等', async (t) => {
