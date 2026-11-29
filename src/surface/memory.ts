@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { lstat, readdir, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { resolveProjectScan } from '../core/project-scan.ts';
 import { canonicalJson } from '../ledger/event.ts';
 import type { Ledger, LedgerNote } from '../ledger/ledger.ts';
 import { replayLedger } from '../ledger/replay.ts';
@@ -655,7 +656,12 @@ async function requireProjectRoot(path: string): Promise<string> {
     const code = (error as NodeJS.ErrnoException).code;
     throw new Error(code === 'ENOENT' ? `Project root does not exist: ${root}` : `Cannot read project root ${root}: ${code ?? 'unknown error'}`);
   }
-  if (!entries.includes('package.json')) throw new Error(`No package.json at ${root}`);
+  if (!entries.includes('package.json')) {
+    if (!isGitWorkTree(root)) throw new Error(`No package.json at ${root}`);
+    // A valid PM/Git root may keep its Node manifests in nested packages.
+    const scan = await resolveProjectScan({ startRoot: root, requireGit: true, allowMissingPmRoot: true });
+    return scan.pmRoot;
+  }
   if (!isGitWorkTree(root)) throw new Error(`A Git work tree is required at ${root}`);
   return root;
 }

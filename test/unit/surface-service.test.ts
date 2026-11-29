@@ -401,6 +401,23 @@ test('brief binds PM and graph roots to the repository root for a nested package
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('recall resolves a nested Node package up to its repository root', async () => {
+  const root = await nestedGitProject();
+  try {
+    assert.equal(existsSync(join(root, 'package.json')), false);
+    for (const withPm of [true, false]) {
+      if (!withPm) await rm(join(root, '.pm'), { recursive: true, force: true });
+      for (const inputRoot of [root, join(root, 'server')]) {
+        const result = await recall(inputRoot, {});
+        assert.equal(result.status, 'not_configured');
+        assert.deepEqual(result.hits, []);
+      }
+    }
+    assert.equal(existsSync(join(root, '.ano/cache/history.db')), false);
+    assert.equal(existsSync(join(root, 'server/.ano')), false);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('rebuildGraph reports timeout and keeps the previous snapshot instead of files=0', async () => {
   const root = await gitProject();
   try {

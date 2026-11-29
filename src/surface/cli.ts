@@ -4,6 +4,8 @@ import { readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { auditSurface, brief, clientAccessPlanReport, clientDoctorReport, clientDoctorSingle, clientInstallSurface, clientRestoreSurface, createClientAuthorization, cutoverConfirmSurface, cutoverStatusSurface, defaultRoot, explore, migrateApplySurface, migrateBackupSurface, migrateBackupsSurface, migratePlanSurface, migrateReconcileSurface, migrateRestoreSurface, note, noteRelate, noteRevise, recall, recallProbe, rebuildGraph, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface, type ClientSurfaceEnvironment, type RecallProbeSurfaceInput } from './service.ts';
+import { createOsvOnlineScanner } from '../audit/osv.ts';
+import type { OnlineScanner } from '../audit/types.ts';
 import { doctor } from './doctor.ts';
 import { decidePreTool } from '../hooks/pre-tool.ts';
 import { readConfig } from '../core/config.ts';
@@ -261,6 +263,8 @@ export interface CliContext {
   invokedPath?: string;
   /** T-166 test seam: stdin supplier for `ano hook`; defaults to process.stdin. */
   hookStdin?: () => Promise<string>;
+  /** Test seam: replaces the OSV scanner injected for `audit deps --online --confirm`. */
+  auditOnlineScanner?: OnlineScanner;
 }
 const json = (value: unknown): { code: number; output: string } => ({ code: 0, output: JSON.stringify(value, null, 2) + '\n' });
 
@@ -1130,12 +1134,20 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     return json(await verifySurface(root, { task_id: ownArgs[1], argv: command, test_files: testFiles, ...(tier !== undefined ? { tier } : {}) }));
   }
   if (ownArgs[0] === 'audit') {
+    const unknown = unknownFlag(ownArgs, ['--root', '--online', '--confirm']);
+    if (unknown) return { code: 2, output: `audit does not accept ${unknown}\n` };
     const scope = ownArgs[1];
-    if (!scope) return { code: 2, output: 'audit requires a scope: drift, security, license, governance or deps\n' };
+    if (!scope || scope.startsWith('--')) return { code: 2, output: 'audit requires a scope: drift, security, license, governance or deps\n' };
     const online = hasFlag(ownArgs, '--online');
     const confirm = hasFlag(ownArgs, '--confirm');
     if (online && !confirm) return { code: 2, output: 'Network-backed audit requires --confirm; the default is deny.\n' };
-    return json(await auditSurface(root, { scope, online, confirm }));
+    // OSV only answers npm package queries, so only `deps` gets a scanner.
+    // Other scopes keep `network.performed=false` and refuse explicitly rather
+    // than claiming a request happened.
+    const onlineScanner = online && scope === 'deps'
+      ? (context.auditOnlineScanner ?? createOsvOnlineScanner())
+      : undefined;
+    return json(await auditSurface(root, { scope, online, confirm }, onlineScanner ? { onlineScanner } : {}));
   }
   if (ownArgs[0] === 'doctor' && ownArgs[1] === 'clients') {
     const parsed = parseClientProbeFlags(ownArgs, ['--root', '--home', '--env', '--probe-path', '--timeout-ms', '--json', '--plan', '--all']);

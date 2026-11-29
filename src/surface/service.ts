@@ -21,7 +21,7 @@ import type { Freshness } from '../structure/types.ts';
 import { impact } from '../gate/blast.ts';
 import { verifyTask, type VerifyStructureOptions } from '../gate/verify.ts';
 import { gitTouchedFiles } from '../core/git.ts';
-import { AUDIT_SCOPES, type AuditContext, type AuditResult, type AuditScope } from '../audit/types.ts';
+import { AUDIT_SCOPES, type AuditContext, type AuditResult, type AuditScope, type OnlineScanner } from '../audit/types.ts';
 import { runAudit } from '../audit/index.ts';
 import { toolCatalog } from './tool-catalog.ts';
 import {
@@ -49,6 +49,7 @@ import { verifyReleaseSurface } from './readiness.ts';
 import { buildMemoryBrief, type MemoryBriefStructure } from '../memory/brief.ts';
 import { buildSessionContinuity } from '../memory/session-continuity.ts';
 import { compactBrief } from '../memory/brief-compact.ts';
+import { projectBriefTasks } from './brief-verdict.ts';
 import { anchorSourceFromFileSystem, type MemoryAnchor } from '../memory/anchor.ts';
 import { anchorProbeSnapshotSampler } from './anchor-probe.ts';
 import { connectionStatus, type ConnectionStatus, type ConnectedTask, type ConnectionSummary } from '../connect/index.ts';
@@ -325,6 +326,14 @@ export async function brief(
       ...(note.anchor ? { anchor: note.anchor as unknown as MemoryAnchor } : {}),
     }));
     const nativeTasks = ledger.getTasks();
+    // UP0-ANO-BRIEF: the full Gate verdict (graph caveats + blast-radius file
+    // lists, ~1.5MB per done task on a real project) is not serialized into the
+    // brief payload; `tasks[].verdict` carries only status/level/evidenceId/
+    // freshness plus blastRadius counts, and the full verdict/evidence stays
+    // recallable by evidence_id from the ledger (getEvidence/listEvidence, also
+    // behind verify). This is a projection of the same stored rows: the ledger
+    // persistence and Gate acceptance semantics are untouched.
+    const briefTasks = projectBriefTasks(nativeTasks);
     const memory = buildMemoryBrief({
       notes: briefNotes,
       // The graph snapshot's symbol table backs symbol-id/qualified-name
@@ -347,7 +356,7 @@ export async function brief(
       }
     }
     const base: Record<string, unknown> = {
-      phase: 'P7', tools: toolCatalog.map((tool) => tool.name), tasks: nativeTasks, touched,
+      phase: 'P7', tools: toolCatalog.map((tool) => tool.name), tasks: briefTasks, touched,
       memory,
       last_sessions: lastSessions,
       graph: {
@@ -1266,7 +1275,7 @@ export async function verifySurface(root: string, input: Record<string, unknown>
  * `graph` only for governance (reusing the persisted Structure graph). No
  * network request is possible without an injected scanner plus confirm=true.
  */
-export async function auditSurface(root: string, input: Record<string, unknown>): Promise<AuditResult> {
+export async function auditSurface(root: string, input: Record<string, unknown>, options: { onlineScanner?: OnlineScanner } = {}): Promise<AuditResult> {
   const projectRoot = await existingProjectRoot(root);
   const scope = typeof input.scope === 'string' ? input.scope as AuditScope : undefined;
   if (!scope || !AUDIT_SCOPES.includes(scope)) throw new Error(`audit requires one of: ${AUDIT_SCOPES.join(', ')}`);
@@ -1287,7 +1296,7 @@ export async function auditSurface(root: string, input: Record<string, unknown>)
       scope,
       online: input.online === true,
       confirm: input.confirm === true,
-      context,
+      context: options.onlineScanner ? { ...context, onlineScanner: options.onlineScanner } : context,
     });
   } finally { ledger?.close(); graph?.close(); }
 }

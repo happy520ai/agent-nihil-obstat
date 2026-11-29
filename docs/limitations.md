@@ -29,6 +29,15 @@
 - 持久 Memory 与可重建会话历史不同；未验证 provider 不宣称支持。
 - Gate 证据的“身份”由 `verification` 元数据形状表达，不是密码学签名；账本边界阻断的是无证据 done / 自报 verdict / 源码已变，不替代 Gate 沙箱。
 
+## 文件锁恢复边界（T-196 / T-197）
+
+- 新租约记录 `version=2` 与 OS 进程实例身份，不再把「PID 仍存在」等同于原持有者仍存活。Windows 使用进程创建时间，Linux 使用 boot ID + `/proc/<pid>/stat` 的启动 tick，macOS 使用进程启动时间；外部探测命令单次最多 2 秒，仅缓存当前进程的成功身份。当前现场验收为 Windows，Linux/macOS 不因此升级为现场已验证。
+- 超过 `staleAfterMs`（默认 60 秒）且能证明原进程已退出或 PID 已被另一实例复用，才在复核文件身份与内容未变后把旧租约原样隔离为 `.reclaimed` 并重试；不终止该 PID 对应的进程。旧格式缺少实例身份时，须同时满足租约时间、文件修改时间均早于 OS 进程启动时间至少 2 秒，才认定 PID 复用；仅修改 JSON 时间或仅看锁龄不够。
+- 真实活锁不因超龄被抢占。权限不足、身份探测失败、不支持的平台/租约版本、损坏或无法读取的元数据保持 `unknown` 并保守阻塞。`LOCK_TIMEOUT.owner` 给出 `identity`（matching/reused/dead/unknown）与 `recovery`（wait/retry/manual-verification），不暴露 token 或原始实例身份。`brief` / compact 沿用 T-196 的「任务恢复不可用」降级，不伪造空任务；竞争等待仍使用调用方的有界 timeout，首次 OS 身份探测可另加最多 2 秒。
+- **人工恢复不是自动强抢**：遇到 `manual-verification`，须先获得维护操作授权并确认该项目的所有 ANO 写入者均已退出，再备份并仅隔离诊断指向的那个锁文件，之后重试；不要按 PID 终止无关进程，不要批量删除超龄锁，不要删除账本、事件段或数据库。没有 `force-unlock` 命令。隔离证据不自动清理。
+- 文件复核与 rename 不是 OS 级条件原子操作；不宣称防御同用户恶意路径替换、跨机/网络文件系统协调、任意时钟篡改或新旧版本混跑下的所有竞争。多进程互斥与 token 释放保护保留，现场已启动的旧 MCP 进程须在用户控制下重启后才使用新实现。
+
+
 ## 范围限制
 
 - 默认结构语言仅 TS/JS；Python L0/L1 仅有隔离与夹具证据且开关默认关闭，真实项目未验收；不提供 Rust 内核和 codegraph 全语言能力。

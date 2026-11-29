@@ -1,7 +1,8 @@
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { readProcessIdentity, type ProcessIdentity } from './process-identity.ts';
 
 export interface LockOptions { timeoutMs?: number; staleAfterMs?: number }
 export interface LockOwnerDiagnostic {
@@ -10,6 +11,8 @@ export interface LockOwnerDiagnostic {
   readonly ageMs: number | null;
   readonly alive: boolean | null;
   readonly metadata: 'readable' | 'invalid' | 'unreadable' | 'missing';
+  readonly identity: 'matching' | 'reused' | 'dead' | 'unknown';
+  readonly recovery: 'wait' | 'retry' | 'manual-verification';
 }
 export class FileLockTimeoutError extends Error {
   readonly code = 'LOCK_TIMEOUT';
@@ -18,7 +21,7 @@ export class FileLockTimeoutError extends Error {
   readonly waitedMs: number;
   readonly owner: LockOwnerDiagnostic;
   constructor(path: string, timeoutMs: number, waitedMs: number, owner: LockOwnerDiagnostic) {
-    super(`Timed out acquiring lock ${path} after ${waitedMs}ms (timeout=${timeoutMs}ms; owner pid=${owner.pid ?? 'unknown'}, startedAt=${owner.startedAt ?? 'unknown'}, ageMs=${owner.ageMs ?? 'unknown'}, alive=${owner.alive ?? 'unknown'}, metadata=${owner.metadata})`);
+    super(`Timed out acquiring lock ${path} after ${waitedMs}ms (timeout=${timeoutMs}ms; owner pid=${owner.pid ?? 'unknown'}, startedAt=${owner.startedAt ?? 'unknown'}, ageMs=${owner.ageMs ?? 'unknown'}, alive=${owner.alive ?? 'unknown'}, metadata=${owner.metadata}, identity=${owner.identity}, recovery=${owner.recovery})`);
     this.name = 'FileLockTimeoutError';
     this.path = path;
     this.timeoutMs = timeoutMs;
@@ -27,26 +30,61 @@ export class FileLockTimeoutError extends Error {
   }
 }
 function code(error: unknown): string | undefined { return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined; }
-function alive(pid: unknown): boolean {
-  if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return false;
+function alive(pid: number): boolean | null {
   try { process.kill(pid, 0); return true; } catch (error) {
-    // EPERM means the process exists but belongs to another user; treating it
-    // as dead would let us steal a live owner's lease.
-    return code(error) === 'EPERM';
+    // Only ESRCH proves absence. Permission and unexpected failures cannot
+    // authorize stealing a live owner's lease.
+    if (code(error) === 'ESRCH') return false;
+    return code(error) === 'EPERM' ? true : null;
   }
 }
-function ownerDiagnostic(path: string): LockOwnerDiagnostic {
-  const unknown = { pid: null, startedAt: null, ageMs: null, alive: null };
-  let raw: string;
-  try { raw = readFileSync(path, 'utf8'); }
-  catch (error) { return { ...unknown, metadata: code(error) === 'ENOENT' ? 'missing' : 'unreadable' }; }
-  let value: unknown;
-  try { value = JSON.parse(raw); } catch { return { ...unknown, metadata: 'invalid' }; }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return { ...unknown, metadata: 'invalid' };
-  const metadata = value as { pid?: unknown; startedAt?: unknown };
-  const pid = typeof metadata.pid === 'number' && Number.isInteger(metadata.pid) && metadata.pid > 0 ? metadata.pid : null;
-  const startedAt = typeof metadata.startedAt === 'number' && Number.isFinite(metadata.startedAt) && metadata.startedAt >= 0 ? metadata.startedAt : null;
-  return { pid, startedAt, ageMs: startedAt === null ? null : Math.max(0, Date.now() - startedAt), alive: pid === null ? null : alive(pid), metadata: 'readable' };
+interface Snapshot {
+  raw: string;
+  dev: number;
+  ino: number;
+  mtimeMs: number;
+  size: number;
+  diagnostic: LockOwnerDiagnostic;
+  processIdentity: string | null;
+  version: unknown;
+}
+const unknownOwner: LockOwnerDiagnostic = { pid: null, startedAt: null, ageMs: null, alive: null, metadata: 'unreadable', identity: 'unknown', recovery: 'manual-verification' };
+function snapshot(path: string): Snapshot {
+  const fd = openSync(path, 'r');
+  try {
+    const raw = readFileSync(fd, 'utf8');
+    const stat = fstatSync(fd);
+    let value: unknown;
+    try { value = JSON.parse(raw); } catch { value = null; }
+    const result: Snapshot = { raw, dev: stat.dev, ino: stat.ino, mtimeMs: stat.mtimeMs, size: stat.size,
+      diagnostic: { ...unknownOwner, metadata: 'invalid' }, processIdentity: null, version: undefined };
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return result;
+    const metadata = value as { pid?: unknown; startedAt?: unknown; processIdentity?: unknown; version?: unknown };
+    const pid = typeof metadata.pid === 'number' && Number.isSafeInteger(metadata.pid) && metadata.pid > 0 ? metadata.pid : null;
+    const startedAt = typeof metadata.startedAt === 'number' && Number.isFinite(metadata.startedAt) && metadata.startedAt >= 0 ? metadata.startedAt : null;
+    result.diagnostic = { ...unknownOwner, pid, startedAt, ageMs: startedAt === null ? null : Math.max(0, Date.now() - startedAt), metadata: 'readable' };
+    result.processIdentity = typeof metadata.processIdentity === 'string' && metadata.processIdentity.length > 0 ? metadata.processIdentity : null;
+    result.version = metadata.version;
+    return result;
+  } finally { closeSync(fd); }
+}
+function ownerDiagnostic(owner: Snapshot, probe: (pid: number) => ProcessIdentity | null): LockOwnerDiagnostic {
+  const diagnostic = owner.diagnostic;
+  if (diagnostic.pid === null || (owner.version !== undefined && owner.version !== 2)) return diagnostic;
+  const running = alive(diagnostic.pid);
+  if (running === false) return { ...diagnostic, alive: false, identity: 'dead', recovery: 'retry' };
+  if (running === null) return diagnostic;
+  const observed = probe(diagnostic.pid);
+  let identity: LockOwnerDiagnostic['identity'] = 'unknown';
+  if (observed && owner.version === 2 && owner.processIdentity !== null) identity = observed.key === owner.processIdentity ? 'matching' : 'reused';
+  // Legacy leases have no instance key. Both independent timestamps must
+  // predate the OS process start, with a margin for filesystem/OS precision.
+  else if (owner.version === undefined && observed?.startedAt !== null && observed?.startedAt !== undefined && diagnostic.startedAt !== null
+    && observed.startedAt > diagnostic.startedAt + 2_000 && observed.startedAt > owner.mtimeMs + 2_000) identity = 'reused';
+  return { ...diagnostic, alive: true, identity, recovery: identity === 'reused' ? 'retry' : identity === 'matching' ? 'wait' : 'manual-verification' };
+}
+function sameSnapshot(left: Snapshot, right: Snapshot): boolean {
+  return left.dev === right.dev && left.ino === right.ino && left.mtimeMs === right.mtimeMs && left.size === right.size && left.raw === right.raw;
 }
 interface Lease { release: () => void }
 // Share acquisition/reclamation semantics; only the wait strategy differs.
@@ -55,13 +93,22 @@ function* acquire(path: string, options: LockOptions): Generator<number, Lease, 
   const staleAfter = options.staleAfterMs ?? 60_000;
   if (!Number.isFinite(timeout) || timeout < 0 || !Number.isFinite(staleAfter) || staleAfter < 0) throw new RangeError('Lock durations must be finite non-negative numbers');
   mkdirSync(dirname(path), { recursive: true });
+  const ownIdentity = readProcessIdentity(process.pid);
   const started = Date.now();
   const token = randomUUID();
+  const probes = new Map<string, ProcessIdentity | null>();
+  const probe = (pid: number, raw: string): ProcessIdentity | null => {
+    if (pid === process.pid) return ownIdentity;
+    // Reuse a probe only for this exact lease, never for a later owner of the
+    // same PID observed while waiting.
+    if (!probes.has(raw)) probes.set(raw, readProcessIdentity(pid, Math.min(2_000, Math.max(1, timeout - (Date.now() - started)))));
+    return probes.get(raw) ?? null;
+  };
   for (;;) {
     let fd: number | undefined;
     try {
       fd = openSync(path, 'wx');
-      writeFileSync(fd, JSON.stringify({ token, pid: process.pid, startedAt: Date.now() }));
+      writeFileSync(fd, JSON.stringify({ version: 2, token, pid: process.pid, startedAt: Date.now(), processIdentity: ownIdentity?.key ?? null }));
       fsyncSync(fd);
       let owned = true;
       return { release: () => {
@@ -76,22 +123,30 @@ function* acquire(path: string, options: LockOptions): Generator<number, Lease, 
       if (fd !== undefined) closeSync(fd);
       fd = undefined;
       if (code(error) !== 'EEXIST') throw error;
-      const waitedMs = Math.max(0, Date.now() - started);
-      if (waitedMs >= timeout) throw new FileLockTimeoutError(path, timeout, waitedMs, ownerDiagnostic(path));
+      let owner: Snapshot | undefined;
+      let diagnostic: LockOwnerDiagnostic;
       try {
-        const metadata = JSON.parse(readFileSync(path, 'utf8')) as { pid?: number; startedAt?: number };
-        // Never steal a live owner's lock, even when it has exceeded a duration hint.
-        if (!alive(metadata.pid) && typeof metadata.startedAt === 'number' && Date.now() - metadata.startedAt > staleAfter) {
-          renameSync(path, `${path}.${token}.reclaimed`);
-        }
-      } catch (lockError) {
-        if (code(lockError) === 'ENOENT') continue;
-        try {
-          // A truncated/corrupt lock can only be quarantined after a grace period,
-          // never treated as permission for two active writers to overlap.
-          if (Date.now() - statSync(path).mtimeMs > staleAfter) renameSync(path, `${path}.${token}.corrupt`);
-        } catch (statError) { if (code(statError) === 'ENOENT') continue; }
+        const current = snapshot(path);
+        owner = current;
+        diagnostic = ownerDiagnostic(current, pid => probe(pid, current.raw));
       }
+      catch (lockError) {
+        if (code(lockError) === 'ENOENT') continue;
+        diagnostic = { ...unknownOwner };
+      }
+      const waitedMs = Math.max(0, Date.now() - started);
+      if (waitedMs >= timeout) throw new FileLockTimeoutError(path, timeout, waitedMs, diagnostic);
+      if (owner && (diagnostic.identity === 'dead' || diagnostic.identity === 'reused') && diagnostic.ageMs !== null && diagnostic.ageMs > staleAfter) {
+        try {
+          // OS probing can take time. Never act on metadata that changed while
+          // it ran, and keep the abandoned lease intact as recovery evidence.
+          if (!sameSnapshot(owner, snapshot(path))) continue;
+          renameSync(path, `${path}.${token}.reclaimed`);
+          continue;
+        } catch (lockError) { if (code(lockError) === 'ENOENT') continue; }
+      }
+      // Corrupt, unreadable, unsupported-version and identity-unknown locks
+      // remain blocked. Age alone cannot prove that an active writer is gone.
     } finally {
       if (fd !== undefined) closeSync(fd);
     }
