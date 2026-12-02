@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareHlc } from '../core/hlc.ts';
@@ -8,6 +9,8 @@ import { LedgerIntegrityError, type ViewReplayEntry } from './views.ts';
 export interface SegmentReplay {
   name: string;
   events: LedgerEvent[];
+  rawEventLines: Buffer[];
+  rawSha256: string;
   ignoredTail: boolean;
   committedBytes: number;
   bytes: number;
@@ -26,6 +29,7 @@ export interface ReplayResult {
   entries: ViewReplayEntry[];
   ignoredTailSegments: string[];
   observedIssues: ObservedIssue[];
+  rawEventsById: Map<string, Buffer>;
 }
 
 export interface ReplayOptions {
@@ -90,6 +94,8 @@ export function replayLedger(directory: string, options: ReplayOptions = {}): Re
     segments.push({
       name,
       events: scanned.events,
+      rawEventLines: scanned.rawEventLines,
+      rawSha256: createHash('sha256').update(bytes.subarray(0, scanned.committedBytes)).digest('hex'),
       ignoredTail: scanned.ignoredTail,
       committedBytes: scanned.committedBytes,
       bytes: bytes.length,
@@ -137,10 +143,16 @@ export function replayLedger(directory: string, options: ReplayOptions = {}): Re
   }
 
   entries.sort((left, right) => compareHlc(left.event.hlc, right.event.hlc) || left.event.id.localeCompare(right.event.id));
+  const rawEventsById = new Map<string, Buffer>();
+  for (const segment of segments) {
+    if (segment.events.length !== segment.rawEventLines.length) throw new LedgerIntegrityError(`Raw event index drift in segment ${segment.name}`);
+    for (let index = 0; index < segment.events.length; index += 1) rawEventsById.set(segment.events[index]!.id, segment.rawEventLines[index]!);
+  }
   return {
     segments,
     entries,
     ignoredTailSegments: segments.filter((segment) => segment.ignoredTail).map((segment) => segment.name),
     observedIssues,
+    rawEventsById,
   };
 }

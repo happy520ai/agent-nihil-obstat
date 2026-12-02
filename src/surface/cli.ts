@@ -41,6 +41,7 @@ import {
 import type { ClientInstallResult } from '../clients/install.ts';
 import { exportProject } from './export.ts';
 import { startUiServer } from './ui.ts';
+import { startDashboardServer } from './dashboard-server.ts';
 import {
   connectProject,
   connectionStatus,
@@ -97,6 +98,7 @@ Usage:
   ano export [--root <path>]
   ano connect [plan|status|resume|export|handoff|ui|watch] [--root <path>] [--expected-digest <sha256>] [--port <port>] [--interval <ms>] [--max-cycles <n>]
   ano ui [--port <port>] [--root <path>]
+  ano dashboard [--port <port>] [--root <path>]
   ano baseline list [--root <path>]
   ano baseline verify <version> [--root <path>]
   ano baseline approve <version> --name <human> --role <role> --statement <text> --confirm [--root <path>]
@@ -1373,6 +1375,15 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     if (!Number.isInteger(port) || port < 0 || port > 65535) return { code: 2, output: 'ui --port must be an integer between 0 and 65535\n' };
     const server = await startUiServer({ root, port });
     return { code: 0, output: `Read-only UI listening on ${server.url} (127.0.0.1 only; Ctrl+C to stop)\n` };
+  }
+  if (ownArgs[0] === 'dashboard') {
+    const unknown = unknownFlag(ownArgs, ['--root', '--port']);
+    if (unknown) return { code: 2, output: `dashboard does not accept ${unknown}\n` };
+    const rawPort = value(ownArgs, '--port');
+    const port = rawPort === undefined ? 0 : Number(rawPort);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) return { code: 2, output: 'dashboard --port must be an integer between 0 and 65535\n' };
+    const server = await startDashboardServer({ root, port });
+    return { code: 0, output: `Task dashboard listening on ${server.url} (127.0.0.1 only; read-only; Ctrl+C to stop)\n` };
   }
   if (ownArgs[0] === 'baseline') {
     const action = ownArgs[1];

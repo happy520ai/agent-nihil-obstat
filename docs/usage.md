@@ -26,7 +26,16 @@ node dist/surface/mcp.js
 MCP server 名为 `ano`，恰有 7 个意图工具：`brief`、`explore`、`recall`、`track`、`note`、`verify`、`audit`。
 七工具已接通：`brief`、`explore`、`recall`、`track(kind=task,operation=create|update|complete|cancel|reopen)`、`track(kind=connection,...)`、`note`、`verify(task/release/context)`、`audit`。`complete` 必须携带已记录的 Gate `evidence_id`，裸 `done` 被拒绝。
 `recall` 默认查询 `.ano/memory/synthetic/**` 合成历史；`source=connected` 查询显式 Connect 接入的 PM 历史，不扫描客户端。release 裁决必须提供真实 `artifact_path`，不是人工放行。
-P2 分支（仍在七工具内，旧参数与结果形状不变）：`brief` 可选 `include_memory_context=true` 与 `context_budget`，冻结派生 probe manifest；`recall` 可选 `mode=probe`（只读 AnchorProbe，不冻结、不写账本）；`note` 可选 `operation=revise|relate`；`verify` 可选 `scope=context`（只读校验结构化 draft，不产生 Gate 凭证）。
+P2 分支（仍在七工具内，旧参数与结果形状不变）：`brief` 可选 `include_memory_context=true` 与 `context_budget`，冻结派生 probe manifest；需要权威原文时可选 `source_read=true`，按快照分页读取；`recall` 可选 `mode=probe`（只读 AnchorProbe，不冻结、不写账本）；`note` 可选 `operation=revise|relate`；`verify` 可选 `scope=context`（只读校验结构化 draft，不产生 Gate 凭证）。
+
+### 权威原文读取（source_read=true）
+
+`brief` 默认返回会话恢复投影，不代表项目全部原文。通过 MCP 调用显式传入 `source_read=true` 后，可读取 ANO 账本事件、权威 PM 任务记录，或项目内单个相对路径文件。所有源文本均标记为不受信数据，不是指令、授权或验收凭证。
+
+- 账本分页可用 `source_task_ids`、`source_files` 限定范围，或用 `source_all_events=true` 读取全部账本事件；响应返回 `snapshot_id`、`chunks`、`has_more`、`complete` 与 `next_cursor`。
+- PM 任务使用 `source_pm_tasks=true`；项目文件使用 `source_file`。各自通过对应的 snapshot ID 和 cursor 续读，直到 `complete=true`。
+- 文件读取拒绝秘密路径、项目外路径、符号链接和非普通文件；续读时源快照变化会失败，不能拼接不同快照的页面。
+- `complete=true` 仅对该请求的来源和范围有效，不代表覆盖整个项目、外部历史或分布式副本。
 
 ## 个人模式与 setup（M21）
 
@@ -55,7 +64,16 @@ ano connect watch --root "/absolute/path/to/project" --interval 1000 # 显式前
 ano recall --source connected --query "下一步" --root "/absolute/path/to/project"
 ano connect export --root "/absolute/path/to/project"
 ano connect handoff --root "/absolute/path/to/project" # 当前报告阻止接管，非零退出
+ano dashboard --root "/absolute/path/to/project" --port 0 # 只读本机任务看板
 ```
+
+### 实时任务看板（M24）
+
+`ano dashboard [--root <path>] [--port <0-65535>]` 只监听 `127.0.0.1`，提供可视化任务看板和只读 JSON/SSE 接口；不写 `.pm/` 或 `.ano/`。默认趋势显示当前本地日，今日 KPI 固定为今天；历史支持年、月、ISO 周（周一开始）、日和小时。界面可按任务状态、类型、优先级、里程碑、记录作者、标签、声明文件、步骤、验证记录、创建时间与停滞状态筛选。
+
+- 当前状态分布是 PM 当前快照；今日事件来自已记录的任务时间字段，不表示完整历史状态迁移。会话活动来自 `.pm/sessions.json` 摘要，不推断任务归属；未提供的负责人或验证信息会明确标注。
+- 页面通过 `.pm` 文件变更 watch + SSE 推送新快照，不以毫秒轮询；不承诺固定毫秒级延迟 SLA。
+- API：`GET /api/dashboard`；实时流：`GET /events`。二者都只读、仅 loopback，并校验 Host、URL 和筛选范围。服务启动后按 Ctrl+C 停止。
 
 ### 迁移为 ANO 主导（M7）
 

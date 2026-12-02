@@ -108,9 +108,53 @@ const briefSchema = z.object({
   root,
   include_memory_context: z.literal(true).optional(),
   context_budget: z.number().int().positive().max(10_000).optional(),
+  source_read: z.literal(true).optional(),
+  source_snapshot_id: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+  source_cursor: z.string().min(1).max(4096).optional(),
+  source_page_bytes: z.number().int().min(128).max(262_144).optional(),
+  source_task_ids: z.array(z.string().min(1).max(128)).max(256).optional(),
+  source_all_events: z.literal(true).optional(),
+  source_files: z.array(z.string().min(1).max(1024)).max(256).optional(),
+  source_file: z.string().min(1).max(1024).optional(),
+  source_file_snapshot_id: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+  source_file_cursor: z.string().min(1).max(4096).optional(),
+  source_file_page_bytes: z.number().int().min(128).max(262_144).optional(),
+  source_pm_tasks: z.literal(true).optional(),
+  source_pm_snapshot_id: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+  source_pm_cursor: z.string().min(1).max(4096).optional(),
+  source_pm_page_bytes: z.number().int().min(128).max(65_536).optional(),
+  source_pm_task_ids: z.array(z.string().min(1).max(128)).max(256).optional(),
+  source_newest_first: z.boolean().optional(),
 }).strict().superRefine((value, context) => {
   if (value.context_budget !== undefined && value.include_memory_context !== true) {
     context.addIssue({ code: 'custom', path: ['context_budget'], message: 'context_budget requires include_memory_context=true' });
+  }
+  const sourceOptions = value.source_snapshot_id !== undefined || value.source_cursor !== undefined || value.source_page_bytes !== undefined
+    || value.source_task_ids !== undefined || value.source_all_events !== undefined || value.source_files !== undefined
+    || value.source_file !== undefined || value.source_file_snapshot_id !== undefined || value.source_file_cursor !== undefined
+    || value.source_file_page_bytes !== undefined || value.source_pm_tasks !== undefined || value.source_pm_snapshot_id !== undefined
+    || value.source_pm_cursor !== undefined || value.source_pm_page_bytes !== undefined || value.source_pm_task_ids !== undefined
+    || value.source_newest_first !== undefined;
+  if (value.source_read !== true && sourceOptions) {
+    context.addIssue({ code: 'custom', path: ['source_read'], message: 'source-read options require source_read=true' });
+  }
+  if (value.source_read === true && (value.include_memory_context !== undefined || value.context_budget !== undefined)) {
+    context.addIssue({ code: 'custom', path: ['source_read'], message: 'source_read cannot be combined with memory-context fields' });
+  }
+  if (value.source_all_events === true && (value.source_task_ids !== undefined || value.source_files !== undefined)) {
+    context.addIssue({ code: 'custom', path: ['source_all_events'], message: 'source_all_events cannot be combined with scoped source fields' });
+  }
+  if (value.source_file === undefined && (value.source_file_snapshot_id !== undefined || value.source_file_cursor !== undefined || value.source_file_page_bytes !== undefined)) {
+    context.addIssue({ code: 'custom', path: ['source_file'], message: 'file paging options require source_file' });
+  }
+  if (value.source_pm_tasks !== true && (value.source_pm_snapshot_id !== undefined || value.source_pm_cursor !== undefined || value.source_pm_page_bytes !== undefined || value.source_pm_task_ids !== undefined)) {
+    context.addIssue({ code: 'custom', path: ['source_pm_tasks'], message: 'PM task page options require source_pm_tasks=true' });
+  }
+  if (value.source_file !== undefined && value.source_all_events === true) {
+    context.addIssue({ code: 'custom', path: ['source_file'], message: 'source_file cannot be combined with source_all_events' });
+  }
+  if (value.source_pm_tasks === true && (value.source_file !== undefined || value.source_all_events === true)) {
+    context.addIssue({ code: 'custom', path: ['source_pm_tasks'], message: 'PM task reading cannot be combined with project-file or all-ledger reads' });
   }
 });
 
@@ -283,7 +327,7 @@ const trackSchema = z.object({
 });
 
 export const toolCatalog = [
-  { name: 'brief', access: 'read', summary: '恢复项目焦点、断点、锚定知识和缓存新鲜度；附带 Connect 接入状态；接管项目附主写/权限/下一步（ADR-006 §5）。', input: briefSchema },
+  { name: 'brief', access: 'read', summary: '恢复项目当前视图；source_read=true 可按权威账本快照读取原始事件并续页，source_file 可按源文件快照读取原文；未读全会显式标记。', input: briefSchema },
   { name: 'explore', access: 'read', summary: '返回符号、调用路径、影响范围及结构降级说明；文件级 outline/impact 查询与九类覆盖分类经结构分析投影提供（ADR-010）。', input: z.object({ root, query: z.string().min(1), budget: z.number().int().positive().optional() }).strict() },
   { name: 'recall', access: 'read', summary: '按固定结构化条件检索合成会话历史；source=connected 时检索已接入的 pm-mcp 记录，不执行脚本、不自动记录为 note；结果附接管状态（只读）。', input: recallSchema },
   { name: 'track', access: 'write', summary: '管理原生任务（create/update/complete/cancel/reopen；complete 必须携带已记录的 Gate evidence_id）与 Connect 接入（plan/connect/status/export/handoff）及 PM→ANO 迁移（migrate_plan/migrate_apply/reconcile，写操作幂等）；接管生命周期 grant/apply/status/recover/disable/revoke（apply/recover/disable/revoke 必须显式 confirm=true）；接管项目按策略路由（enforced=ANO 主写，recovery 拒绝写）。', input: trackSchema },
@@ -294,7 +338,7 @@ export const toolCatalog = [
 
 /** Personal-mode descriptions answer "when to call"; input schemas stay identical. */
 export const personalToolSummaries: Readonly<Record<(typeof toolCatalog)[number]['name'], string>> = {
-  brief: '开工时先调用：恢复焦点任务、断点、未解决检查、最近会话和记忆新鲜度。',
+  brief: '开工时先调用：先读焦点状态；需要源记录时使用 source_read=true 按快照续读 ledger 事件，需读取项目文件时用 source_file。',
   explore: '改代码前调用：查询符号、调用路径和影响范围，避免未检查就编辑。',
   recall: '需要旧决策、踩坑或历史会话时调用：按文件、符号、关键词或已接入来源只读检索。',
   track: '任务有进展、需要断点或完成时调用：complete 必须携带已记录的 Gate evidence_id。',
