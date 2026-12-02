@@ -12,8 +12,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function result(value: unknown): { content: { type: 'text'; text: string }[] } {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
+function result(value: unknown, compact = false): { content: { type: 'text'; text: string }[] } {
+  return { content: [{ type: 'text', text: compact ? JSON.stringify(value) : JSON.stringify(value, null, 2) }] };
 }
 function error(error: unknown): { isError: true; content: { type: 'text'; text: string }[] } {
   return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] };
@@ -46,10 +46,36 @@ export function createMcpServer(root = defaultRoot()): McpServer {
       // that project's own ledger; existingProjectRoot rejects non-Git/invalid
       // roots before state is created. Without root, use the client's cwd.
       if (tool.name === 'brief') {
-        const briefInput: { include_memory_context?: true; context_budget?: number } = {};
+        const briefInput: {
+          include_memory_context?: true; context_budget?: number; source_read?: true;
+          source_snapshot_id?: string; source_cursor?: string; source_page_bytes?: number;
+          source_task_ids?: string[]; source_all_events?: true; source_files?: string[];
+          source_file?: string; source_file_snapshot_id?: string; source_file_cursor?: string;
+          source_file_page_bytes?: number; source_pm_tasks?: true; source_pm_snapshot_id?: string;
+          source_pm_cursor?: string; source_pm_page_bytes?: number; source_pm_task_ids?: string[];
+          source_newest_first?: boolean;
+        } = {};
         if (input.include_memory_context === true) briefInput.include_memory_context = true;
         if (typeof input.context_budget === 'number') briefInput.context_budget = input.context_budget;
-        return result(withGraphStatus(await brief(projectRoot, briefInput)));
+        if (input.source_read === true) briefInput.source_read = true;
+        if (typeof input.source_snapshot_id === 'string') briefInput.source_snapshot_id = input.source_snapshot_id;
+        if (typeof input.source_cursor === 'string') briefInput.source_cursor = input.source_cursor;
+        if (typeof input.source_page_bytes === 'number') briefInput.source_page_bytes = input.source_page_bytes;
+        if (Array.isArray(input.source_task_ids)) briefInput.source_task_ids = input.source_task_ids.filter((id): id is string => typeof id === 'string');
+        if (input.source_all_events === true) briefInput.source_all_events = true;
+        if (Array.isArray(input.source_files)) briefInput.source_files = input.source_files.filter((file): file is string => typeof file === 'string');
+        if (typeof input.source_file === 'string') briefInput.source_file = input.source_file;
+        if (typeof input.source_file_snapshot_id === 'string') briefInput.source_file_snapshot_id = input.source_file_snapshot_id;
+        if (typeof input.source_file_cursor === 'string') briefInput.source_file_cursor = input.source_file_cursor;
+        if (typeof input.source_file_page_bytes === 'number') briefInput.source_file_page_bytes = input.source_file_page_bytes;
+        if (input.source_pm_tasks === true) briefInput.source_pm_tasks = true;
+        if (typeof input.source_pm_snapshot_id === 'string') briefInput.source_pm_snapshot_id = input.source_pm_snapshot_id;
+        if (typeof input.source_pm_cursor === 'string') briefInput.source_pm_cursor = input.source_pm_cursor;
+        if (typeof input.source_pm_page_bytes === 'number') briefInput.source_pm_page_bytes = input.source_pm_page_bytes;
+        if (Array.isArray(input.source_pm_task_ids)) briefInput.source_pm_task_ids = input.source_pm_task_ids.filter((id): id is string => typeof id === 'string');
+        if (typeof input.source_newest_first === 'boolean') briefInput.source_newest_first = input.source_newest_first;
+        const response = await brief(projectRoot, briefInput);
+        return result(withGraphStatus(response), input.source_read === true);
       }
       if (tool.name === 'explore') return result(withGraphStatus(await explore(projectRoot, String(input.query), typeof input.budget === 'number' ? input.budget : 100)));
       if (tool.name === 'track' && input.kind === 'task' && input.operation === 'create') return result(await trackTask(projectRoot, input.payload as Record<string, unknown>, String(input.idem_key)));

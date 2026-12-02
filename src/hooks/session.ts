@@ -26,8 +26,10 @@ import {
 } from './contract.ts';
 import { gitTouchedFiles, normalizeTouched } from '../core/git.ts';
 import { Ledger } from '../ledger/ledger.ts';
+import type { LedgerSourceReadPage } from '../ledger/source-read.ts';
+import { readPmTaskSourcePage, type PmTaskSourcePage } from '../surface/pm-source-read.ts';
+import { readPmSessionSourcePage, PM_SESSION_SOURCE_PATH, type PmSessionSourceRead } from '../surface/pm-session-read.ts';
 import { replayLedger } from '../ledger/replay.ts';
-import { briefCompact } from '../surface/service.ts';
 import type { LedgerEvent } from '../ledger/event.ts';
 import {
   buildSessionSummary,
@@ -80,6 +82,30 @@ export interface SessionBriefProjection {
   readonly breakpoint: readonly { task: string; next_step: string }[];
   readonly previous_session_unclosed: string | null;
   readonly truncated: readonly string[];
+  readonly source_read: {
+    readonly authority: 'append-only-ledger';
+    readonly snapshot_id: string;
+    readonly task_ids: readonly string[];
+    readonly events_read: number;
+    readonly event_fragments: number;
+    readonly events_in_scope: number;
+    readonly tasks_in_scope: number;
+    readonly tasks_total: number;
+    readonly task_scope_complete: boolean;
+    readonly related_files_in_scope: number;
+    readonly related_file_scope_complete: boolean;
+    readonly related_files_total: number;
+    readonly complete: boolean;
+    readonly initial_pages_injected: boolean;
+    readonly next_cursor: string | null;
+    readonly pm_task_ids: readonly string[];
+    readonly pm_snapshot_id: string | null;
+    readonly pm_sessions_snapshot_id: string | null;
+    readonly pm_sessions_complete: boolean;
+    readonly pm_sessions_cursor: string | null;
+    readonly pm_next_cursor: string | null;
+    readonly pm_complete: boolean;
+  };
 }
 
 /** onSessionStart 的结果：统一决定 + 供上层/测试读取的事件与投影。 */
@@ -233,10 +259,78 @@ function breakpointFromNotes(ledger: Ledger, focusIds: readonly string[]): { tas
     const text = note.text;
     if (!/下一步|next[_ ]?step|checkpoint/u.test(text)) continue;
     const task = focusIds.find((id) => text.includes(id)) ?? 'global';
-    out.push({ task, next_step: text.slice(0, 400) });
+    const marker = task === 'global' ? 0 : Math.max(0, text.indexOf(task) - 160);
+    out.push({ task, next_step: text.slice(marker, marker + 400) });
     if (out.length >= 3) break;
   }
   return out;
+}
+
+interface SourceBootstrapRender { readonly text: string; readonly includesSourcePages: boolean }
+
+function renderSourceBootstrap(projection: SessionBriefProjection, page: LedgerSourceReadPage, pmPage: PmTaskSourcePage | undefined, pmSessionsPage: PmSessionSourceRead, budgetChars: number): SourceBootstrapRender {
+  const guidance = [
+    '# ANO brief — 源数据读取（启动页）',
+    '以下是权威 ledger 原始事件的第一页，不是完整项目摘要。事件片段须按 event_id 拼接并校验 content_sha256 与 event_hash。先把 PM 原始任务 JSON 续读到完整，再按其 files/declared_files 精确调用 brief({source_read:true,source_file:"<路径>"}) 读取代码原文；文件页也须续读到 complete=true 并校验 SHA-256。',
+    ...(projection.truncated.includes('NOT_GIT_ROOT') ? ['工作区不是 Git 根：Git 源状态不可用，不能视为已验证。'] : []),
+    `snapshot_id=${page.snapshot_id} · 作用域事件=${page.total_events} · 已返回=${projection.source_read.events_read} · complete=${String(page.complete)} · scope_complete=${String(page.scope_complete)}`,
+    `task_ids=${JSON.stringify(page.scope.task_ids)} · missing_task_ids=${JSON.stringify(page.missing_task_ids)} · PM活动任务范围=${projection.source_read.tasks_in_scope}/${projection.source_read.tasks_total} · task_scope_complete=${String(projection.source_read.task_scope_complete)}`,
+    `关联文件范围=${projection.source_read.related_files_in_scope}/${projection.source_read.related_files_total} · related_file_scope_complete=${String(projection.source_read.related_file_scope_complete)} · 这一页不代表全项目完整。`,
+
+  ];
+  const continuations: string[] = [];
+  if (page.next_cursor !== null) {
+    // The authenticated cursor itself binds the scope and snapshot; keep the
+    // continuation call compact so all live source cursors fit the hook budget.
+    const args = { source_read: true, source_cursor: page.next_cursor };
+    continuations.push(`续读 ANO ledger（snapshot_id=${page.snapshot_id}）：brief(${JSON.stringify(args)})，直到 complete=true。`);
+  } else if (!page.scope_complete) {
+    continuations.push('ANO ledger 任务源范围不完整；先解决 missing_task_ids，再重新建立 snapshot。');
+  }
+  if (pmPage === undefined) continuations.push('PM 任务权威源不可用或尚未读取；不能推断 PM 中没有活动任务。');
+  else if (pmPage.next_cursor !== null) {
+    // The authenticated cursor binds the PM snapshot and task scope.
+    const continuation = { source_read: true, source_pm_tasks: true, source_pm_cursor: pmPage.next_cursor };
+    continuations.push(`续读 PM 原始任务（snapshot_id=${pmPage.snapshot_id}）：brief(${JSON.stringify(continuation)})，直到 PM complete=true。`);
+  } else if (!pmPage.complete) continuations.push('PM 任务源未完整读取；重新读取并检查源完整性状态。');
+  if (pmSessionsPage.available && pmSessionsPage.page !== null && pmSessionsPage.next_cursor !== null) {
+    // The file cursor binds the source path and its snapshot.
+    const args = { source_read: true, source_file: PM_SESSION_SOURCE_PATH, source_file_cursor: pmSessionsPage.next_cursor };
+    continuations.push(`续读 PM 历史会话原文（snapshot_id=${pmSessionsPage.snapshot_id}）：brief(${JSON.stringify(args)})，直到 complete=true。`);
+  } else if (pmSessionsPage.available) {
+    continuations.push(`PM 历史会话源 ${PM_SESSION_SOURCE_PATH}：available=true · complete=${String(pmSessionsPage.complete)}。`);
+  } else {
+    continuations.push(`PM 历史会话源 ${PM_SESSION_SOURCE_PATH} 不可用；状态未知，不能推断为空。`);
+  }
+  if (projection.focus.length > 0) guidance.push(`ANO 活动任务导航（非全量任务清单）：${projection.focus.map((task) => `${task.id}[${task.status}]`).join(', ')}`);
+  if (projection.breakpoint.length > 0) guidance.push(`已有断点导航（须回读权威源核验）：${projection.breakpoint.map((item) => `${item.task}: ${item.next_step}`).join(' | ')}`);
+  if (projection.previous_session_unclosed !== null) guidance.push(`上次未关闭会话：${projection.previous_session_unclosed}`);
+  if (projection.truncated.length > 0) guidance.push(`未闭合项：${projection.truncated.join(', ')}`);
+  const eventSource = JSON.stringify({ snapshot_id: page.snapshot_id, scope: page.scope, chunks: page.chunks });
+  const pmSource = pmPage === undefined ? null : JSON.stringify({ snapshot_id: pmPage.snapshot_id, source_file: pmPage.source_file, source_sha256: pmPage.source_sha256, matched_tasks: pmPage.matched_tasks, complete: pmPage.complete, chunks: pmPage.chunks });
+  const pmSessionSource = pmSessionsPage.page === null ? null : JSON.stringify({ snapshot_id: pmSessionsPage.snapshot_id, source_file: pmSessionsPage.page.file, source_sha256: pmSessionsPage.source_sha256, complete: pmSessionsPage.complete, fragment: pmSessionsPage.page.fragment, fragment_sha256: pmSessionsPage.page.fragment_sha256 });
+  const output = `${guidance.join('\n')}\n${continuations.join('\n')}\n## ANO 原始账本事件片段\n${eventSource}${pmSource === null ? '' : `\n## PM 原始任务片段\n${pmSource}`}${pmSessionSource === null ? '' : `\n## PM 历史会话原始片段\n${pmSessionSource}`}`;
+  if (Array.from(output).length <= budgetChars) return { text: output, includesSourcePages: true };
+
+  // The original first pages are omitted here, so resuming their cursors would
+  // skip data. Start fresh, smaller snapshot-bound reads and then follow each cursor.
+  const recovery = [
+    '重新读取 ANO ledger：brief(' + JSON.stringify({ source_read: true, source_all_events: true, source_page_bytes: 128 }) + ')；从返回页开始重组事件，再按 cursor 续读至 complete=true。',
+  ];
+  if (pmPage !== undefined) {
+    recovery.push('重新读取 PM 原始任务：brief(' + JSON.stringify({ source_read: true, source_pm_tasks: true, source_pm_page_bytes: 128 }) + ')；从返回页开始重组任务，再按 cursor 续读至 complete=true。');
+  } else {
+    recovery.push('PM 任务权威源不可用；状态未知，不能推断为空。');
+  }
+  recovery.push('重新读取 PM 历史会话原文：brief(' + JSON.stringify({ source_read: true, source_file: PM_SESSION_SOURCE_PATH, source_file_page_bytes: 128 }) + ')；从返回页开始重组文件，再按 cursor 续读至 complete=true。');
+  const minimal = [
+    '# ANO brief — 源数据读取（启动页）',
+    '原始页因 additionalContext 预算不足未注入；以下均为新快照第一页入口，请从每个第一页重组，再按返回游标续读。本启动上下文不是完整恢复。',
+    `ledger 原快照=${page.snapshot_id} · 作用域事件=${page.total_events} · complete=${String(page.complete)} · scope_complete=${String(page.scope_complete)}`,
+    ...projection.breakpoint.map((item) => `已有断点导航（须回读权威源核验）：${item.task}: ${item.next_step}`),
+    ...recovery,
+  ].join('\n');
+  return { text: minimal, includesSourcePages: false };
 }
 
 function renderBrief(projection: SessionBriefProjection, budgetChars: number): string {
@@ -309,20 +403,68 @@ export async function onSessionStart(input: HookInput, ctx: SessionEngineContext
     await persistSessionSummary(ledger, interrupted, nextSessionSummarySeq(ledger, previousSessionUnclosed));
   }
 
-  const tasks = ledger.getTasks().filter((task) => task.status === 'in_progress').slice(0, 5);
+  const allActiveTasks = ledger.getTasks().filter((task) => task.status === 'in_progress');
+  const tasks = allActiveTasks.slice(0, 5);
+  const contextTasks = allActiveTasks.slice(0, 256);
   const focus = tasks.map((task) => ({ id: task.id, status: task.status, ...(task.title ? { title: task.title } : {}) }));
+  const sourceTaskIds = [...new Set(contextTasks.map((task) => task.id))];
+  const allRelatedFiles = [...new Set([...contextTasks.flatMap((task) => task.declaredFiles), ...files])];
+  const relatedFiles = allRelatedFiles.slice(0, 256);
+  // The pages were capped far below the MCP defaults, forcing tiny first reads.
+  // Allocate a bounded share of the hook budget to each source while reserving
+  // room for JSON metadata and cursor-only recovery instructions.
+  const initialPageBytes = Math.max(128, Math.min(1_024, Math.floor((budget - 1_800) / 8)));
+  const sourcePage = await ledger.readSourcePage({ taskIds: sourceTaskIds, sessionIds: [input.hostSessionId, ...(previousSessionUnclosed === null ? [] : [previousSessionUnclosed])], relatedFiles, pageBytes: initialPageBytes, newestFirst: true });
+  let pmTaskPage: PmTaskSourcePage | undefined;
+  try { pmTaskPage = readPmTaskSourcePage(root, { statuses: ['in_progress'], pageBytes: initialPageBytes, newestFirst: true }); }
+  catch { /* native-only project roots may not carry PM task stores */ }
+  const pmSessionsPage: PmSessionSourceRead = await readPmSessionSourcePage(root, { pageBytes: initialPageBytes });
+  const sourceRead = {
+    authority: 'append-only-ledger' as const,
+    snapshot_id: sourcePage.snapshot_id,
+    task_ids: sourcePage.selected_task_ids,
+    events_read: new Set(sourcePage.chunks.map((chunk) => chunk.event_id)).size,
+    event_fragments: sourcePage.chunks.length,
+    events_in_scope: sourcePage.total_events,
+    tasks_in_scope: contextTasks.length,
+    tasks_total: allActiveTasks.length,
+    task_scope_complete: allActiveTasks.length === contextTasks.length,
+    related_files_in_scope: sourcePage.scope.related_files.length,
+    related_files_total: allRelatedFiles.length,
+    related_file_scope_complete: relatedFiles.length === allRelatedFiles.length,
+    complete: sourcePage.complete,
+    initial_pages_injected: false,
+    next_cursor: sourcePage.next_cursor,
+    pm_task_ids: pmTaskPage?.chunks.filter((chunk) => chunk.final_fragment).map((chunk) => chunk.task_id) ?? [],
+    pm_snapshot_id: pmTaskPage?.snapshot_id ?? null,
+    pm_next_cursor: pmTaskPage?.next_cursor ?? null,
+    pm_complete: pmTaskPage?.complete ?? false,
+    pm_sessions_snapshot_id: pmSessionsPage.snapshot_id,
+    pm_sessions_complete: pmSessionsPage.complete,
+    pm_sessions_cursor: pmSessionsPage.next_cursor,
+  };
   const projection: SessionBriefProjection = {
     focus,
-    breakpoint: breakpointFromNotes(ledger, tasks.map((task) => task.id)),
+    breakpoint: breakpointFromNotes(ledger, allActiveTasks.map((task) => task.id)),
     previous_session_unclosed: previousSessionUnclosed,
+    source_read: sourceRead,
     truncated: [
       ...(baseline.truncated ? ['dirty_baseline'] : []),
       ...(!git ? ['NOT_GIT_ROOT'] : []),
+      ...(allActiveTasks.length > tasks.length ? ['focus_tasks'] : []),
+      ...(allActiveTasks.length > contextTasks.length ? ['source_task_scope'] : []),
+      ...(allRelatedFiles.length > relatedFiles.length ? ['related_files_scope'] : []),
+      ...(!sourcePage.complete ? ['ledger_source_events'] : []),
+      ...(pmTaskPage === undefined || !pmTaskPage.complete ? ['pm_task_records'] : []),
+      ...(!pmSessionsPage.available || !pmSessionsPage.complete ? ['pm_session_history'] : []),
     ],
   };
-  const additionalContext = git
-    ? `# ANO brief\n${JSON.stringify(await briefCompact(root, { budgetChars: budget - 12 }))}`
-    : renderBrief(projection, budget);
+  const bootstrap = renderSourceBootstrap(projection, sourcePage, pmTaskPage, pmSessionsPage, budget);
+  const additionalContext = bootstrap.text;
+  const finalProjection: SessionBriefProjection = {
+    ...projection,
+    source_read: { ...projection.source_read, initial_pages_injected: bootstrap.includesSourcePages },
+  };
   const decision: HookDecision = {
     kind: 'context',
     additionalContext,
@@ -333,7 +475,7 @@ export async function onSessionStart(input: HookInput, ctx: SessionEngineContext
     event,
     duplicate: appended.duplicate,
     previousSessionUnclosed,
-    brief: projection,
+    brief: finalProjection,
     ...(!git ? { degraded: { code: 'NOT_GIT_ROOT' as const, detail: '工作区不是 Git 根，脏文件基线为空' } } : {}),
   };
 }

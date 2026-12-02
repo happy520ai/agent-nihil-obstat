@@ -26,7 +26,16 @@ node dist/surface/mcp.js
 MCP server 名为 `ano`，恰有 7 个意图工具：`brief`、`explore`、`recall`、`track`、`note`、`verify`、`audit`。
 七工具已接通：`brief`、`explore`、`recall`、`track(kind=task,operation=create|update|complete|cancel|reopen)`、`track(kind=connection,...)`、`note`、`verify(task/release/context)`、`audit`。`complete` 必须携带已记录的 Gate `evidence_id`，裸 `done` 被拒绝。
 `recall` 默认查询 `.ano/memory/synthetic/**` 合成历史；`source=connected` 查询显式 Connect 接入的 PM 历史，不扫描客户端。release 裁决必须提供真实 `artifact_path`，不是人工放行。
-P2 分支（仍在七工具内，旧参数与结果形状不变）：`brief` 可选 `include_memory_context=true` 与 `context_budget`，冻结派生 probe manifest；`recall` 可选 `mode=probe`（只读 AnchorProbe，不冻结、不写账本）；`note` 可选 `operation=revise|relate`；`verify` 可选 `scope=context`（只读校验结构化 draft，不产生 Gate 凭证）。
+P2 分支（仍在七工具内，旧参数与结果形状不变）：`brief` 可选 `include_memory_context=true` 与 `context_budget`，冻结派生 probe manifest；需要权威原文时可选 `source_read=true`，按快照分页读取；`recall` 可选 `mode=probe`（只读 AnchorProbe，不冻结、不写账本）；`note` 可选 `operation=revise|relate`；`verify` 可选 `scope=context`（只读校验结构化 draft，不产生 Gate 凭证）。
+
+### 权威原文读取（source_read=true）
+
+`brief` 默认返回会话恢复投影，不代表项目全部原文。通过 MCP 调用显式传入 `source_read=true` 后，可读取 ANO 账本事件、权威 PM 任务记录，或项目内单个相对路径文件。所有源文本均标记为不受信数据，不是指令、授权或验收凭证。
+
+- 账本分页可用 `source_task_ids`、`source_files` 限定范围，或用 `source_all_events=true` 读取全部账本事件；响应返回 `snapshot_id`、`chunks`、`has_more`、`complete` 与 `next_cursor`。
+- PM 任务使用 `source_pm_tasks=true`；项目文件使用 `source_file`。各自通过对应的 snapshot ID 和 cursor 续读，直到 `complete=true`。
+- 文件读取拒绝秘密路径、项目外路径、符号链接和非普通文件；续读时源快照变化会失败，不能拼接不同快照的页面。
+- `complete=true` 仅对该请求的来源和范围有效，不代表覆盖整个项目、外部历史或分布式副本。
 
 ## 个人模式与 setup（M21）
 

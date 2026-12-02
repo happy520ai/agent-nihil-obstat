@@ -15,6 +15,7 @@ import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './
 import { encodeBatch, encodeEvents } from './segment.ts';
 import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, truncateSegmentFile } from './append.ts';
 import { replayLedger, type ReplayResult } from './replay.ts';
+import { ledgerSourceCursorKey, readLedgerSourcePage, type LedgerSourceReadPage, type LedgerSourceReadRequest } from './source-read.ts';
 import {
   assertLeaseId,
   assertRunId,
@@ -54,7 +55,7 @@ function transientLockError(error: unknown): boolean {
 async function waitForLockRetry(attempt: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, Math.min(5 + attempt * 5, 100)));
 }
-export interface LedgerTask { id: string; status: TaskStatus; declaredFiles: string[]; title?: string; verdict?: unknown; originalStatus?: string; verified?: boolean; migrationWarning?: string }
+export interface LedgerTask { id: string; status: TaskStatus; declaredFiles: string[]; title?: string; verdict?: unknown; evidenceIds?: string[]; originalStatus?: string; verified?: boolean; migrationWarning?: string }
 export interface LedgerEvidence { id: string; taskId: string; evidence: Record<string, unknown>; testFiles: string[] }
 export interface LedgerOpenOptions { actor?: string; sessionId?: string; clock?: () => number; lockTimeoutMs?: number; lockStaleAfterMs?: number }
 export interface LedgerAppendInput { kind: LedgerEvent['kind']; payload: Record<string, unknown> }
@@ -422,7 +423,7 @@ export class Ledger {
   #lockPath: string;
   #viewsLock: string;
   #lockOptions: LockOptions;
-  #replay: ReplayResult = { segments: [], entries: [], ignoredTailSegments: [], observedIssues: [] };
+  #replay: ReplayResult = { segments: [], entries: [], ignoredTailSegments: [], observedIssues: [], rawEventsById: new Map() };
   #ownEvents: LedgerEvent[] = [];
   #db: DatabaseSync | undefined;
   #closed = false;
@@ -970,6 +971,13 @@ export class Ledger {
 
   getTask(id: string): LedgerTask | undefined { this.#assertOpen(); return this.#db ? readTask(this.#db, id) : undefined; }
   getTasks(): LedgerTask[] { this.#assertOpen(); return this.#db ? readTasks(this.#db) : []; }
+  async readSourcePage(request: LedgerSourceReadRequest = {}): Promise<LedgerSourceReadPage> {
+    this.#assertOpen();
+    return this.#withLocks(() => {
+      this.#resyncViewsUnlocked();
+      return readLedgerSourcePage(this.root, this.#replay, { ...request, cursorKey: ledgerSourceCursorKey(this.root) });
+    });
+  }
   getEvidence(id: string): LedgerEvidence | undefined { this.#assertOpen(); return this.#db ? readEvidence(this.#db, id) : undefined; }
   listEvidence(taskId?: string): LedgerEvidence[] { this.#assertOpen(); return this.#db ? listEvidenceRows(this.#db, taskId) : []; }
   getNote(id: string): LedgerNote | undefined { this.#assertOpen(); return this.#db ? readNote(this.#db, id) : undefined; }

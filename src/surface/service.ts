@@ -49,6 +49,8 @@ import { verifyReleaseSurface } from './readiness.ts';
 import { buildMemoryBrief, type MemoryBriefStructure } from '../memory/brief.ts';
 import { buildSessionContinuity } from '../memory/session-continuity.ts';
 import { compactBrief } from '../memory/brief-compact.ts';
+import { readProjectSourcePage } from './source-read.ts';
+import { readPmTaskSourcePage } from './pm-source-read.ts';
 import { projectBriefTasks } from './brief-verdict.ts';
 import { anchorSourceFromFileSystem, type MemoryAnchor } from '../memory/anchor.ts';
 import { anchorProbeSnapshotSampler } from './anchor-probe.ts';
@@ -190,6 +192,23 @@ export async function existingProjectRoot(path: string): Promise<string> {
 export interface BriefSurfaceInput {
   readonly include_memory_context?: true;
   readonly context_budget?: number;
+  readonly source_read?: true;
+  readonly source_snapshot_id?: string;
+  readonly source_cursor?: string;
+  readonly source_page_bytes?: number;
+  readonly source_task_ids?: readonly string[];
+  readonly source_files?: readonly string[];
+  readonly source_file?: string;
+  readonly source_file_snapshot_id?: string;
+  readonly source_file_cursor?: string;
+  readonly source_file_page_bytes?: number;
+  readonly source_pm_tasks?: true;
+  readonly source_pm_snapshot_id?: string;
+  readonly source_pm_cursor?: string;
+  readonly source_pm_page_bytes?: number;
+  readonly source_pm_task_ids?: readonly string[];
+  readonly source_all_events?: true;
+  readonly source_newest_first?: boolean;
   /** ADR-009 §9 unified scan options; resolved once and shared by graph/brief. */
   readonly scan?: ProjectScanOptions;
 }
@@ -286,6 +305,81 @@ export async function brief(
     if ('error' in status) throw new Error(`Connect storage is unreadable: ${status.error}`);
     if (!status.connected) throw nativeError;
     return connectedOnlyBrief(status, root);
+  }
+  if (input.source_read === true && input.source_pm_tasks === true) {
+    const page = readPmTaskSourcePage(projectRoot, {
+      ...(input.source_pm_snapshot_id === undefined ? {} : { snapshotId: input.source_pm_snapshot_id }),
+      ...(input.source_pm_cursor === undefined ? {} : { cursor: input.source_pm_cursor }),
+      ...(input.source_pm_page_bytes === undefined ? {} : { pageBytes: input.source_pm_page_bytes }),
+      ...(input.source_pm_task_ids === undefined ? {} : { taskIds: input.source_pm_task_ids }),
+    });
+    return {
+      phase: 'P7',
+      source_pm_tasks: page,
+      source_read: { available: true, authority: 'authoritative-pm-tasks.json', snapshot_id: page.snapshot_id, complete: page.complete, has_more: page.has_more, next_cursor: page.next_cursor, untrusted: true },
+    };
+  }
+  if (input.source_read === true && input.source_file !== undefined) {
+    const allowPmFile = input.source_file === '.pm/tasks.json' || input.source_file === '.pm/sessions.json' ? input.source_file : undefined;
+    const page = await readProjectSourcePage(projectRoot, {
+      file: input.source_file,
+      ...(allowPmFile === undefined ? {} : { allowPmFile }),
+      ...(input.source_file_snapshot_id === undefined ? {} : { snapshotId: input.source_file_snapshot_id }),
+      ...(input.source_file_cursor === undefined ? {} : { cursor: input.source_file_cursor }),
+      ...(input.source_file_page_bytes === undefined ? {} : { pageBytes: input.source_file_page_bytes }),
+    });
+    return {
+      phase: 'P7',
+      source_file: page,
+      source_read: { available: true, authority: 'project-file', snapshot_id: page.snapshot_id, complete: page.complete, has_more: page.has_more, next_cursor: page.next_cursor, untrusted: true },
+    };
+  }
+  if (input.source_read === true) {
+    const ledger = await Ledger.open(projectRoot);
+    try {
+      const tasks = ledger.getTasks();
+      const requestedIds = input.source_task_ids ?? (input.source_cursor !== undefined ? undefined : tasks.filter((task) => task.status === 'in_progress').map((task) => task.id));
+      const selected = requestedIds === undefined ? tasks : requestedIds.map((id) => ledger.getTask(id)).filter((task): task is NonNullable<typeof task> => task !== undefined && (input.source_cursor !== undefined || input.source_task_ids !== undefined || task.status === 'in_progress'));
+      const missingTaskIds = input.source_all_events === true || input.source_cursor !== undefined ? [] : (requestedIds ?? []).filter((id) => !selected.some((task) => task.id === id));
+      const files = input.source_files ?? [...new Set(selected.flatMap((task) => task.declaredFiles))];
+      const page = await ledger.readSourcePage({
+        ...(input.source_snapshot_id === undefined ? {} : { snapshotId: input.source_snapshot_id }),
+        ...(input.source_cursor === undefined ? {} : { cursor: input.source_cursor }),
+        ...(input.source_page_bytes === undefined ? {} : { pageBytes: input.source_page_bytes }),
+        ...(input.source_all_events === true || input.source_cursor !== undefined ? {} : { taskIds: requestedIds ?? [] }),
+        ...(input.source_cursor !== undefined ? {} : { relatedFiles: files }),
+        ...(input.source_all_events === true || input.source_cursor !== undefined || input.source_task_ids !== undefined ? {} : { taskStatus: 'in_progress' }),
+        includeAllEvents: input.source_all_events === true,
+        includeRelatedHistory: input.source_all_events !== true,
+        missingTaskIds,
+        ...(input.source_newest_first === undefined ? {} : { newestFirst: input.source_newest_first }),
+      });
+      return {
+        phase: 'P7',
+        source_read: {
+          available: true,
+          authority: 'append-only-ledger',
+          snapshot_id: page.snapshot_id,
+          total_events: page.total_events,
+          missing_task_ids: page.missing_task_ids,
+          scope_complete: page.scope_complete,
+          scope_hash: page.scope_hash,
+          segment_count: page.segment_count,
+          source_heads: page.source_heads,
+          scope: page.scope,
+          complete: page.complete,
+          events_complete: !page.has_more,
+          has_more: page.has_more,
+          next_cursor: page.next_cursor,
+          page_bytes: page.page_bytes,
+          returned_bytes: page.returned_bytes,
+          selected_task_ids: page.selected_task_ids,
+          chunks: page.chunks,
+          untrusted: true,
+          limitations: ['This page contains exact serialized ANO ledger events only; it does not claim all project files, external PM history, or distributed replicas have been read. Use the cursor until complete=true.'],
+        },
+      };
+    } finally { ledger.close(); }
   }
   const scan = await resolveGraphScan(projectRoot, input.scan);
   let ledger: Ledger;
