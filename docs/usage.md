@@ -64,7 +64,16 @@ ano connect watch --root "/absolute/path/to/project" --interval 1000 # 显式前
 ano recall --source connected --query "下一步" --root "/absolute/path/to/project"
 ano connect export --root "/absolute/path/to/project"
 ano connect handoff --root "/absolute/path/to/project" # 当前报告阻止接管，非零退出
+ano dashboard --root "/absolute/path/to/project" --port 0 # 只读本机任务看板
 ```
+
+### 实时任务看板（M24）
+
+`ano dashboard [--root <path>] [--port <0-65535>]` 只监听 `127.0.0.1`，提供可视化任务看板和只读 JSON/SSE 接口；不写 `.pm/` 或 `.ano/`。默认趋势显示当前本地日，今日 KPI 固定为今天；历史支持年、月、ISO 周（周一开始）、日和小时。界面可按任务状态、类型、优先级、里程碑、记录作者、标签、声明文件、步骤、验证记录、创建时间与停滞状态筛选。
+
+- 当前状态分布是 PM 当前快照；今日事件来自已记录的任务时间字段，不表示完整历史状态迁移。会话活动来自 `.pm/sessions.json` 摘要，不推断任务归属；未提供的负责人或验证信息会明确标注。
+- 页面通过 `.pm` 文件变更 watch + SSE 推送新快照，不以毫秒轮询；不承诺固定毫秒级延迟 SLA。
+- API：`GET /api/dashboard`；实时流：`GET /events`。二者都只读、仅 loopback，并校验 Host、URL 和筛选范围。服务启动后按 Ctrl+C 停止。
 
 ### 迁移为 ANO 主导（M7）
 

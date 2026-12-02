@@ -103,6 +103,19 @@ test('CLI reports its manifest version', async () => {
   assert.match(result.output, /^0\.1\.0-alpha\.0\n$/);
 });
 
+test('dashboard CLI is documented and validates its local port', async (t) => {
+  const root = await project();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const helpText = await runCli(['--help']);
+  assert.match(helpText.output, /ano dashboard \[--port <port>\] \[--root <path>\]/u);
+  const invalidPort = await runCli(['dashboard', '--port', '65536', '--root', root]);
+  assert.equal(invalidPort.code, 2);
+  assert.match(invalidPort.output, /dashboard --port must be an integer/u);
+  const unknown = await runCli(['dashboard', '--unexpected', '--root', root]);
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.output, /dashboard does not accept --unexpected/u);
+});
+
 test('unimplemented commands fail honestly with exit code 2', async () => {
   const result = await runCli(['release', 'approve']);
   assert.equal(result.code, 2);
