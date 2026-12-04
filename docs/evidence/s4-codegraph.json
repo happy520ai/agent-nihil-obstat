@@ -1,0 +1,1738 @@
+{
+  "spike": "S4",
+  "status": "measured",
+  "measuredAt": "2026-11-18T12:53:49.249Z",
+  "environment": {
+    "node": "v24.14.0",
+    "platform": "win32",
+    "arch": "x64",
+    "note": "Only win32-x64 + Node 24.14.0 was exercised. No Node 22, Linux, macOS, or arm64 test."
+  },
+  "boundaries": {
+    "localReferenceRead": [
+      "C:/Users/Administrator/ZCodeProject/_research/codegraph/README.md (Library Usage, lines 613-656)",
+      "C:/Users/Administrator/ZCodeProject/_research/codegraph/package.json",
+      "C:/Users/Administrator/ZCodeProject/_research/codegraph/LICENSE (file existence only; license from package.json + npm metadata)"
+    ],
+    "localReferenceNotRead": [
+      "src/",
+      "scripts/",
+      "__tests__/",
+      "codegraph-kernel/",
+      "ui/",
+      "docs/ (except README Library Usage)"
+    ],
+    "obelisk": "Never read or executed. No obelisk path was accessed during S4.",
+    "untrustedScripts": "No script from the codegraph repo was executed. Only the published npm package was imported through its public entry point.",
+    "install": {
+      "dir": "D:/Temp/ano-s4-pkg",
+      "command": "npm install --ignore-scripts --no-audit --no-fund @colbymchenry/codegraph@1.6.3",
+      "lifecycleScriptsRun": false,
+      "output": "added 2 packages in 4s",
+      "packagesInstalled": [
+        "@colbymchenry/codegraph@1.6.3",
+        "@colbymchenry/codegraph-win32-x64@1.6.3"
+      ],
+      "installedSize": {
+        "nodeModulesDu": "263M (du -sh, approximate)",
+        "files": 1926,
+        "shimUnpackedBytes": 1695259,
+        "platformUnpackedBytes": 270099301
+      }
+    }
+  },
+  "localReference": {
+    "path": "C:/Users/Administrator/ZCodeProject/_research/codegraph",
+    "name": "@colbymchenry/codegraph",
+    "version": "1.6.3",
+    "license": "MIT",
+    "dependencyRanges": {
+      "web-tree-sitter": "^0.25.3",
+      "tree-sitter-wasms": "^0.1.11"
+    },
+    "note": "Local reference is the same version as npm latest (1.6.3), so the README Library Usage read locally matches the published readme."
+  },
+  "registry": {
+    "source": "npm CLI against the public npm registry (npm view). GitHub Releases was unreachable from this host.",
+    "meta": {
+      "version": "1.6.3",
+      "dist-tags": {
+        "latest": "1.6.3"
+      },
+      "license": "MIT",
+      "repository": {
+        "url": "git+https://github.com/colbymchenry/codegraph.git",
+        "type": "git"
+      },
+      "optionalDependencies": {
+        "@colbymchenry/codegraph-linux-x64": "1.6.3",
+        "@colbymchenry/codegraph-win32-x64": "1.6.3",
+        "@colbymchenry/codegraph-darwin-x64": "1.6.3",
+        "@colbymchenry/codegraph-linux-arm64": "1.6.3",
+        "@colbymchenry/codegraph-win32-arm64": "1.6.3",
+        "@colbymchenry/codegraph-darwin-arm64": "1.6.3"
+      }
+    },
+    "versions": {
+      "count": 49,
+      "first": "0.2.6",
+      "last": "1.6.3",
+      "list": [
+        "0.2.6",
+        "0.2.9",
+        "0.3.1",
+        "0.5.0",
+        "0.5.1",
+        "0.5.3",
+        "0.5.5",
+        "0.5.7",
+        "0.6.2",
+        "0.6.4",
+        "0.6.5",
+        "0.6.6",
+        "0.6.8",
+        "0.7.2",
+        "0.7.3",
+        "0.7.4",
+        "0.7.6",
+        "0.7.9",
+        "0.7.10",
+        "0.8.0",
+        "0.9.0",
+        "0.9.1",
+        "0.9.2",
+        "0.9.3",
+        "0.9.4",
+        "0.9.5",
+        "0.9.6",
+        "0.9.7",
+        "0.9.8",
+        "0.9.9",
+        "1.0.0",
+        "1.0.1",
+        "1.1.0",
+        "1.1.1",
+        "1.1.2",
+        "1.1.3",
+        "1.1.4",
+        "1.1.5",
+        "1.1.6",
+        "1.2.0",
+        "1.3.0",
+        "1.3.1",
+        "1.4.0",
+        "1.4.1",
+        "1.5.0",
+        "1.6.0",
+        "1.6.1",
+        "1.6.2",
+        "1.6.3"
+      ],
+      "major1Count": 19,
+      "first1x": "2026-06-12T18:26:13.813Z",
+      "latestPublish": "2026-11-17T15:44:01.538Z"
+    },
+    "time": {
+      "created": "2026-01-19T00:44:55.441Z",
+      "modified": "2026-11-17T15:44:10.569Z",
+      "0.2.6": "2026-01-19T22:00:29.130Z",
+      "0.2.9": "2026-01-20T21:04:29.367Z",
+      "0.3.1": "2026-01-21T19:41:04.035Z",
+      "0.5.0": "2026-02-10T22:51:08.817Z",
+      "0.5.1": "2026-02-11T00:18:14.026Z",
+      "0.5.3": "2026-02-11T22:12:39.808Z",
+      "0.5.5": "2026-02-14T06:57:05.826Z",
+      "0.5.7": "2026-02-14T08:15:29.013Z",
+      "0.6.2": "2026-02-19T21:53:52.590Z",
+      "0.6.4": "2026-03-18T19:53:35.178Z",
+      "0.6.5": "2026-03-18T21:32:19.087Z",
+      "0.6.6": "2026-04-01T19:34:20.380Z",
+      "0.6.8": "2026-04-03T15:06:32.943Z",
+      "0.7.2": "2026-04-07T21:55:12.047Z",
+      "0.7.3": "2026-04-08T22:28:14.207Z",
+      "0.7.4": "2026-05-08T18:39:10.412Z",
+      "0.7.6": "2026-05-13T13:57:17.197Z",
+      "0.7.9": "2026-05-18T01:27:33.898Z",
+      "0.7.10": "2026-05-19T16:31:32.058Z",
+      "0.8.0": "2026-05-20T23:43:07.816Z",
+      "0.9.0": "2026-05-21T21:01:56.036Z",
+      "0.9.1": "2026-05-21T21:13:30.285Z",
+      "0.9.2": "2026-05-22T02:28:35.807Z",
+      "0.9.3": "2026-05-22T10:50:24.626Z",
+      "0.9.4": "2026-05-24T10:04:15.869Z",
+      "0.9.5": "2026-05-26T08:02:13.428Z",
+      "0.9.6": "2026-05-27T01:20:11.045Z",
+      "0.9.7": "2026-05-28T20:30:26.249Z",
+      "0.9.8": "2026-06-01T00:24:52.897Z",
+      "0.9.9": "2026-06-02T15:40:02.911Z",
+      "1.0.0": "2026-06-12T18:26:13.813Z",
+      "1.0.1": "2026-06-13T21:12:29.394Z",
+      "1.1.0": "2026-06-23T21:49:18.319Z",
+      "1.1.1": "2026-06-24T22:22:50.273Z",
+      "1.1.2": "2026-06-28T06:36:20.917Z",
+      "1.1.3": "2026-06-29T04:06:26.995Z",
+      "1.1.4": "2026-06-29T22:01:15.848Z",
+      "1.1.5": "2026-06-30T02:10:56.205Z",
+      "1.1.6": "2026-06-30T04:46:35.190Z",
+      "1.2.0": "2026-07-02T03:20:29.386Z",
+      "1.3.0": "2026-07-07T19:30:42.267Z",
+      "1.3.1": "2026-07-09T04:23:34.706Z",
+      "1.4.0": "2026-07-10T08:47:06.937Z",
+      "1.4.1": "2026-07-10T22:42:49.408Z",
+      "1.5.0": "2026-07-21T19:19:19.814Z",
+      "1.6.0": "2026-08-26T17:11:06.540Z",
+      "1.6.1": "2026-09-29T05:13:02.542Z",
+      "1.6.2": "2026-10-03T06:45:46.734Z",
+      "1.6.3": "2026-11-17T15:44:01.538Z"
+    },
+    "manifest": {
+      "main": "npm-sdk.js",
+      "types": "dist/index.d.ts",
+      "exports": {
+        ".": {
+          "types": "./dist/index.d.ts",
+          "default": "./npm-sdk.js"
+        },
+        "./package.json": "./package.json"
+      },
+      "bin": {
+        "codegraph": "npm-shim.js"
+      }
+    },
+    "platform": {
+      "license": "MIT",
+      "os": [
+        "win32"
+      ],
+      "cpu": [
+        "x64"
+      ],
+      "dist.unpackedSize": 270099301,
+      "dist.fileCount": 1590
+    },
+    "readme": {
+      "bytes": 77344,
+      "libraryUsageLine": 613,
+      "libraryUsageExcerpt": "## Library Usage\n\nCodeGraph can be embedded directly. The npm package re-exports its programmatic\nAPI, so both `import` and `require` resolve the `CodeGraph` class in your own\nprocess — handy for embedding it in an app (e.g. an Electron main process).\n\n```typescript\nimport CodeGraph from '@colbymchenry/codegraph';\n// CommonJS works too:\n//   const { CodeGraph } = require('@colbymchenry/codegraph');\n\nconst cg = await CodeGraph.init('/path/to/project');\n// Or: const cg = await CodeGraph.open('/path/to/project');\n\nawait cg.indexAll({\n  onProgress: (p) => console.log(`${p.phase}: ${p.current}/${p.total}`)\n});\n\nconst results = cg.searchNodes('UserService');\nconst callers = cg.getCallers(results[0].node.id);\nconst context = await cg.buildContext('fix login bug', { maxNodes: 20, includeCode: true, format: 'markdown' });\nconst impact = cg.getImpactRadius(results[0].node.id, 2);\n\ncg.watch();   // auto-sync on file changes\ncg.unwatch(); // stop watching\ncg.close();\n```\n\nLower-level building blocks are exported from the same entry point for callers\nthat drive the graph directly: `DatabaseConnection`, `QueryBuilder`,\n`getDatabasePath`, `initGrammars` / `loadGrammarsForLanguages`, and `FileLock`.\n\n**Embedding requirements**\n\n- Install from npm (`npm i @colbymchenry/codegraph`) so the matching\n  per-platform package — which carries the compiled library and its\n  dependencies — is fetched alongside the shim.\n- The API runs on **your** runtime, so it needs **Node 22.5+** for the built-in\n  `node:sqlite` (Electron qualifies when its bundled Node is 22.5+). The CLI and\n  MCP server are unaffected — they run on the self-contained bundled runtime.\n- TypeScript types ship with the package. As with any Node-targeting library,\n  keep `@types/node` available and `skipLibCheck: true` (the common default).\n\n---\n"
+    },
+    "cadence": {
+      "oneXReleases": 19,
+      "firstOneX": "2026-06-12T18:26:13.813Z",
+      "latest": "2026-11-17T15:44:01.538Z",
+      "spanDays": 157.9,
+      "avgDaysPerRelease": 8.3,
+      "minors": [
+        [
+          "1.0.0",
+          "2026-06-12T18:26:13.813Z"
+        ],
+        [
+          "1.1.0",
+          "2026-06-23T21:49:18.319Z"
+        ],
+        [
+          "1.2.0",
+          "2026-07-02T03:20:29.386Z"
+        ],
+        [
+          "1.3.0",
+          "2026-07-07T19:30:42.267Z"
+        ],
+        [
+          "1.4.0",
+          "2026-07-10T08:47:06.937Z"
+        ],
+        [
+          "1.5.0",
+          "2026-07-21T19:19:19.814Z"
+        ],
+        [
+          "1.6.0",
+          "2026-08-26T17:11:06.540Z"
+        ]
+      ]
+    },
+    "oneXTimeline": [
+      "1.0.0 2026-06-12T18:26:13.813Z",
+      "1.0.1 2026-06-13T21:12:29.394Z",
+      "1.1.0 2026-06-23T21:49:18.319Z",
+      "1.1.1 2026-06-24T22:22:50.273Z",
+      "1.1.2 2026-06-28T06:36:20.917Z",
+      "1.1.3 2026-06-29T04:06:26.995Z",
+      "1.1.4 2026-06-29T22:01:15.848Z",
+      "1.1.5 2026-06-30T02:10:56.205Z",
+      "1.1.6 2026-06-30T04:46:35.190Z",
+      "1.2.0 2026-07-02T03:20:29.386Z",
+      "1.3.0 2026-07-07T19:30:42.267Z",
+      "1.3.1 2026-07-09T04:23:34.706Z",
+      "1.4.0 2026-07-10T08:47:06.937Z",
+      "1.4.1 2026-07-10T22:42:49.408Z",
+      "1.5.0 2026-07-21T19:19:19.814Z",
+      "1.6.0 2026-08-26T17:11:06.540Z",
+      "1.6.1 2026-09-29T05:13:02.542Z",
+      "1.6.2 2026-10-03T06:45:46.734Z",
+      "1.6.3 2026-11-17T15:44:01.538Z"
+    ]
+  },
+  "probe": {
+    "script": "F:/Agent Nihil Obstat/scripts/spikes/s4-codegraph.mjs",
+    "scriptLines": 46,
+    "command": "node scripts/spikes/s4-codegraph.mjs D:/Temp/ano-s4-pkg D:/Temp/ano-s4-fixture D:/Temp/ano-s4-probe.json",
+    "fixture": {
+      "dir": "D:/Temp/ano-s4-fixture",
+      "files": 20,
+      "languages": [
+        "typescript",
+        "javascript"
+      ],
+      "note": "synthetic project created for this spike"
+    },
+    "result": {
+      "node": "v24.14.0",
+      "entry": "D:\\Temp\\ano-s4-pkg\\node_modules\\@colbymchenry\\codegraph\\npm-sdk.js",
+      "cwd": "F:\\Agent Nihil Obstat",
+      "project": "D:/Temp/ano-s4-fixture",
+      "moduleExports": [
+        "default",
+        "module.exports"
+      ],
+      "moduleShape": {
+        "defaultType": "object",
+        "defaultKeys": [
+          "getDatabasePath",
+          "DatabaseConnection",
+          "QueryBuilder",
+          "getCodeGraphDir",
+          "isInitialized",
+          "findNearestCodeGraphRoot",
+          "CODEGRAPH_DIR",
+          "detectLanguage",
+          "isLanguageSupported",
+          "isGrammarLoaded",
+          "getSupportedLanguages",
+          "initGrammars",
+          "loadGrammarsForLanguages",
+          "loadAllGrammars",
+          "CodeGraphError",
+          "FileError",
+          "ParseError",
+          "DatabaseError",
+          "SearchError",
+          "VectorError",
+          "ConfigError",
+          "setLogger",
+          "getLogger",
+          "silentLogger",
+          "defaultLogger",
+          "LockUnavailableError",
+          "Mutex",
+          "FileLock",
+          "processInBatches",
+          "debounce",
+          "throttle",
+          "MemoryMonitor",
+          "FileWatcher",
+          "MCPServer",
+          "CodeGraph",
+          "parseSynthMinIntervalEnv",
+          "NODE_KINDS",
+          "IMPLICIT_RECORD_ACCESSOR_DOC",
+          "EDGE_KINDS",
+          "LANGUAGES",
+          "default"
+        ]
+      },
+      "steps": [
+        {
+          "name": "CodeGraph.init",
+          "ok": true,
+          "ms": 182.1,
+          "value": {
+            "db": {
+              "readOnly": false,
+              "db": {
+                "_db": {
+                  "isOpen": true,
+                  "isTransaction": false
+                },
+                "_txDepth": 0,
+                "_dbPath": "D:\\Temp\\ano-s4-fixture\\.codegraph\\codegraph.db"
+              },
+              "dbPath": "D:\\Temp\\ano-s4-fixture\\.codegraph\\codegraph.db",
+              "backend": "node-sqlite",
+              "openedInode": null,
+              "fts5Available": true,
+              "deferredIndexDdls": [],
+              "indexRecovery": null,
+              "walHeal": null
+            },
+            "queries": {
+              "db": "[circular]",
+              "projectNameTokens": {},
+              "isDeprioritizedPath": "[function deprioritized]",
+              "_fts5Available": true,
+              "nodeCache": {},
+              "maxCacheSize": 1000,
+              "readMemos": {},
+              "stmts": {
+                "getAllFilePaths": {
+                  "run": "[function run]",
+                  "get": "[function get]",
+                  "all": "[function all]",
+                  "iterate": "[function iterate]",
+                  "rowsAsArrays": "[function rowsAsArrays]"
+                },
+                "getNodesByKind": {
+                  "all": "[function all]",
+                  "get": "[function get]",
+                  "iterate": "[function iterate]"
+                }
+              },
+              "segmentedNames": {},
+              "batchStmts": {},
+              "edgeKindStmts": {},
+              "presentSchema": {}
+            },
+            "projectRoot": "D:\\Temp\\ano-s4-fixture",
+            "graphManager": {
+              "queries": "[circular]",
+              "traverser": {
+                "queries": "[circular]"
+              }
+            },
+            "traverser": {
+              "queries": "[circular]"
+            },
+            "contextBuilder": {
+              "projectRoot": "D:\\Temp\\ano-s4-fixture",
+              "queries": "[circular]",
+              "traverser": "[circular]"
+            },
+            "indexMutex": {
+              "locked": false,
+              "waitQueue": []
+            },
+            "fileLock": {
+              "lockPath": "D:\\Temp\\ano-s4-fixture\\.codegraph\\codegraph.lock",
+              "held": false
+            },
+            "watcher": null,
+            "lastSynthesisAt": 0,
+            "deferredSynthesisTimer": null,
+            "builtOrchestrator": {
+              "rootDir": "D:\\Temp\\ano-s4-fixture",
+              "queries": "[circular]",
+              "detectedFrameworkNames": null,
+              "detectionInputs": null,
+              "detectionFileListChanged": false,
+              "manifestEvidence": null,
+              "detectionReads": {},
+              "keepDetectionContents": false,
+              "scopedMatcher": null,
+              "gatedFrameworks": {},
+              "appFrameworkMemo": {},
+              "manifestDependencies": {}
+            },
+            "builtResolver": {
+              "projectRoot": "D:\\Temp\\ano-s4-fixture",
+              "queries": "[circular]",
+              "context": {
+                "resolveImport": "[function resolveImport]",
+                "isOutOfRepoImport": "[function isOutOfRepoImport]",
+                "resolveModuleFile": "[function resolveModuleFile]",
+                "isDeclaredPackage": "[function isDeclaredPackage]",
+                "isIndexedFile": "[function isIndexedFile]",
+                "getNodesInFile": "[function getNodesInFile]",
+                "fileHasExportedNode": "[function fileHasExportedNode]",
+                "getExportedNodesInFile": "[function getExportedNodesInFile]",
+                "getNodesInFileNamed": "[function getNodesInFileNamed]",
+                "getNodesByName": "[function getNodesByName]",
+                "isAbsentName": "[function isAbsentName]",
+                "getMethodMatches": "[function getMethodMatches]",
+                "getNodesByQualifiedName": "[function getNodesByQualifiedName]",
+                "getNodesByKind": "[function getNodesByKind]",
+                "iterateNodesByKind": "[function iterateNodesByKind]",
+                "fileExists": "[function fileExists]",
+                "readFile": "[function readFile]",
+                "fileContains": "[function fileContains]",
+                "scanFile": "[function scanFile]",
+                "getFileLines": "[function getFileLines]",
+                "getProjectRoot": "[function getProjectRoot]",
+                "getAllFiles": "[function getAllFiles]",
+                "listDirectories": "[function listDirectories]",
+                "getNodesByLowerName": "[function getNodesByLowerName]",
+                "getNodeNamesOfKinds": "[function getNodeNamesOfKinds]",
+                "rememberNode": "[function rememberNode]",
+                "getNodeById": "[function getNodeById]",
+                "getSupertypes": "[function getSupertypes]",
+                "getSupertypeNodes": "[function getSupertypeNodes]",
+                "getSuperclassNodes": "[function getSuperclassNodes]",
+                "getImportMappings": "[function getImportMappings]",
+                "getProjectAliases": "[function getProjectAliases]",
+                "getNearestAliases": "[function getNearestAliases]",
+                "getGoPackageDir": "[function getGoPackageDir]",
+                "getWorkspacePackages": "[function getWorkspacePackages]",
+                "getReExports": "[function getReExports]",
+                "getCppIncludeDirs": "[function getCppIncludeDirs]",
+                "getCargoCrates": "[function getCargoCrates]",
+                "getCppIncludeNodes": "[function getCppIncludeNodes]"
+              },
+              "frameworks": [],
+              "frameworksByLanguage": {},
+              "deferredChainRefs": [],
+              "deferredThisMemberRefs": [],
+              "deferredRowIds": {},
+              "razorUsingsCache": {},
+              "nodeCache": {
+                "max": 5000,
+                "store": {},
+                "oldest": null,
+                "newest": null
+              },
+              "fileCache": {
+                "max": 1000,
+                "store": {},
+                "oldest": {
+                  "key": "composer.json",
+                  "value": null,
+                  "older": null,
+                  "newer": {
+                    "key": "Pipfile",
+                    "value": null,
+                    "older": "[circular]",
+                    "newer": {
+                      "key": "setup.py",
+                      "value": null,
+                      "older": "[circular]",
+                      "newer": {
+                        "key": "requirements.txt",
+                        "value": null,
+                        "older": "[circular]",
+                        "newer": {
+                          "key": "pyproject.toml",
+                          "value": null,
+                          "older": "[circular]",
+                          "newer": {
+                            "key": "app.py",
+                            "value": null,
+                            "older": "[circular]",
+                            "newer": {
+                              "key": "main.py",
+                              "value": null,
+                              "older": "[circular]",
+                              "newer": {
+                                "key": "api.py",
+                                "value": null,
+                                "older": "[circular]",
+                                "newer": {
+                                  "key": "Gemfile",
+                                  "value": null,
+                                  "older": "[circular]",
+                                  "newer": {
+                                    "key": "pom.xml",
+                                    "value": null,
+                                    "older": "[circular]",
+                                    "newer": {
+                                      "key": "build.gradle",
+                                      "value": null,
+                                      "older": "[circular]",
+                                      "newer": {
+                                        "key": "build.gradle.kts",
+                                        "value": null,
+                                        "older": "[circular]",
+                                        "newer": {
+                                          "key": "build.sbt",
+                                          "value": null,
+                                          "older": "[circular]",
+                                          "newer": {
+                                            "key": "go.mod",
+                                            "value": null,
+                                            "older": "[circular]",
+                                            "newer": {
+                                              "key": "Program.cs",
+                                              "value": null,
+                                              "older": "[circular]",
+                                              "newer": {
+                                                "key": "Package.swift",
+                                                "value": null,
+                                                "older": "[circular]",
+                                                "newer": {
+                                                  "key": "package.json",
+                                                  "value": null,
+                                                  "older": "[circular]",
+                                                  "newer": null
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "newest": "[circular]"
+              },
+              "importMappingCache": {
+                "max": 5000,
+                "store": {},
+                "oldest": null,
+                "newest": null
+              },
+              "reExportCache": {
+                "max": 5000,
+                "store": {},
+                "oldest": null,
+                "newest": null
+              },
+              "nameCache": {
+                "max": 5000,
+                "store": {},
+                "oldest": null,
+                "newest": null
+              },
+              "lowerNameCache": {
+                "max": 5000,
+                "store": {},
+                "oldest": null,
+                "newest": null
+              },
+              "qualifiedNameCache": {
+                "max": 5000,
+                "store": {},
+                "oldest": null,
+                "newest": null
+              },
+              "fileLinesCache": {
+                "max": 1000,
+                "store": {},
+                "oldest": null,
+                "newest": null
+              },
+              "nodeByIdCache": {
+                "max": 20000,
+                "store": {},
+                "oldest": null,
+                "newest": null
+              },
+              "methodMatchCache": {
+                "max": 5000,
+                "store": {},
+                "oldest": null,
+                "newest": null
+              },
+              "methodOwnerIndexCache": {},
+              "supertypeGen": 1,
+              "supertypeMemo": {},
+              "supertypeNodeMemo": {},
+              "superclassNodeMemo": {},
+              "nodesByKindCache": {},
+              "fileExistsMemo": {},
+              "knownNames": null,
+              "knownFiles": null,
+              "cachesWarmed": false,
+              "dirAliases": {},
+              "goModuleByDir": {},
+              "goModules": null,
+              "goPackageDirs": {},
+              "workspaceDiscovery": null,
+              "moduleConfigFiles": {},
+              "knownLowerNames": null,
+              "lastResolved": null,
+              "resolveProfile": null,
+              "profileStages": false,
+              "mocklessContext": null,
+              "mocklessBase": null,
+              "classExpressionFreeViews": {},
+              "classExpressionFreeBases": {},
+              "classExpressionOnlyNameSet": null,
+              "manifestScopes": {}
+            },
+            "pendingFullReconcile": false
+          }
+        },
+        {
+          "name": "indexAll",
+          "ok": true,
+          "ms": 415.5,
+          "value": {
+            "success": true,
+            "filesIndexed": 20,
+            "filesSkipped": 0,
+            "filesErrored": 0,
+            "filesDiscovered": 20,
+            "nodesCreated": 76,
+            "edgesCreated": 128,
+            "errors": [],
+            "durationMs": 414
+          }
+        },
+        {
+          "name": "searchNodes",
+          "ok": true,
+          "ms": 4.1,
+          "value": [
+            {
+              "node": {
+                "id": "class:fc4a8730989c5b362f84fd09474b5a46",
+                "kind": "class",
+                "name": "UserService",
+                "qualifiedName": "UserService",
+                "filePath": "src/services/user-service.ts",
+                "language": "typescript",
+                "startLine": 3,
+                "endLine": 12,
+                "startColumn": 7,
+                "endColumn": 1,
+                "visibility": null,
+                "isExported": true,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331566
+              },
+              "score": 107.76723524277956
+            },
+            {
+              "node": {
+                "id": "import:a25e824da6a84299891b0facacd4c7ad",
+                "kind": "import",
+                "name": "./user-service",
+                "qualifiedName": "./user-service",
+                "filePath": "src/services/session-service.ts",
+                "language": "typescript",
+                "startLine": 1,
+                "endLine": 1,
+                "startColumn": 0,
+                "endColumn": 45,
+                "signature": "import { UserService } from './user-service';",
+                "visibility": null,
+                "isExported": false,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331565
+              },
+              "score": 33.91320363323888
+            },
+            {
+              "node": {
+                "id": "method:a788223e575aba0e77fb76a1cad51b87",
+                "kind": "method",
+                "name": "login",
+                "qualifiedName": "UserService::login",
+                "filePath": "src/services/user-service.ts",
+                "language": "typescript",
+                "startLine": 6,
+                "endLine": 10,
+                "startColumn": 2,
+                "endColumn": 3,
+                "signature": "(user: string): string",
+                "visibility": null,
+                "isExported": false,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331566
+              },
+              "score": 29.03279096312164
+            },
+            {
+              "node": {
+                "id": "method:d42ae717d13f7a3b5141aa3d198bc3ce",
+                "kind": "method",
+                "name": "logout",
+                "qualifiedName": "UserService::logout",
+                "filePath": "src/services/user-service.ts",
+                "language": "typescript",
+                "startLine": 11,
+                "endLine": 11,
+                "startColumn": 2,
+                "endColumn": 78,
+                "signature": "(user: string): number",
+                "visibility": null,
+                "isExported": false,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331566
+              },
+              "score": 29.03279096312164
+            },
+            {
+              "node": {
+                "id": "property:5eb9ee0e3fd0642d7fbddf6e6d9c5ed8",
+                "kind": "property",
+                "name": "tokens",
+                "qualifiedName": "UserService::tokens",
+                "filePath": "src/services/user-service.ts",
+                "language": "typescript",
+                "startLine": 4,
+                "endLine": 4,
+                "startColumn": 2,
+                "endColumn": 37,
+                "signature": "tokens",
+                "visibility": "private",
+                "isExported": false,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331566
+              },
+              "score": 22.165318541615697
+            },
+            {
+              "node": {
+                "id": "property:bb6f0562e772c20c9e7553729c1d4fb0",
+                "kind": "property",
+                "name": "audit",
+                "qualifiedName": "UserService::audit",
+                "filePath": "src/services/user-service.ts",
+                "language": "typescript",
+                "startLine": 5,
+                "endLine": 5,
+                "startColumn": 2,
+                "endColumn": 32,
+                "signature": "audit",
+                "visibility": "private",
+                "isExported": false,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331566
+              },
+              "score": 22.165318541615697
+            },
+            {
+              "node": {
+                "id": "import:32cfa37859ad6ef758dfda57bf429565",
+                "kind": "import",
+                "name": "./services/user-service",
+                "qualifiedName": "./services/user-service",
+                "filePath": "src/index.ts",
+                "language": "typescript",
+                "startLine": 2,
+                "endLine": 2,
+                "startColumn": 0,
+                "endColumn": 54,
+                "signature": "export { UserService } from './services/user-service';",
+                "visibility": null,
+                "isExported": false,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331564
+              },
+              "score": 18.682039911065402
+            }
+          ]
+        },
+        {
+          "name": "getCallers",
+          "ok": true,
+          "ms": 0.8,
+          "value": [
+            {
+              "node": {
+                "id": "file:src/index.ts",
+                "kind": "file",
+                "name": "index.ts",
+                "qualifiedName": "src/index.ts",
+                "filePath": "src/index.ts",
+                "language": "typescript",
+                "startLine": 1,
+                "endLine": 4,
+                "startColumn": 0,
+                "endColumn": 0,
+                "visibility": null,
+                "isExported": false,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331564
+              },
+              "edge": {
+                "source": "file:src/index.ts",
+                "target": "class:fc4a8730989c5b362f84fd09474b5a46",
+                "kind": "imports",
+                "metadata": {
+                  "confidence": 0.9,
+                  "resolvedBy": "import",
+                  "refName": "UserService"
+                },
+                "line": 2,
+                "column": 9,
+                "provenance": null
+              }
+            },
+            {
+              "node": {
+                "id": "file:src/services/session-service.ts",
+                "kind": "file",
+                "name": "session-service.ts",
+                "qualifiedName": "src/services/session-service.ts",
+                "filePath": "src/services/session-service.ts",
+                "language": "typescript",
+                "startLine": 1,
+                "endLine": 11,
+                "startColumn": 0,
+                "endColumn": 0,
+                "visibility": null,
+                "isExported": false,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331565
+              },
+              "edge": {
+                "source": "file:src/services/session-service.ts",
+                "target": "class:fc4a8730989c5b362f84fd09474b5a46",
+                "kind": "imports",
+                "metadata": {
+                  "confidence": 0.9,
+                  "resolvedBy": "import",
+                  "refName": "UserService"
+                },
+                "line": 1,
+                "column": 9,
+                "provenance": null
+              }
+            },
+            {
+              "node": {
+                "id": "property:247b523653d24f064fcb056be98913a2",
+                "kind": "property",
+                "name": "users",
+                "qualifiedName": "SessionService::users",
+                "filePath": "src/services/session-service.ts",
+                "language": "typescript",
+                "startLine": 4,
+                "endLine": 4,
+                "startColumn": 2,
+                "endColumn": 35,
+                "signature": "users",
+                "visibility": "private",
+                "isExported": false,
+                "isAsync": false,
+                "isStatic": false,
+                "isAbstract": false,
+                "updatedAt": 1795006331565
+              },
+              "edge": {
+                "source": "property:247b523653d24f064fcb056be98913a2",
+                "target": "class:fc4a8730989c5b362f84fd09474b5a46",
+                "kind": "instantiates",
+                "metadata": {
+                  "confidence": 0.9,
+                  "resolvedBy": "import",
+                  "refName": "UserService"
+                },
+                "line": 4,
+                "column": 18,
+                "provenance": null
+              }
+            }
+          ]
+        },
+        {
+          "name": "getImpactRadius",
+          "ok": true,
+          "ms": 1.1,
+          "value": {
+            "nodes": {},
+            "edges": [
+              {
+                "source": "class:fc4a8730989c5b362f84fd09474b5a46",
+                "target": "method:a788223e575aba0e77fb76a1cad51b87",
+                "kind": "contains",
+                "provenance": null
+              },
+              {
+                "source": "method:acfeb87d082566d2c49fdf1f3ae0ea7f",
+                "target": "method:a788223e575aba0e77fb76a1cad51b87",
+                "kind": "calls",
+                "metadata": {
+                  "confidence": 0.85,
+                  "resolvedBy": "instance-method",
+                  "refName": "this.users.login"
+                },
+                "line": 7,
+                "column": 17,
+                "provenance": null
+              },
+              {
+                "source": "function:8adfa3c9f922fb3d545d32f4f3912d63",
+                "target": "method:acfeb87d082566d2c49fdf1f3ae0ea7f",
+                "kind": "calls",
+                "metadata": {
+                  "confidence": 0.9,
+                  "resolvedBy": "instance-method",
+                  "refName": "sessionService.refresh"
+                },
+                "line": 3,
+                "column": 67,
+                "provenance": null
+              },
+              {
+                "source": "class:fc4a8730989c5b362f84fd09474b5a46",
+                "target": "method:d42ae717d13f7a3b5141aa3d198bc3ce",
+                "kind": "contains",
+                "provenance": null
+              },
+              {
+                "source": "method:9aae860f0be81510c31afc2eb7a2451a",
+                "target": "method:d42ae717d13f7a3b5141aa3d198bc3ce",
+                "kind": "calls",
+                "metadata": {
+                  "confidence": 0.85,
+                  "resolvedBy": "instance-method",
+                  "refName": "this.users.logout"
+                },
+                "line": 10,
+                "column": 43,
+                "provenance": null
+              },
+              {
+                "source": "function:afe790e0173bd5109fc6b34b15c7a3cb",
+                "target": "method:9aae860f0be81510c31afc2eb7a2451a",
+                "kind": "calls",
+                "metadata": {
+                  "confidence": 0.9,
+                  "resolvedBy": "instance-method",
+                  "refName": "sessionService.revoke"
+                },
+                "line": 4,
+                "column": 68,
+                "provenance": null
+              },
+              {
+                "source": "class:fc4a8730989c5b362f84fd09474b5a46",
+                "target": "property:5eb9ee0e3fd0642d7fbddf6e6d9c5ed8",
+                "kind": "contains",
+                "provenance": null
+              },
+              {
+                "source": "class:fc4a8730989c5b362f84fd09474b5a46",
+                "target": "property:bb6f0562e772c20c9e7553729c1d4fb0",
+                "kind": "contains",
+                "provenance": null
+              }
+            ],
+            "roots": [
+              "class:fc4a8730989c5b362f84fd09474b5a46"
+            ]
+          }
+        },
+        {
+          "name": "buildContext",
+          "ok": true,
+          "ms": 13.4,
+          "value": "## Code Context\n\n**Query:** fix login bug\n\n### Entry Points\n\n- **login** (method) - src/services/user-service.ts:6\n  `(user: string): string`\n- **POSTLogin** (function) - src/api/auth-routes.ts:3\n  `(body: { user: string }): string`\n\n### Related Symbols\n\n- src/services/user-service.ts: UserService:3…"
+        },
+        {
+          "name": "watch",
+          "ok": true,
+          "ms": 77.4,
+          "value": "watching"
+        },
+        {
+          "name": "unwatch",
+          "ok": true,
+          "ms": 0.2,
+          "value": "unwatched"
+        },
+        {
+          "name": "close",
+          "ok": true,
+          "ms": 0.9,
+          "value": "closed"
+        }
+      ],
+      "progress": [
+        {
+          "phase": "scanning",
+          "current": 0,
+          "total": 0
+        },
+        {
+          "phase": "scanning",
+          "current": 1,
+          "total": 0,
+          "currentFile": "src/api/auth-routes.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 2,
+          "total": 0,
+          "currentFile": "src/api/billing-routes.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 3,
+          "total": 0,
+          "currentFile": "src/api/import-routes.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 4,
+          "total": 0,
+          "currentFile": "src/api/middleware.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 5,
+          "total": 0,
+          "currentFile": "src/api/server.js"
+        },
+        {
+          "phase": "scanning",
+          "current": 6,
+          "total": 0,
+          "currentFile": "src/index.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 7,
+          "total": 0,
+          "currentFile": "src/services/audit.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 8,
+          "total": 0,
+          "currentFile": "src/services/billing.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 9,
+          "total": 0,
+          "currentFile": "src/services/importer.js"
+        },
+        {
+          "phase": "scanning",
+          "current": 10,
+          "total": 0,
+          "currentFile": "src/services/mailer.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 11,
+          "total": 0,
+          "currentFile": "src/services/report.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 12,
+          "total": 0,
+          "currentFile": "src/services/search.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 13,
+          "total": 0,
+          "currentFile": "src/services/session-service.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 14,
+          "total": 0,
+          "currentFile": "src/services/token-service.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 15,
+          "total": 0,
+          "currentFile": "src/services/user-service.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 16,
+          "total": 0,
+          "currentFile": "src/util/clock.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 17,
+          "total": 0,
+          "currentFile": "src/util/errors.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 18,
+          "total": 0,
+          "currentFile": "src/util/hash.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 19,
+          "total": 0,
+          "currentFile": "src/util/logger.ts"
+        },
+        {
+          "phase": "scanning",
+          "current": 20,
+          "total": 0,
+          "currentFile": "src/util/parse.js"
+        },
+        {
+          "phase": "parsing",
+          "current": 0,
+          "total": 20
+        },
+        {
+          "phase": "parsing",
+          "current": 1,
+          "total": 20,
+          "currentFile": "src/api/auth-routes.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 2,
+          "total": 20,
+          "currentFile": "src/api/billing-routes.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 3,
+          "total": 20,
+          "currentFile": "src/api/import-routes.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 4,
+          "total": 20,
+          "currentFile": "src/api/middleware.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 5,
+          "total": 20,
+          "currentFile": "src/api/server.js"
+        },
+        {
+          "phase": "parsing",
+          "current": 6,
+          "total": 20,
+          "currentFile": "src/index.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 7,
+          "total": 20,
+          "currentFile": "src/services/audit.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 8,
+          "total": 20,
+          "currentFile": "src/services/billing.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 9,
+          "total": 20,
+          "currentFile": "src/services/importer.js"
+        },
+        {
+          "phase": "parsing",
+          "current": 10,
+          "total": 20,
+          "currentFile": "src/services/mailer.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 11,
+          "total": 20,
+          "currentFile": "src/services/report.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 12,
+          "total": 20,
+          "currentFile": "src/services/search.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 13,
+          "total": 20,
+          "currentFile": "src/services/session-service.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 14,
+          "total": 20,
+          "currentFile": "src/services/token-service.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 15,
+          "total": 20,
+          "currentFile": "src/services/user-service.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 16,
+          "total": 20,
+          "currentFile": "src/util/clock.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 17,
+          "total": 20,
+          "currentFile": "src/util/errors.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 18,
+          "total": 20,
+          "currentFile": "src/util/hash.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 19,
+          "total": 20,
+          "currentFile": "src/util/logger.ts"
+        },
+        {
+          "phase": "parsing",
+          "current": 20,
+          "total": 20,
+          "currentFile": "src/util/parse.js"
+        },
+        {
+          "phase": "parsing",
+          "current": 20,
+          "total": 20
+        },
+        {
+          "phase": "resolving",
+          "current": 0,
+          "total": 86
+        },
+        {
+          "phase": "resolving",
+          "current": 44,
+          "total": 86
+        },
+        {
+          "phase": "resolving",
+          "current": 86,
+          "total": 86
+        },
+        {
+          "phase": "linking",
+          "current": 0,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 1,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 2,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 3,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 4,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 5,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 6,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 7,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 8,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 9,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 10,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 11,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 12,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 13,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 14,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 15,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 16,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 17,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 18,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 19,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 20,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 21,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 22,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 23,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 24,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 25,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 26,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 27,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 28,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 29,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 30,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 31,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 32,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 33,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 34,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 35,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 36,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 37,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 38,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 39,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 40,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 41,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 42,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 43,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 44,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 45,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 46,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 47,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 48,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 49,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 50,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 51,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 52,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 53,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 54,
+          "total": 55
+        },
+        {
+          "phase": "linking",
+          "current": 55,
+          "total": 55
+        }
+      ]
+    },
+    "stepSummary": [
+      {
+        "name": "CodeGraph.init",
+        "ok": true,
+        "ms": 182.1,
+        "error": null
+      },
+      {
+        "name": "indexAll",
+        "ok": true,
+        "ms": 415.5,
+        "error": null
+      },
+      {
+        "name": "searchNodes",
+        "ok": true,
+        "ms": 4.1,
+        "error": null
+      },
+      {
+        "name": "getCallers",
+        "ok": true,
+        "ms": 0.8,
+        "error": null
+      },
+      {
+        "name": "getImpactRadius",
+        "ok": true,
+        "ms": 1.1,
+        "error": null
+      },
+      {
+        "name": "buildContext",
+        "ok": true,
+        "ms": 13.4,
+        "error": null
+      },
+      {
+        "name": "watch",
+        "ok": true,
+        "ms": 77.4,
+        "error": null
+      },
+      {
+        "name": "unwatch",
+        "ok": true,
+        "ms": 0.2,
+        "error": null
+      },
+      {
+        "name": "close",
+        "ok": true,
+        "ms": 0.9,
+        "error": null
+      }
+    ]
+  },
+  "cjsProbe": {
+    "command": "const { CodeGraph } = require('@colbymchenry/codegraph'); // then CodeGraph.open(fixture)",
+    "output": [
+      "cjs CodeGraph type: function init: function open: function",
+      "open ok: true searchNodes: function",
+      "search hits: 7",
+      "closed",
+      "(node:56948) ExperimentalWarning: SQLite is an experimental feature and might change at any time"
+    ],
+    "result": {
+      "cjsWorksAsDocumented": true,
+      "openWorks": true,
+      "searchHits": 7
+    }
+  },
+  "esmDefaultImport": {
+    "observed": "import CodeGraph from \"@colbymchenry/codegraph\" yields an object, not the class",
+    "defaultType": "object",
+    "defaultKeysCount": 41,
+    "classIsAtDefaultCodeGraph": true,
+    "errorWhenCalledDirectly": "Script refused to call the object: default export is object, not a constructor (no init method on it).",
+    "note": "README ESM example says \"import CodeGraph from ...; await CodeGraph.init(...)\" but on Node 24 the default export is the CommonJS namespace object. CJS destructuring works. Root cause not investigated (would require reading package code)."
+  },
+  "githubReleasesFetch": {
+    "url": "https://github.com/colbymchenry/codegraph/releases",
+    "attempts": 2,
+    "result": "failed",
+    "errors": [
+      "Connect Timeout Error (443, timeout 10000ms)",
+      "tool execution timed out after 60000ms"
+    ],
+    "consequence": "Release notes could not be read; API-stability judgment uses npm version history + semver + runtime probe only."
+  },
+  "criteria": {
+    "P1_publicly_available": {
+      "pass": true,
+      "evidence": "npm latest 1.6.3, dist-tag latest, MIT, repository github.com/colbymchenry/codegraph, published readme contains Library Usage at line 613"
+    },
+    "P2_documentedApiCallable": {
+      "pass": true,
+      "evidence": "46-line script: init OK (182.1ms), indexAll OK (415.5ms, 20 files, 76 nodes, 128 edges), searchNodes OK, getCallers OK, getImpactRadius OK, buildContext OK (13.4ms), watch/unwatch/close OK",
+      "caveat": "ESM default import shape differs from README; CJS import works"
+    },
+    "P3_versionCoupling": {
+      "pass": true,
+      "evidence": "exact 1.6.3; platform package pinned exactly 1.6.3; 49 versions since 2026-01-19; 19 releases in 1.x over 157.9 days (avg 8.3 days); 7 minors between 2026-06-12 and 2026-08-26; no engines field; README requires Node 22.5+ for node:sqlite; shim has no dependencies, platform package bundles the rest (270,099,301 bytes)"
+    },
+    "P4_license": {
+      "pass": true,
+      "evidence": "MIT for shim and win32-x64 platform package"
+    },
+    "P5_noSourceDependency": {
+      "pass": true,
+      "evidence": "Only README/package.json/LICENSE read locally; public entry imported as a black box; no repo script run"
+    }
+  },
+  "verdict": {
+    "passed": true,
+    "summary": "Embeddable through its public API on Windows/Node 24, but with high version coupling and a documented ESM example that does not match runtime.",
+    "recommendation": "Keep self-written minimal L0/L1 as the P1 main route. If codegraph is used at all, pin the exact version (1.6.3), import via CJS or default.CodeGraph, budget ~263MB node_modules, and treat the graph as an optional reference backend rather than a stable platform."
+  },
+  "limitations": [
+    "Only @colbymchenry/codegraph@1.6.3 on win32-x64 + Node 24.14.0; no cross-version compatibility test.",
+    "GitHub Releases unreachable; no release notes/changelog review. Stability judgment is from npm publish timestamps + semver + one runtime probe.",
+    "20-file synthetic fixture; no large-repo indexing, incremental update, memory, or graph-quality measurement.",
+    "watch() tested only start/stop, not actual file-change reaction.",
+    "--ignore-scripts used, so lifecycle behavior on other platforms is unverified.",
+    "Install used the local npm cache; \"4s\" is not a network benchmark.",
+    "ESM/CJS shape mismatch is a runtime observation; cause not investigated because reading package source is out of scope for this spike."
+  ]
+}
