@@ -208,7 +208,17 @@ interface ChildEntry {
   pending: Map<string, PendingRequest>;
   /** T-158: cancel-frame id -> grace timer awaiting the worker's ack. */
   readonly cancels: Map<string, NodeJS.Timeout>;
-  buffer: Buffer;
+  /**
+   * Partial line bytes not yet terminated by a newline.
+   *
+   * Held as a list of chunks rather than one growing buffer: concatenating
+   * per chunk copies the whole accumulated prefix every time, which is O(n^2)
+   * in the payload size. A 2.4 MB replica response arrives in ~150 chunks and
+   * the per-chunk concatenation alone costs tens of milliseconds. The chunks
+   * are joined once, when the line is complete.
+   */
+  bufferChunks: Buffer[];
+  bufferLength: number;
   discarding: boolean;
   lastStatus: ReplicaStatusView | null;
   cache: RemoteReplicaCache | null;
@@ -665,7 +675,8 @@ export class ChildProcessReplicaTransport implements ReplicaTransport {
       stderrTail: '',
       pending: new Map(),
       cancels: new Map(),
-      buffer: Buffer.alloc(0),
+      bufferChunks: [],
+      bufferLength: 0,
       discarding: false,
       lastStatus: null,
       cache: null,
@@ -737,29 +748,41 @@ export class ChildProcessReplicaTransport implements ReplicaTransport {
       if (newline === -1) {
         const tail = chunk.subarray(offset);
         if (entry.discarding) return;
-        if (entry.buffer.length + tail.length > entry.options.maxResponseBytes) {
+        if (entry.bufferLength + tail.length > entry.options.maxResponseBytes) {
           entry.discarding = true;
-          entry.buffer = Buffer.alloc(0);
+          entry.bufferChunks = [];
+          entry.bufferLength = 0;
           this.#failPending(entry, new ReplicaTransportError('REPLICA_RESPONSE_TOO_LARGE', `response exceeds the ${String(entry.options.maxResponseBytes)} byte limit`));
           return;
         }
-        entry.buffer = entry.buffer.length === 0 ? Buffer.from(tail) : Buffer.concat([entry.buffer, tail]);
+        entry.bufferChunks.push(tail);
+        entry.bufferLength += tail.length;
         return;
       }
       const line = chunk.subarray(offset, newline);
       offset = newline + 1;
       if (entry.discarding) {
         entry.discarding = false;
-        entry.buffer = Buffer.alloc(0);
+        entry.bufferChunks = [];
+        entry.bufferLength = 0;
         continue;
       }
-      if (entry.buffer.length + line.length > entry.options.maxResponseBytes) {
-        entry.buffer = Buffer.alloc(0);
+      if (entry.bufferLength + line.length > entry.options.maxResponseBytes) {
+        entry.bufferChunks = [];
+        entry.bufferLength = 0;
         this.#failPending(entry, new ReplicaTransportError('REPLICA_RESPONSE_TOO_LARGE', `response exceeds the ${String(entry.options.maxResponseBytes)} byte limit`));
         continue;
       }
-      const full = entry.buffer.length === 0 ? line : Buffer.concat([entry.buffer, line]);
-      entry.buffer = Buffer.alloc(0);
+      // Join the accumulated chunks once. The chunks are the exact bytes of
+      // the line, so the result is byte-identical to the previous
+      // per-chunk concatenation.
+      const full = entry.bufferChunks.length === 0
+        ? line
+        : entry.bufferChunks.length === 1
+          ? Buffer.concat([entry.bufferChunks[0]!, line])
+          : Buffer.concat([...entry.bufferChunks, line], entry.bufferLength + line.length);
+      entry.bufferChunks = [];
+      entry.bufferLength = 0;
       this.#onResponseLine(entry, full.toString('utf8'));
     }
   }

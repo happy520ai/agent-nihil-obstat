@@ -403,6 +403,16 @@ export function parseWorkerResponse(line: string): { ok: true; response: Replica
 
 class ReplicaWorkerSession {
   #store: ReplicaStore | null = null;
+  /**
+   * Serialized query payload, cached against the replica's commit point.
+   *
+   * The query payload is a pure function of the committed state: the same
+   * commit point yields the same candidates, edges and digests, so the
+   * serialized bytes are identical. Re-serializing megabytes on every query
+   * is pure repeated work, so the encoded payload is reused until the commit
+   * point moves. The bytes that go on the wire are unchanged.
+   */
+  #queryPayload: { commitIndex: number; json: string } | null = null;
 
   get store(): ReplicaStore {
     const current = this.#store;
@@ -450,6 +460,15 @@ class ReplicaWorkerSession {
         `query scope ${JSON.stringify(request.project_scope)} does not match replica scope ${JSON.stringify(store.projectScope)}`,
       );
     }
+    return this.queryPayload();
+  }
+
+  /** The query payload for the replica's current committed state. */
+  private queryPayload(): DistributedNodeResponse & {
+    readonly replicaId: string;
+    readonly snapshot: AnchorProbeSnapshot;
+  } {
+    const store = this.store;
     const metadata = store.clusterMetadata();
     return {
       candidates: store.candidates(),
@@ -462,6 +481,43 @@ class ReplicaWorkerSession {
       replicaId: store.replicaId,
       snapshot: store.snapshot,
     };
+  }
+
+  /**
+   * The encoded query response, reused while the commit point is unchanged.
+   *
+   * The query payload is a pure function of the committed state: the same
+   * commit point yields the same candidates, edges and digests, so the
+   * serialized payload bytes are identical. Re-serializing megabytes on every
+   * query is pure repeated work, so the encoded payload is reused until the
+   * commit point moves.
+   *
+   * Only the PAYLOAD half is cached — the envelope carries the request id,
+   * which differs per request. The payload bytes are exactly what `encode`
+   * produced for the same response object, so the bytes on the wire are
+   * unchanged.
+   */
+  queryEnvelope(id: string, type: ReplicaWorkerMessageType, payload: unknown): string {
+    const request = payload as ReturnType<typeof anchorProbeRequestSchema.parse>;
+    const store = this.store;
+    // The scope check runs on every request: it is a request-level guard, not
+    // part of the cached payload.
+    if (request.project_scope !== store.projectScope) {
+      throw new ReplicationError(
+        'SCOPE_DENIED',
+        `query scope ${JSON.stringify(request.project_scope)} does not match replica scope ${JSON.stringify(store.projectScope)}`,
+      );
+    }
+    const commitIndex = store.commitIndex;
+    const cached = this.#queryPayload;
+    let payloadJson: string;
+    if (cached !== null && cached.commitIndex === commitIndex) {
+      payloadJson = cached.json;
+    } else {
+      payloadJson = JSON.stringify(this.queryPayload());
+      this.#queryPayload = { commitIndex, json: payloadJson };
+    }
+    return `{"ok":true,"id":${JSON.stringify(id)},"type":${JSON.stringify(type)},"payload":${payloadJson}}`;
   }
 
   status(): ReplicaWorkerStatus {
@@ -560,7 +616,9 @@ export function runReplicaWorker(options: ReplicaWorkerRunOptions = {}): Replica
   const cancelledIds = new BoundedIdSet(REPLICA_WORKER_CANCEL_MEMORY);
   const completedIds = new BoundedIdSet(REPLICA_WORKER_CANCEL_MEMORY);
   let terminated = false;
-  let pending = Buffer.alloc(0);
+  // Partial line bytes held as chunks; joined once when the line is complete.
+  let pendingChunks: Buffer[] = [];
+  let pendingLength = 0;
   let discarding = false;
   let lastActivity = Date.now();
 
@@ -628,7 +686,7 @@ export function runReplicaWorker(options: ReplicaWorkerRunOptions = {}): Replica
           completedIds.add(request.id);
           return;
         case 'query':
-          writeLine(output, encode(successResponse(request.id, request.type, session.query(request.payload))));
+          writeLine(output, session.queryEnvelope(request.id, request.type, request.payload));
           completedIds.add(request.id);
           return;
         case 'status':
@@ -672,29 +730,40 @@ export function runReplicaWorker(options: ReplicaWorkerRunOptions = {}): Replica
       if (newline === -1) {
         const tail = buffer.subarray(offset);
         if (discarding) return;
-        if (pending.length + tail.length > maxMessageBytes) {
+        if (pendingLength + tail.length > maxMessageBytes) {
           discarding = true;
-          pending = Buffer.alloc(0);
+          pendingChunks = [];
+          pendingLength = 0;
           tooLarge();
           return;
         }
-        pending = pending.length === 0 ? Buffer.from(tail) : Buffer.concat([pending, tail]);
+        // Chunks are joined once, when the line is complete; concatenating per
+        // chunk would copy the whole prefix every time (O(n^2)).
+        pendingChunks.push(tail);
+        pendingLength += tail.length;
         return;
       }
       const line = buffer.subarray(offset, newline);
       offset = newline + 1;
       if (discarding) {
         discarding = false;
-        pending = Buffer.alloc(0);
+        pendingChunks = [];
+        pendingLength = 0;
         continue;
       }
-      if (pending.length + line.length > maxMessageBytes) {
-        pending = Buffer.alloc(0);
+      if (pendingLength + line.length > maxMessageBytes) {
+        pendingChunks = [];
+        pendingLength = 0;
         tooLarge();
         continue;
       }
-      const full = pending.length === 0 ? line : Buffer.concat([pending, line]);
-      pending = Buffer.alloc(0);
+      const full = pendingChunks.length === 0
+        ? line
+        : pendingChunks.length === 1
+          ? Buffer.concat([pendingChunks[0]!, line])
+          : Buffer.concat([...pendingChunks, line], pendingLength + line.length);
+      pendingChunks = [];
+      pendingLength = 0;
       handleLine(full.toString('utf8'));
     }
   };

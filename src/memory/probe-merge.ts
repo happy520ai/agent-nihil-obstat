@@ -195,19 +195,27 @@ export function gatherCandidates(successes: readonly NodeSuccess[]): GatherResul
   const merged = deduped.map((entry) => entry.candidate);
 
   const fingerprints: DistributedCandidateFingerprint[] = [];
-  const byPair = new Map<string, {
+  type PairFingerprint = {
     record_ref: string;
     content_hash: string;
     fact_key: string | null;
     status: AnchorProbeRecordStatus;
     sources: string[];
-  }>();
+  };
+  const byPair = new Map<string, Map<string, PairFingerprint>>();
   for (const entry of deduped) {
     const candidate = entry.candidate;
-    const key = `${candidate.record_ref}${DEDUPE_SEPARATOR}${candidate.content_hash}`;
-    const existing = byPair.get(key);
+    // The pair key is the record reference plus the content hash. Building a
+    // joined string for it allocates one long string per candidate; a nested
+    // map keeps each field its own key and allocates nothing.
+    let byHash = byPair.get(candidate.record_ref);
+    if (byHash === undefined) {
+      byHash = new Map();
+      byPair.set(candidate.record_ref, byHash);
+    }
+    const existing = byHash.get(candidate.content_hash);
     if (existing === undefined) {
-      byPair.set(key, {
+      byHash.set(candidate.content_hash, {
         record_ref: candidate.record_ref,
         content_hash: candidate.content_hash,
         fact_key: candidate.fact_key,
@@ -218,8 +226,10 @@ export function gatherCandidates(successes: readonly NodeSuccess[]): GatherResul
       existing.sources.push(entry.sources[0] as string);
     }
   }
-  for (const fingerprint of byPair.values()) {
-    fingerprints.push({ ...fingerprint, sources: uniqueSorted(fingerprint.sources) });
+  for (const byHash of byPair.values()) {
+    for (const fingerprint of byHash.values()) {
+      fingerprints.push({ ...fingerprint, sources: uniqueSorted(fingerprint.sources) });
+    }
   }
   fingerprints.sort((left, right) =>
     compareStrings(left.record_ref, right.record_ref) || compareStrings(left.content_hash, right.content_hash));
@@ -231,7 +241,18 @@ export function gatherCandidates(successes: readonly NodeSuccess[]): GatherResul
     if (list === undefined) byRef.set(entry.candidate.record_ref, [entry]);
     else list.push(entry);
   }
+  // The requested set is the number of distinct (record_ref, content_hash)
+  // pairs, which is exactly what `byPair` indexes. It is counted here so the
+  // nested map's size is not needed (its outer size counts references only).
+  let requestedCount = 0;
+  for (const byHash of byPair.values()) requestedCount += byHash.size;
   for (const [recordRef, variants] of [...byRef.entries()].sort((left, right) => compareStrings(left[0], right[0]))) {
+    // A single variant can never conflict: the dedupe key already made
+    // (record_ref, content_hash, status) unique, so one variant carries one
+    // content hash, one status and one fact key, and the general path below
+    // would push nothing. The common case is therefore answered without
+    // allocating the four arrays and four sets that path needs.
+    if (variants.length === 1) continue;
     const hashes = uniqueSorted(variants.map((variant) => variant.candidate.content_hash));
     const statuses = uniqueSorted(variants.map((variant) => variant.candidate.status));
     const factKeys = uniqueSorted(variants.map((variant) => variant.candidate.fact_key).filter((key): key is string => key !== null));
@@ -274,7 +295,7 @@ export function gatherCandidates(successes: readonly NodeSuccess[]): GatherResul
     // The requested set is exactly the set of distinct (record_ref,
     // content_hash) pairs, which is what `byPair` already indexes — no second
     // pass is needed to count it.
-    requested: byPair.size,
+    requested: requestedCount,
     considered: deduped.length,
     edges: dedupeEdges(edges),
   };
