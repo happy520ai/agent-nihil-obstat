@@ -8,6 +8,7 @@ import {
   type AnchorProbeRequest,
   type AnchorProbeResponse,
   type AnchorProbeSnapshot,
+  type ProbeEvidenceFingerprint,
 } from './probe-contract.ts';
 import type { ProbeCandidate, ProbeEdge, ProbeEntryQuery } from './probe.ts';
 import type { ProbeStore } from './probe-store.ts';
@@ -356,8 +357,36 @@ function dedupeEdges(edges: readonly ProbeEdge[]): ProbeEdge[] {
   return result;
 }
 
+/**
+ * Evidence digest of a candidate array, memoized by array identity.
+ *
+ * This is a pure function of the array contents, so a memo is only sound if
+ * the array's contents cannot change between calls. The contract here is
+ * explicit rather than inferred:
+ *
+ *   A candidate array obtained from a ProbeStore or from the replica
+ *   transport is read-only for the lifetime of that array. It is never
+ *   mutated in place; a new state produces a new array.
+ *
+ * The merge path honours this by construction — it builds its own arrays and
+ * never edits a node's. A caller that mutates a shared candidate array in
+ * place would violate the ProbeStore contract and make any identity-keyed
+ * memo unsound; that is why the memo is keyed on the array rather than on a
+ * caller-supplied "unchanged" flag that could be asserted without being true.
+ *
+ * Why this is safe to use on the verification path: the coordinator recomputes
+ * the digest from the candidate contents to check a remote node's declared
+ * digest (ADR-011 §8.1). A cache hit can only occur for an array that was
+ * already digested once, which means the contents were validated and hashed;
+ * identical contents must produce the identical digest. Any content change
+ * produces a different array (no memo entry) and is recomputed.
+ */
+const digestByCandidateArray = new WeakMap<readonly ProbeCandidate[], string>();
+
 export function digestCandidates(candidates: readonly ProbeCandidate[]): string {
-  return computeEvidenceDigestDetailed(
+  const cached = digestByCandidateArray.get(candidates);
+  if (cached !== undefined) return cached;
+  const digest = computeEvidenceDigestDetailed(
     candidates.map((candidate) => ({
       record_ref: candidate.record_ref,
       content_hash: candidate.content_hash,
@@ -366,7 +395,23 @@ export function digestCandidates(candidates: readonly ProbeCandidate[]): string 
     })),
     { limit: PROBE_EVIDENCE_DIGEST_MAX_RECORDS, allowTruncation: true },
   ).digest;
+  digestByCandidateArray.set(candidates, digest);
+  return digest;
 }
+
+/**
+ * Digest memo, keyed on the identity of the fingerprint array.
+ *
+ * Only an immutable store hands out a stable array reference (see
+ * `ProjectedProbeStore.fingerprints`, which is built once and never mutated),
+ * so an identity hit means the very same tuples are being hashed again and the
+ * previously computed digest is still correct. A mutable store returns a fresh
+ * array on every call and therefore never hits; a caller that mutates an array
+ * it did not get from such a store would be breaking the ProbeStore contract.
+ *
+ * The cache is weak so a discarded store does not pin its tuples in memory.
+ */
+const digestByFingerprintArray = new WeakMap<readonly ProbeEvidenceFingerprint[], string>();
 
 /**
  * Evidence digest of a store's whole record set.
@@ -377,14 +422,25 @@ export function digestCandidates(candidates: readonly ProbeCandidate[]): string 
  * tuples are obtained, never which records are hashed (ADR-011 §18.2).
  */
 export function digestStore(store: ProbeStore): string {
-  const fingerprints = typeof store.fingerprints === 'function'
-    ? store.fingerprints()
-    : store.candidates().map((candidate) => ({
-      record_ref: candidate.record_ref,
-      content_hash: candidate.content_hash,
-      ...(candidate.fact_key === null ? {} : { fact_key: candidate.fact_key }),
-      status: candidate.status,
-    }));
+  if (typeof store.fingerprints === 'function') {
+    const fingerprints = store.fingerprints();
+    // Identity-keyed memo: an immutable store returns the same array for the
+    // same committed state, so the digest need not be recomputed per query.
+    const cached = digestByFingerprintArray.get(fingerprints);
+    if (cached !== undefined) return cached;
+    const digest = computeEvidenceDigestDetailed(
+      fingerprints,
+      { limit: PROBE_EVIDENCE_DIGEST_MAX_RECORDS, allowTruncation: true },
+    ).digest;
+    digestByFingerprintArray.set(fingerprints, digest);
+    return digest;
+  }
+  const fingerprints = store.candidates().map((candidate) => ({
+    record_ref: candidate.record_ref,
+    content_hash: candidate.content_hash,
+    ...(candidate.fact_key === null ? {} : { fact_key: candidate.fact_key }),
+    status: candidate.status,
+  }));
   return computeEvidenceDigestDetailed(
     fingerprints,
     { limit: PROBE_EVIDENCE_DIGEST_MAX_RECORDS, allowTruncation: true },

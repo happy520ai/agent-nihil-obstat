@@ -455,6 +455,18 @@ class MergedProbeStore implements ProbeStore {
   readonly #snapshot: AnchorProbeSnapshot;
   readonly #candidates: readonly ProbeCandidate[];
   readonly #edges: readonly ProbeEdge[];
+  /**
+   * Lazily built fact_key index.
+   *
+   * The merged store is created once per distributed query, and the reused
+   * `probe()` core asks for one routed candidate set per entry query. Without
+   * an index each of those is a full scan of the merged set, so a request with
+   * N required facts costs N x |candidates| comparisons. The index is built on
+   * first use and answers a pure fact_key query directly; every other
+   * dimension combination still goes through `matchesEntryQuery`, so the
+   * returned rows and their order are unchanged.
+   */
+  #byFactKey: Map<string, ProbeCandidate[]> | null = null;
 
   constructor(snapshot: AnchorProbeSnapshot, candidates: readonly ProbeCandidate[], edges: readonly ProbeEdge[]) {
     this.#snapshot = snapshot;
@@ -468,7 +480,25 @@ class MergedProbeStore implements ProbeStore {
 
   candidates(query?: ProbeEntryQuery): readonly ProbeCandidate[] {
     if (query === undefined || Object.keys(query).length === 0) return this.#candidates;
+    const factKey = query.fact_key;
+    if (factKey !== undefined && query.task_id === undefined && query.file === undefined && query.symbol === undefined) {
+      return this.#factKeyIndex().get(factKey) ?? [];
+    }
     return this.#candidates.filter((candidate) => matchesEntryQuery(candidate, query));
+  }
+
+  #factKeyIndex(): Map<string, ProbeCandidate[]> {
+    if (this.#byFactKey === null) {
+      const index = new Map<string, ProbeCandidate[]>();
+      for (const candidate of this.#candidates) {
+        if (candidate.fact_key === null) continue;
+        const list = index.get(candidate.fact_key);
+        if (list === undefined) index.set(candidate.fact_key, [candidate]);
+        else list.push(candidate);
+      }
+      this.#byFactKey = index;
+    }
+    return this.#byFactKey;
   }
 
   adjacency(ref?: string): readonly ProbeEdge[] {
