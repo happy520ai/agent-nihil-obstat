@@ -1,7 +1,7 @@
 # Agent Nihil Obstat — 项目仪表盘
 
 > ⚠️ 本文件由 pm-mcp 自动生成（勿手改）。状态账本写入后自动刷新；手动刷新用 regenerate_dashboard。
-> 生成时间: 2026-12-04T10:08:41.146Z
+> 生成时间: 2026-12-04T12:05:45.469Z
 > 以追加式账本、代码图、历史检索和机器证据实现任务与发布裁决的 TypeScript 工具。
 
 ## 🗺️ 路线图
@@ -69,7 +69,7 @@ flowchart LR
 | churn（变更率） | ⚠️ 热点 src/surface/service.ts(33), src/surface/cli.ts(29), docs/usage.md(20) |
 | 安全 | ✅ 无未处理发现 |
 | 调试知识 | 33 条记录 |
-| 测试背书 | 50/52 个功能带测试 |
+| 测试背书 | 51/53 个功能带测试 |
 | 语义治理 | 8 模块 / 0 接口 / 0 仓库 |
 | 质量矩阵 | ✅ 2026-12-03 03:43（命令 3/3；证据 coverage_observed） |
 | 标准化验收 | ⚠️ 尚无正式评价报告 |
@@ -121,6 +121,7 @@ flowchart LR
 - ✅ F-038 分布式探针资源治理（并发上限/提前冻结/取消传播/资源水位） — T-157~T-160：进程级/单节点在途上限与有界队列；COMMITTED/QUORUM 达标提前冻结且迟到结果隔离；IPC/TCP requestId 取消
 - ✅ F-051 分布式探针读路径优化（缓存 + 索引下推 + 等价摘要算法） — 在不改变 evidence_digest 覆盖范围（固定 1024 全覆盖）与副本传输载荷（逐字节相同）的前提下消除读路径的重复计算：摘要排序键改为先排序后相邻
 - ✅ F-052 副本传输与合并路径性能（O(n^2) 拷贝 + 重复序列化 + 冗余分配） — 修副本传输与合并路径的平方级拷贝与重复工作：replica-transport 的 #onStdout 每块 Buffer.concat 一次导致 O(n^2)
+- ✅ F-053 协调者侧重复解码与摘要记忆化 — 父进程对同一副本重复查询时反复解码同一段 2.4MB JSON、反复对同一候选集算摘要。replica-transport 按载荷字节记忆化解码：用父进程自生成
 ### audit
 - ✅ F-006 本地审计与版本化验收基线 — drift/security/license/governance/deps 本地只读审计（Finding 仅指纹）、联网显式 confirm、持久化 open
 ### readiness
@@ -182,6 +183,8 @@ flowchart LR
 - [ADR-005-ADR-005-AnchorProbe-多模型分阶段任务池与门禁](.pm/decisions/ADR-005-ADR-005-AnchorProbe-多模型分阶段任务池与门禁.md)
 
 ## 📜 最近会话
+- 2026-12-04 [Administrator] 第三轮优化，专攻协调者侧。用 in-process A/B 排除跨进程噪声，测得单节点往返 10.05->5.52ms、协调者自身工作 13.99->10.65ms。三项改动：(1) replica-transport 按载荷字节记忆化解码——副本的查询载荷是提交点的纯函数，同一提交点字节完全相同；用父进程自生成的请求 id 拼出 worker 写入的 envelope 前缀定位载荷区域逐字节比对，相同才复用解码结果；只记忆化解码，路由、响应类型检查、validateQueryPayload 每次照跑，差一个字节就 miss 并重新解码校验，伪造载荷不可能靠命中混入。(2) digestStore 与 digestCandidates 按数组身份记忆化摘要，契约显式：ProbeStore/transport 的候选数组只读、新状态给新数组、合并路径自建数组从不改写节点数组；命中只可能发生在已摘要过一次的数组上，内容变化必换数组必重算，安全校验路径不受影响。(3) MergedProbeStore 增加惰性 fact_key 索引，复用的 probe() 核心对每个 entry query 都要一份路由候选集，无索引时每次全扫合并集（N 个 required_facts 就是 N 倍 |candidates| 次比较），纯 fact_key 查询走索引、其余维度仍走 matchesEntryQuery，返回行与顺序不变。验证：全量 2696/2696、同语义门通过、chaos/redteam 通过（RB-10 伪造摘要仍被判 VIEW_DIGEST_MISMATCH）；memo 经独立测试确认命中且永不返回过期值（可变存储改集后摘要必变），索引经逐行比对与 filter 完全一致。Gate：ANO 任务 ANO-PROBE-COORD-PERF-20261204 已 done，evidenceId 1e69f160-69ab-4a58-91fa-48487b52776e，T0，uncovered=0；PM 功能 F-053 已登记。
+  - 改动: src/memory/replica-transport.ts, src/memory/probe-merge.ts, src/memory/distributed-probe.ts
 - 2026-12-04 [Administrator] 第二轮性能优化：用 CPU profile 推翻上一轮「瓶颈是 JSON 编解码」的判断，定位到真正的 O(n^2) 拷贝。profile 显示 scale L 分布式臂 54% 是 idle，热点在传输搬运方式：replica-transport 的 #onStdout 每收到一块就 Buffer.concat([buffer, tail])，把已累积前缀整体再拷一遍——2.4MB 响应约 150 块，单节点 60.33ms，而收集块加一次 concat 只要 0.84ms（差 72 倍；8KB 块时 100.4ms vs 0.95ms，块越小越糟）。改为块列表加一次性拼接，拼接结果字节相同。worker stdin 侧同款 O(n^2) 一并修。child 侧 query 响应的 payload 是提交点的纯函数，同一提交点序列化字节完全相同，缓存其序列化字符串（只缓存 payload，envelope 的 id 每次不同——缓存整个 envelope 会把不同 id 混进去），44.23->41.10ms。gatherCandidates 三处冗余：冲突检测对每个 record_ref 都分配 4 个数组加 4 个 Set 加 4 次排序，但单变体（去重键已保证 record_ref+content_hash+status 唯一）不可能冲突，改走快速路径；byPair 用拼接字符串做键改嵌套 Map；requested 原本单独建 Set 统计，改复用 byPair 计数。10.09->5.12ms。实测 distributed-committed p50 scale M 14.13->8.55ms、scale L 78.47->29.87ms；local-projected p50 scale M 1.45->0.63ms。载荷 488275 字节逐字节未变，摘要覆盖范围未变，冲突检测经 7 用例与原实现逐字段比对一致。全量 2696/2696 通过，同语义门通过，chaos/redteam 58/58 通过。Gate：ANO 任务 ANO-PROBE-TRANSPORT-PERF-20261204 已 done，evidenceId 0762e0ec-f5da-48cd-9e54-f8738e2af1a1，T0，uncovered=0；PM 功能 F-052 已登记。教训：传输大载荷慢时要先分清是搬运方式（平方拷贝）还是编解码常数，前者差两个数量级且修起来简单，不要在没 profile 前断言瓶颈是 JSON。
   - 改动: src/memory/replica-transport.ts, src/memory/replica-worker.ts, src/memory/probe-merge.ts
 - 2026-12-04 [Administrator] 完成分布式探针读路径性能优化，并按具名裁决锁定两条治理不变式。ADR-011 新增 §18（摘要覆盖范围勘误：正文 K=min(1024, budget.max_candidates) 是笔误，实现的固定 1024 全覆盖才正确；budget.max_candidates 管的是答案返回条数而非摘要覆盖范围）与 §18.5（传输载荷不变式：副本 query 响应必须与优化前逐字节相同，不得只传答案需要的记录或只传指纹，不得按 eligibility 过滤——legacy_unreviewed 是未审阅的受治理事实不是脏数据；若将来确需改变载荷只能在既有清洗流程 redact/hash-only/deny 之后进行）。实现侧六项优化全部在不改摘要覆盖与载荷的前提下消除重复计算。证据：摘要字节 120/120 随机用例一致、拒绝行为 21/21 一致、worker 载荷 488275 字节逐字节全等、缓存不变量全通过、gatherCandidates 嵌套 Map 去重 8/8 一致（含分隔符注入对抗用例）、mutation-check 6/6 killed（锚点 M3 已重指到新的嵌套 Map 去重）。性能：distributed-committed p50 scale M 65.53->~14-21ms、scale L ~159->~73-80ms；worker warm query 40.52->3.77ms；local-projected probe() 26.80->1.45ms。Gate：ANO 任务 ANO-PROBE-READPATH-OPT-20261204 已 done，evidenceId 2b5ae451-7963-462f-964b-ab2a1955e424，T0 policy（unknown 仍 strict），uncovered=0；PM 功能 F-051 已登记。过程中修复两处环境/他人遗留问题：仓库零 commit 导致 Gate 把 1075 个文件全算成 touched（已做初始 commit 并加 .gitattributes LF）；test/unit/surface-memory.test.ts 断言 .ano/ledger 目录不存在，但 Ledger.open 现必建该目录（改为断言目录内无 .jsonl 段文件，已用 mutation 验证该断言非空）。
@@ -189,8 +192,6 @@ flowchart LR
 - 2026-12-04 [?] T-213 修复大账本多会话锁阻塞与 Brief 无界响应：方案已定：锁外按实际内容准备重放，锁内复核快照；严格前缀增量同步与 Brief 有界响应并行实现。不删活锁、不重启服务、不写业务项目。
 - 2026-12-03 [?] T-212 实现每轮 DAG workflow 只读草案：实现每轮 DAG workflow 只读草案 scripts/orchestration/workflow-round.ts：读接管策略、PM 编排台账、plan 与可选会话观测，先经激活决策闸门判定，仅在 activate 时复用既有 roundPlan 产出该轮动作计划；hold 时不产出任何动作。全程零写，不开轮、不创建会话、不记账、不改 PM 任务。沙箱 D:/Temp/ano-dag-activation-demo 实测：activate 产出 dispatch T-1；真实 record_round(begin) 后草案正确拒绝并发开轮并给出 orchestrator-not-ready；record_round(end) 记账后 PM 停滞计数按预期递增到 1，空转被 PM 自身拦截。当前项目 round_count 仍为 34、租约 0、revision 348，未被波及。
   - 改动: scripts/orchestration/workflow-round.ts, test/integration/workflow-round.test.ts, docs/usage.md
-- 2026-12-03 [?] T-211 登记 DAG 激活决策能力：功能 F-050「接管后 DAG 激活决策」已登记，入口与测试文件真实存在；随 T-210 一并验收。
-  - 改动: src/orchestration/dag-activation.ts, src/orchestration/pm-adapter.ts, src/surface/dag-activation.ts, src/surface/cli.ts, src/index.ts, test/unit/dag-activation.test.ts, test/integration/dag-activation.test.ts, test/integration/cli.test.ts 等 9 个
 
 ---
 stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, memory, gate, audit, readiness, surface · exposure: local · license: MIT
