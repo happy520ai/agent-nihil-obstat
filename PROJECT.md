@@ -1,7 +1,7 @@
 # Agent Nihil Obstat — 项目仪表盘
 
 > ⚠️ 本文件由 pm-mcp 自动生成（勿手改）。状态账本写入后自动刷新；手动刷新用 regenerate_dashboard。
-> 生成时间: 2026-12-04T04:05:42.263Z
+> 生成时间: 2026-12-04T08:50:29.966Z
 > 以追加式账本、代码图、历史检索和机器证据实现任务与发布裁决的 TypeScript 工具。
 
 ## 🗺️ 路线图
@@ -69,7 +69,7 @@ flowchart LR
 | churn（变更率） | ⚠️ 热点 src/surface/service.ts(33), src/surface/cli.ts(29), docs/usage.md(20) |
 | 安全 | ✅ 无未处理发现 |
 | 调试知识 | 33 条记录 |
-| 测试背书 | 48/50 个功能带测试 |
+| 测试背书 | 49/51 个功能带测试 |
 | 语义治理 | 8 模块 / 0 接口 / 0 仓库 |
 | 质量矩阵 | ✅ 2026-12-03 03:43（命令 3/3；证据 coverage_observed） |
 | 标准化验收 | ⚠️ 尚无正式评价报告 |
@@ -119,6 +119,7 @@ flowchart LR
 - ✅ F-024 BitChain 实验 ProbeStore 与可重建物理格式（AP-22） — BitChainProbeStore 严格实现 ProbeStore，由已提交 ViewReplayEntry 投影重放重建；不可变记录与可变索引分离，损坏 f
 - ✅ F-025 规则型关系候选分类器与校准（AP-21） — 有界粗筛 + 规则分类 + 可替换模型层；只产出提案，ledger_precondition 恒 not_checked，不写账本、不自动提交。
 - ✅ F-038 分布式探针资源治理（并发上限/提前冻结/取消传播/资源水位） — T-157~T-160：进程级/单节点在途上限与有界队列；COMMITTED/QUORUM 达标提前冻结且迟到结果隔离；IPC/TCP requestId 取消
+- ✅ F-051 分布式探针读路径优化（缓存 + 索引下推 + 等价摘要算法） — 在不改变 evidence_digest 覆盖范围（固定 1024 全覆盖）与副本传输载荷（逐字节相同）的前提下消除读路径的重复计算：摘要排序键改为先排序后相邻
 ### audit
 - ✅ F-006 本地审计与版本化验收基线 — drift/security/license/governance/deps 本地只读审计（Finding 仅指纹）、联网显式 confirm、持久化 open
 ### readiness
@@ -180,6 +181,8 @@ flowchart LR
 - [ADR-005-ADR-005-AnchorProbe-多模型分阶段任务池与门禁](.pm/decisions/ADR-005-ADR-005-AnchorProbe-多模型分阶段任务池与门禁.md)
 
 ## 📜 最近会话
+- 2026-12-04 [Administrator] 完成分布式探针读路径性能优化，并按具名裁决锁定两条治理不变式。ADR-011 新增 §18（摘要覆盖范围勘误：正文 K=min(1024, budget.max_candidates) 是笔误，实现的固定 1024 全覆盖才正确；budget.max_candidates 管的是答案返回条数而非摘要覆盖范围）与 §18.5（传输载荷不变式：副本 query 响应必须与优化前逐字节相同，不得只传答案需要的记录或只传指纹，不得按 eligibility 过滤——legacy_unreviewed 是未审阅的受治理事实不是脏数据；若将来确需改变载荷只能在既有清洗流程 redact/hash-only/deny 之后进行）。实现侧六项优化全部在不改摘要覆盖与载荷的前提下消除重复计算。证据：摘要字节 120/120 随机用例一致、拒绝行为 21/21 一致、worker 载荷 488275 字节逐字节全等、缓存不变量全通过、gatherCandidates 嵌套 Map 去重 8/8 一致（含分隔符注入对抗用例）、mutation-check 6/6 killed（锚点 M3 已重指到新的嵌套 Map 去重）。性能：distributed-committed p50 scale M 65.53->~14-21ms、scale L ~159->~73-80ms；worker warm query 40.52->3.77ms；local-projected probe() 26.80->1.45ms。Gate：ANO 任务 ANO-PROBE-READPATH-OPT-20261204 已 done，evidenceId 2b5ae451-7963-462f-964b-ab2a1955e424，T0 policy（unknown 仍 strict），uncovered=0；PM 功能 F-051 已登记。过程中修复两处环境/他人遗留问题：仓库零 commit 导致 Gate 把 1075 个文件全算成 touched（已做初始 commit 并加 .gitattributes LF）；test/unit/surface-memory.test.ts 断言 .ano/ledger 目录不存在，但 Ledger.open 现必建该目录（改为断言目录内无 .jsonl 段文件，已用 mutation 验证该断言非空）。
+  - 改动: src/memory/probe-contract.ts, src/memory/probe-store.ts, src/memory/probe-merge.ts, src/memory/replica.ts, src/memory/distributed-probe.ts, docs/adr/ADR-011-distributed-probe.md, test/unit/memory-probe-contract.test.ts, test/unit/probe-store.test.ts 等 14 个
 - 2026-12-04 [?] T-213 修复大账本多会话锁阻塞与 Brief 无界响应：方案已定：锁外按实际内容准备重放，锁内复核快照；严格前缀增量同步与 Brief 有界响应并行实现。不删活锁、不重启服务、不写业务项目。
 - 2026-12-03 [?] T-212 实现每轮 DAG workflow 只读草案：实现每轮 DAG workflow 只读草案 scripts/orchestration/workflow-round.ts：读接管策略、PM 编排台账、plan 与可选会话观测，先经激活决策闸门判定，仅在 activate 时复用既有 roundPlan 产出该轮动作计划；hold 时不产出任何动作。全程零写，不开轮、不创建会话、不记账、不改 PM 任务。沙箱 D:/Temp/ano-dag-activation-demo 实测：activate 产出 dispatch T-1；真实 record_round(begin) 后草案正确拒绝并发开轮并给出 orchestrator-not-ready；record_round(end) 记账后 PM 停滞计数按预期递增到 1，空转被 PM 自身拦截。当前项目 round_count 仍为 34、租约 0、revision 348，未被波及。
   - 改动: scripts/orchestration/workflow-round.ts, test/integration/workflow-round.test.ts, docs/usage.md
@@ -187,7 +190,6 @@ flowchart LR
   - 改动: src/orchestration/dag-activation.ts, src/orchestration/pm-adapter.ts, src/surface/dag-activation.ts, src/surface/cli.ts, src/index.ts, test/unit/dag-activation.test.ts, test/integration/dag-activation.test.ts, test/integration/cli.test.ts 等 9 个
 - 2026-12-03 [?] T-210 新增接管后 DAG 激活决策闸门：实现接管后 DAG 激活决策闸门。核心模块 src/orchestration/dag-activation.ts 提供严格 activate/hold 输出、机器硬门禁（接管 enforced 且含 dag scope、目标与验收齐备、编排 ready、有限成本预算、宿主实测可派发、plan 无未知依赖或环）、目标/plan/源码/授权绑定与过期失效；src/orchestration/pm-adapter.ts 从真实接管策略、PM 编排台账、plan 与会话观测装配输入并镜像 pm-mcp 的状态判定；src/surface/dag-activation.ts 为只读 CLI 面；src/surface/cli.ts 新增 ano dag activate。模型适配器不内置传输且输出非法或被任务文本诱导时一律保持原状；CLI 不暴露执行器，不创建会话、不改任务、不开 gate、不批准权限、不发布、不 cutover，也不写 .pm/.ano。真实项目只读判定为 hold，理由为未接管、目标已收口、宿主未声明可派发，符合默认保持原状预期。
   - 改动: src/orchestration/dag-activation.ts, src/orchestration/pm-adapter.ts, src/surface/dag-activation.ts, src/surface/cli.ts, src/index.ts, test/unit/dag-activation.test.ts, test/integration/dag-activation.test.ts, test/integration/cli.test.ts 等 9 个
-- 2026-12-03 [?] T-207 发布并安装 ANO 看板插件 0.2.4：本地开发 marketplace 已发布 0.2.4，ZCode 注册表已更新到 C:/Users/Administrator/.zcode/cli/plugins/cache/dev-agent-nihil-obstat-m25/ano-dashboard/0.2.4，原 0.2.3 缓存保留。根矩阵 .pm/quality-runs/quality-20261202-235753-414-0000.json ok=true/source.stable=true，报告 SHA-256 42dfe8f5b10800be1fd963ee1e4796ee1ecc97db6f9a9c8039efb28062b9407d，当前源码指纹匹配 55309cad5e0d9b06fb0a47546317964bdc7a89029f343425605d85c8799b33c9。构建、docs、typecheck、14/14 定向测试及实际 0.2.4 缓存 MCP smoke 均通过：零工具、三种恶意/代码样任务文本安全呈现、资源读取实时刷新、测试账本字节已恢复。未重启 ZCode；当前打开会话可能仍加载 0.2.3，故宿主侧栏视觉验收未声称完成。
 
 ---
 stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, memory, gate, audit, readiness, surface · exposure: local · license: MIT
