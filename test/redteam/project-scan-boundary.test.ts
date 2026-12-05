@@ -11,7 +11,7 @@
  *
  * Every scenario runs in a fresh `os.tmpdir()` project. Nothing writes the
  * repository's own `.pm/`, `.ano/`, `src/` or user-level configuration, and
- * `<example-project>` is never touched. Refusals are asserted as explicit
+ * `D:/电商表格工具` is never touched. Refusals are asserted as explicit
  * `ProjectScanError` codes; degraded outcomes are asserted as explicit entry
  * statuses. Traversal boundaries are proven with injected `ProjectScanDeps`.
  *

@@ -24,7 +24,7 @@ node --version       # 需 ≥ 22.18；本机证据为 v24.14.0
 
 ## 3. 用户级配置
 
-文件：`<home>\.zcode\cli\config.json`，`mcp.servers.ano`：
+文件：`C:\Users\Administrator\.zcode\cli\config.json`，`mcp.servers.ano`：
 
 ```json
 {
@@ -33,7 +33,7 @@ node --version       # 需 ≥ 22.18；本机证据为 v24.14.0
       "ano": {
         "type": "stdio",
         "command": "C:/Program Files/nodejs/node.exe",
-        "args": ["<home>/.zcode/ano-mcp.mjs"],
+        "args": ["C:/Users/Administrator/.zcode/ano-mcp.mjs"],
         "timeoutMs": 60000
       }
     }
@@ -54,7 +54,7 @@ node --version       # 需 ≥ 22.18；本机证据为 v24.14.0
 |---|---|---|
 | `type` | `stdio` | 当前只接 stdio；不配置 URL/HTTP。 |
 | `command` | **绝对路径** | 指向 `node` 可执行文件。不要写裸 `node`：客户端进程不一定继承交互 shell 的 `PATH`。Windows 用 `node.exe`。 |
-| `args` | 单个**绝对路径** | 用户级使用 `<home>/.zcode/ano-mcp.mjs`。`args` 是 JSON 数组而非 shell 字符串；无空格 wrapper 避免桌面表单拆分路径。 |
+| `args` | 单个**绝对路径** | 用户级使用 `C:/Users/Administrator/.zcode/ano-mcp.mjs`。`args` 是 JSON 数组而非 shell 字符串；无空格 wrapper 避免桌面表单拆分路径。 |
 | `cwd` | 可选 | 用户级多项目模式不固定；留空跟随客户端当前目录。 |
 | `env.ANO_ROOT` | 可选 | 用户级多项目模式不设置；仅单项目固定配置使用。 |
 | `enabled` | `true` | 显式启用。 |
@@ -66,7 +66,7 @@ node --version       # 需 ≥ 22.18；本机证据为 v24.14.0
 - **Windows**：
   - `C:/Program Files/nodejs/node.exe` 或 `C:\\Program Files\\nodejs\\node.exe` 均可；JSON 中的反斜杠必须写成 `\\`，单个 `\` 会产生非法转义（例如 `\A`）。
   - 盘符路径 `F:/...` 是绝对路径；Git Bash 下的 `/f/...` 不是客户端可用的 Windows 路径。
-  - 含空格目录（如 `<repo>`）放在 JSON 数组/字符串中即可，不要手动加引号。
+  - 含空格目录（如 `F:/Agent Nihil Obstat`）放在 JSON 数组/字符串中即可，不要手动加引号。
   - 可用 `where node` 确认 node 绝对路径。
 - **POSIX**：如 `command: "/usr/local/bin/node"`、`args: ["/srv/ano/dist/surface/mcp.js"]`，并确保 node 可执行。
 - **UNC**：`\\server\share\...` 在 JSON 中写成 `\\\\server\\share\\...`。

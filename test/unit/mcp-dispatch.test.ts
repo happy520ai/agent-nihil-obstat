@@ -24,6 +24,8 @@ function git(root: string, args: string[]): void {
 async function gitProject(): Promise<string> {
   const root = await temp('ano mcp dispatch ');
   await write(root, 'package.json', JSON.stringify({ private: true, type: 'module' }));
+  await write(root, '.pm/tasks.json', JSON.stringify({ seq: 0, tasks: [] }));
+  await write(root, '.pm/sessions.json', JSON.stringify({ seq: 0, sessions: [] }));
   await write(root, 'src/a.ts', 'export function alpha() { return 1; }\n');
   for (const args of [['init', '-q', '-b', 'main'], ['config', 'user.email', 'ano@localhost'], ['config', 'user.name', 'ano'], ['add', '.'], ['commit', '-qm', 'base']]) git(root, args);
   return root;
@@ -60,6 +62,47 @@ test('in-process MCP dispatch covers root overrides, budget, track/verify/audit 
     });
     const trackPayload = payload(tracked);
     assert.equal((trackPayload.task as { id: string }).id, 'T-MCP');
+    const started = await client.callTool({ name: 'track', arguments: { root, idem_key: 'mcp:track:progress', kind: 'task', operation: 'update', payload: { id: 'T-MCP', status: 'in_progress' } } });
+    assert.equal(started.isError, undefined, JSON.stringify(started));
+
+    const firstSource = await client.callTool({ name: 'brief', arguments: { root, source_read: true, source_task_ids: ['T-MCP'], source_files: ['src/a.ts'], source_newest_first: false, source_page_bytes: 128 } });
+    assert.equal(firstSource.isError, undefined, JSON.stringify(firstSource));
+    const firstSourcePayload = payload(firstSource).source_read as { snapshot_id: string; scope_complete: boolean; chunks: Array<{ event_id: string; fragment: string; final_fragment: boolean }>; next_cursor: string | null; complete: boolean };
+    assert.equal(firstSourcePayload.complete, false);
+    assert.ok(firstSourcePayload.chunks.length > 0);
+    assert.equal(firstSourcePayload.scope_complete, true);
+    let cursor = firstSourcePayload.next_cursor;
+    const eventFragments = new Map<string, string>();
+    const addChunks = (chunks: Array<{ event_id: string; fragment: string; final_fragment: boolean }>) => {
+      for (const chunk of chunks) {
+        eventFragments.set(chunk.event_id, `${eventFragments.get(chunk.event_id) ?? ''}${chunk.fragment}`);
+        if (chunk.final_fragment) JSON.parse(eventFragments.get(chunk.event_id)!);
+      }
+    };
+    addChunks(firstSourcePayload.chunks);
+    let pages = 1;
+    while (cursor !== null) {
+      const next = await client.callTool({ name: 'brief', arguments: { root, source_read: true, source_task_ids: ['T-MCP'], source_files: ['src/a.ts'], source_newest_first: false, source_page_bytes: 128, source_snapshot_id: firstSourcePayload.snapshot_id, source_cursor: cursor } });
+      assert.equal(next.isError, undefined, JSON.stringify(next));
+      const source = (payload(next).source_read as typeof firstSourcePayload);
+      addChunks(source.chunks);
+      cursor = source.next_cursor;
+      pages += 1;
+      assert.ok(pages < 20, 'paged source read must make progress');
+    }
+    assert.ok(pages > 1, 'raw ledger events are read over cursor-bound pages');
+    const reconstructed = [...eventFragments.values()].map((text) => JSON.parse(text) as { kind: string; payload: Record<string, unknown> });
+    assert.ok(reconstructed.some((event) => event.kind === 'task.created' && event.payload['task_id'] === 'T-MCP'));
+    assert.ok(reconstructed.some((event) => event.kind === 'task.updated' && event.payload['task_id'] === 'T-MCP'), JSON.stringify(reconstructed));
+
+    const sourceFile = await client.callTool({ name: 'brief', arguments: { root, source_read: true, source_file: 'src/a.ts', source_file_page_bytes: 128 } });
+    assert.equal(sourceFile.isError, undefined, JSON.stringify(sourceFile));
+    const filePage = payload(sourceFile).source_file as { fragment: string; complete: boolean; snapshot_id: string; next_cursor: string | null };
+    assert.equal(filePage.fragment, 'export function alpha() { return 1; }\n');
+    assert.equal(filePage.complete, true);
+
+    const deniedSecret = await client.callTool({ name: 'brief', arguments: { root, source_read: true, source_file: '.env', source_file_page_bytes: 128 } });
+    assert.equal(deniedSecret.isError, true, 'secret files must be refused');
 
     const unimplemented = await client.callTool({
       name: 'track',

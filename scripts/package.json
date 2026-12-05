@@ -1,9 +1,9 @@
 {
-  "name": "ano-spikes",
+  "name": "ano-spikes-private",
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=22.18"
   },
   "scripts": {
     "test": "node --test spikes/*.test.mjs",

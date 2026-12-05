@@ -58,15 +58,24 @@ test('memory notes require an anchor when implemented', () => {
   assert.equal(note.input.safeParse({ kind: 'session_summary', text: 'summary', idem_key: 'S1:note', anchor: { file: 'src/a.ts' } }).success, false, 'session summaries must not carry anchors');
 });
 
-test('brief include_memory_context is an opt-in strict branch', () => {
+test('brief source-read branches are strict and mutually exclusive', () => {
   const brief = toolCatalog.find((tool) => tool.name === 'brief');
   assert.ok(brief);
   assert.equal(brief.input.safeParse({}).success, true);
   assert.equal(brief.input.safeParse({ include_memory_context: true }).success, true);
   assert.equal(brief.input.safeParse({ include_memory_context: true, context_budget: 8 }).success, true);
+  assert.equal(brief.input.safeParse({ source_read: true }).success, true);
+  assert.equal(brief.input.safeParse({ source_read: true, source_task_ids: ['T-1'], source_page_bytes: 512 }).success, true);
+  assert.equal(brief.input.safeParse({ source_read: true, source_file: 'src/a.ts', source_file_page_bytes: 512 }).success, true);
+  assert.equal(brief.input.safeParse({ source_read: true, source_pm_tasks: true, source_pm_page_bytes: 512 }).success, true);
   assert.equal(brief.input.safeParse({ include_memory_context: false }).success, false, 'the flag is a literal true');
   assert.equal(brief.input.safeParse({ context_budget: 8 }).success, false, 'a budget requires the opt-in flag');
-  assert.equal(brief.input.safeParse({ include_memory_context: true, unexpected: 1 }).success, false);
+  assert.equal(brief.input.safeParse({ source_cursor: 'cursor' }).success, false, 'cursor requires source_read=true');
+  assert.equal(brief.input.safeParse({ source_read: true, include_memory_context: true }).success, false, 'source pages cannot be mixed with probe context freezing');
+  assert.equal(brief.input.safeParse({ source_read: true, source_all_events: true, source_task_ids: ['T-1'] }).success, false, 'all-events scope cannot be mixed with task scope');
+  assert.equal(brief.input.safeParse({ source_read: true, source_file_snapshot_id: 'a'.repeat(64) }).success, false, 'file snapshot requires source_file');
+  assert.equal(brief.input.safeParse({ source_read: true, source_pm_cursor: 'cursor' }).success, false, 'PM cursor requires source_pm_tasks');
+  assert.equal(brief.input.safeParse({ source_read: true, unexpected: 1 }).success, false);
 });
 
 test('recall mode=probe is strict and mutually exclusive with legacy filters', () => {

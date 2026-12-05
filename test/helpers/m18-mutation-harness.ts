@@ -76,16 +76,25 @@ export const MUTATIONS: readonly MutationSpec[] = [
     file: 'src/memory/probe-merge.ts',
     detector: 'test/unit/probe-merge-complete.test.ts',
     description: 'Candidate dedupe key drops status, collapsing distinct fact variants instead of reporting them.',
+    // The dedupe is a three-level nested map (record_ref -> content_hash ->
+    // status). Collapsing the status level into the hash level means two
+    // fact variants that differ only by status become one entry, so the
+    // conflict machinery stops reporting them.
     from: [
-      '    observation.candidate.record_ref,',
-      '    observation.candidate.content_hash,',
-      '    observation.candidate.status,',
-      '  ].join(DEDUPE_SEPARATOR);',
+      '    let byStatus = byHash.get(contentHash);',
+      '    if (byStatus === undefined) {',
+      '      byStatus = new Map();',
+      '      byHash.set(contentHash, byStatus);',
+      '    }',
+      '    const existing = byStatus.get(status);',
     ].join('\n'),
     to: [
-      '    observation.candidate.record_ref,',
-      '    observation.candidate.content_hash,',
-      '  ].join(DEDUPE_SEPARATOR);',
+      '    let byStatus = byHash.get(contentHash);',
+      '    if (byStatus === undefined) {',
+      '      byStatus = new Map();',
+      '      byHash.set(contentHash, byStatus);',
+      '    }',
+      '    const existing = byStatus.get(contentHash);',
     ].join('\n'),
   },
   {

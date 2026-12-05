@@ -31,6 +31,12 @@ test('DAG blocks dependencies until controller accepts both PM completion and ev
   assert.ok(schedule({ tasks, plan: dag, runtime, sessions: [], now: 1, maxConcurrency: 2 }).some(a => a.kind === 'dispatch' && a.task_id === 'B'));
 });
 
+test('null concurrency dispatches every eligible independent task', () => {
+  const tasks = [task('A'), task('B'), task('C')];
+  const actions = schedule({ tasks, plan: plan({ A: [], B: [], C: [] }), runtime: emptyRuntime(), sessions: [], now: 1, maxConcurrency: null });
+  assert.deepEqual(actions.map(action => [action.kind, action.task_id]), [['dispatch', 'A'], ['dispatch', 'B'], ['dispatch', 'C']]);
+});
+
 test('DAG rejects missing tasks, missing dependencies and cycles', () => {
   assert.throws(() => validatePlan(plan({ A: ['B'] }), [task('A')]), /unknown dependency/);
   assert.throws(() => validatePlan(plan({ A: ['A'] }), [task('A')]), /depends on itself/);

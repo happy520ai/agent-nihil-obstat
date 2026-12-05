@@ -46,40 +46,30 @@ import { ANCHOR_PROBE_REQUEST_SCHEMA_VERSION, anchorProbeDefaultBudget, type Anc
 import { frozenProbeManifestSchema, ProbeManifestStore } from '../memory/probe-manifest.ts';
 import { frozenContextManifestSchema, verifyContextDraft, type FrozenContextManifest } from '../memory/context-verify.ts';
 import { verifyReleaseSurface } from './readiness.ts';
-import { buildMemoryBrief, type MemoryBriefStructure } from '../memory/brief.ts';
+import { buildMemoryBrief, BRIEF_MAX_NOTES_PER_LIST, BRIEF_SERVICE_MAX_NOTE_CHARS, type MemoryBriefStructure } from '../memory/brief.ts';
 import { buildSessionContinuity } from '../memory/session-continuity.ts';
 import { compactBrief } from '../memory/brief-compact.ts';
+import { readProjectSourcePage } from './source-read.ts';
+import { readPmTaskSourcePage } from './pm-source-read.ts';
 import { projectBriefTasks } from './brief-verdict.ts';
+import { enforceBriefByteBudget, selectBriefTasks } from './brief-bounds.ts';
 import { anchorSourceFromFileSystem, type MemoryAnchor } from '../memory/anchor.ts';
 import { anchorProbeSnapshotSampler } from './anchor-probe.ts';
-import { connectionStatus, type ConnectionStatus, type ConnectedTask, type ConnectionSummary } from '../connect/index.ts';
+import { connectionStatus, type ConnectedTask, type ConnectionStatus, type ConnectionSummary } from '../connect/index.ts';
 import { planMigration, migrateProject, reconcileMigration, resolveMigrationPmRoot, resolveMigrationRoot, type MigrationOptions } from '../ledger/migrate.ts';
 import { DEFAULT_EXCLUDES, ProjectScanError, isExcluded, resolveProjectScan, type ProjectScanOptions, type ResolvedProjectScan, type ScanStatus } from '../core/project-scan.ts';
 import { backupProject, restoreProject, verifyBackup, listBackups, backupHash } from '../connect/backup.ts';
 import { readCutover, writeCutover } from '../connect/cutover.ts';
 import { resolveRoot } from '../connect/paths.ts';
 import { canonicalJson, sha256Hex } from '../connect/canonical.ts';
-import { createAuthorization, TAKEOVER_SCOPES, type TakeoverAuthorization, type TakeoverScope } from '../connect/takeover-policy.ts';
+import { createAuthorization, TAKEOVER_SCOPES, type TakeoverScope } from '../connect/takeover-policy.ts';
 import { applyStateTransition, loadAuthorization, loadPolicy, saveAuthorization } from '../connect/takeover-store.ts';
 import { removeManagedInstructions, renderDefaultManagedInstructions, updateManagedInstructions } from '../connect/managed-instructions.ts';
 import { runTakeover, takeoverStatus, TAKEOVER_STATUS_SCHEMA } from '../connect/takeover.ts';
 import { detectLegacyDrift } from '../connect/watch.ts';
 import { assertLegacyWriteAllowed } from '../connect/capabilities.ts';
-import {
-  type ClientAdapter,
-  type ClientId,
-  type ClientReport,
-  type ConfigScope,
-} from '../clients/types.ts';
-import {
-  CLIENT_CONFIG_SCOPES,
-  readClientConfigBackup,
-  resolveClientConfigRoot,
-  verifyClientConfigBackup,
-  type ClientConfigAuthorization,
-  type ClientConfigResult,
-  type ClientConfigTarget,
-} from '../clients/config.ts';
+import { type ClientAdapter, type ClientId, type ClientReport, type ConfigScope } from '../clients/types.ts';
+import { CLIENT_CONFIG_SCOPES, readClientConfigBackup, resolveClientConfigRoot, verifyClientConfigBackup, type ClientConfigAuthorization, type ClientConfigResult, type ClientConfigTarget } from '../clients/config.ts';
 import { installClientConfig, restoreClientConfig as restoreClientConfigBase, type ClientInstallResult } from '../clients/install.ts';
 import { defaultRegistry, UnknownClientError } from '../clients/registry.ts';
 import { doctorClient, doctorClients, registerAllClientAdapters, type DoctorReport } from '../clients/doctor.ts';
@@ -94,7 +84,7 @@ const CONNECT_LIMITATIONS = [
   'Imported records are read-only and carry verification "unverified".',
   'Connect never writes back to pm-mcp and never modifies AGENTS.md or MCP configuration.',
   'Imported history is searchable through recall source="connected"; it is never auto-recorded as a note.',
-] as const;
+];
 
 export interface ConnectedBriefTasks {
   readonly native: number;
@@ -190,6 +180,23 @@ export async function existingProjectRoot(path: string): Promise<string> {
 export interface BriefSurfaceInput {
   readonly include_memory_context?: true;
   readonly context_budget?: number;
+  readonly source_read?: true;
+  readonly source_snapshot_id?: string;
+  readonly source_cursor?: string;
+  readonly source_page_bytes?: number;
+  readonly source_task_ids?: readonly string[];
+  readonly source_files?: readonly string[];
+  readonly source_file?: string;
+  readonly source_file_snapshot_id?: string;
+  readonly source_file_cursor?: string;
+  readonly source_file_page_bytes?: number;
+  readonly source_pm_tasks?: true;
+  readonly source_pm_snapshot_id?: string;
+  readonly source_pm_cursor?: string;
+  readonly source_pm_page_bytes?: number;
+  readonly source_pm_task_ids?: readonly string[];
+  readonly source_all_events?: true;
+  readonly source_newest_first?: boolean;
   /** ADR-009 §9 unified scan options; resolved once and shared by graph/brief. */
   readonly scan?: ProjectScanOptions;
 }
@@ -287,6 +294,82 @@ export async function brief(
     if (!status.connected) throw nativeError;
     return connectedOnlyBrief(status, root);
   }
+  if (input.source_read === true && input.source_pm_tasks === true) {
+    const page = readPmTaskSourcePage(projectRoot, {
+      ...(input.source_pm_snapshot_id === undefined ? {} : { snapshotId: input.source_pm_snapshot_id }),
+      ...(input.source_pm_cursor === undefined ? {} : { cursor: input.source_pm_cursor }),
+      ...(input.source_pm_page_bytes === undefined ? {} : { pageBytes: input.source_pm_page_bytes }),
+      ...(input.source_pm_task_ids === undefined ? {} : { taskIds: input.source_pm_task_ids }),
+    });
+    return {
+      phase: 'P7',
+      source_pm_tasks: page,
+      source_read: { available: true, authority: 'authoritative-pm-tasks.json', snapshot_id: page.snapshot_id, complete: page.complete, has_more: page.has_more, next_cursor: page.next_cursor, untrusted: true },
+    };
+  }
+  if (input.source_read === true && input.source_file !== undefined) {
+    const allowPmFile = input.source_file === '.pm/tasks.json' || input.source_file === '.pm/sessions.json' ? input.source_file : undefined;
+    const page = await readProjectSourcePage(projectRoot, {
+      file: input.source_file,
+      ...(allowPmFile === undefined ? {} : { allowPmFile }),
+      ...(input.source_file_snapshot_id === undefined ? {} : { snapshotId: input.source_file_snapshot_id }),
+      ...(input.source_file_cursor === undefined ? {} : { cursor: input.source_file_cursor }),
+      ...(input.source_file_page_bytes === undefined ? {} : { pageBytes: input.source_file_page_bytes }),
+    });
+    return {
+      phase: 'P7',
+      source_file: page,
+      source_read: { available: true, authority: 'project-file', snapshot_id: page.snapshot_id, complete: page.complete, has_more: page.has_more, next_cursor: page.next_cursor, untrusted: true },
+    };
+  }
+  if (input.source_read === true) {
+    const ledger = input.source_cursor === undefined && input.source_all_events !== true ? await Ledger.open(projectRoot) : undefined;
+    try {
+      const tasks = ledger?.getTasks() ?? [];
+      const requestedIds = input.source_task_ids ?? (input.source_cursor !== undefined ? undefined : tasks.filter((task) => task.status === 'in_progress').map((task) => task.id));
+      const selected = requestedIds === undefined ? tasks : requestedIds.map((id) => ledger?.getTask(id)).filter((task): task is NonNullable<typeof task> => task !== undefined && (input.source_cursor !== undefined || input.source_task_ids !== undefined || task.status === 'in_progress'));
+      const missingTaskIds = input.source_all_events === true || input.source_cursor !== undefined ? [] : (requestedIds ?? []).filter((id) => !selected.some((task) => task.id === id));
+      const files = input.source_files ?? [...new Set(selected.flatMap((task) => task.declaredFiles))];
+      const request = {
+        ...(input.source_snapshot_id === undefined ? {} : { snapshotId: input.source_snapshot_id }),
+        ...(input.source_cursor === undefined ? {} : { cursor: input.source_cursor }),
+        ...(input.source_page_bytes === undefined ? {} : { pageBytes: input.source_page_bytes }),
+        ...(input.source_all_events === true || input.source_cursor !== undefined ? {} : { taskIds: requestedIds ?? [] }),
+        ...(input.source_cursor !== undefined ? {} : { relatedFiles: files }),
+        ...(input.source_all_events === true || input.source_cursor !== undefined || input.source_task_ids !== undefined ? {} : { taskStatus: 'in_progress' as const }),
+        includeAllEvents: input.source_all_events === true,
+        includeRelatedHistory: input.source_all_events !== true,
+        missingTaskIds,
+        ...(input.source_newest_first === undefined ? {} : { newestFirst: input.source_newest_first }),
+      };
+      const page = ledger ? await ledger.readSourcePage(request) : await Ledger.readSourcePage(projectRoot, request, internal);
+      return {
+        phase: 'P7',
+        source_read: {
+          available: true,
+          authority: 'append-only-ledger',
+          snapshot_id: page.snapshot_id,
+          total_events: page.total_events,
+          missing_task_ids: page.missing_task_ids,
+          scope_complete: page.scope_complete,
+          scope_hash: page.scope_hash,
+          segment_count: page.segment_count,
+          source_heads: page.source_heads,
+          scope: page.scope,
+          complete: page.complete,
+          events_complete: !page.has_more,
+          has_more: page.has_more,
+          next_cursor: page.next_cursor,
+          page_bytes: page.page_bytes,
+          returned_bytes: page.returned_bytes,
+          selected_task_ids: page.selected_task_ids,
+          chunks: page.chunks,
+          untrusted: true,
+          limitations: ['This page contains exact serialized ANO ledger events only; it does not claim all project files, external PM history, or distributed replicas have been read. Use the cursor until complete=true.'],
+        },
+      };
+    } finally { ledger?.close(); }
+  }
   const scan = await resolveGraphScan(projectRoot, input.scan);
   let ledger: Ledger;
   try { ledger = await Ledger.open(projectRoot, internal); }
@@ -326,6 +409,10 @@ export async function brief(
       ...(note.anchor ? { anchor: note.anchor as unknown as MemoryAnchor } : {}),
     }));
     const nativeTasks = ledger.getTasks();
+    // UP0-ANO-BRIEF bounds: cap the task list BEFORE assembly. In-progress
+    // tasks keep priority so a capped list can never drop the task a session
+    // is resuming; the overall count is reported additively when capped.
+    const taskSelection = selectBriefTasks(nativeTasks);
     // UP0-ANO-BRIEF: the full Gate verdict (graph caveats + blast-radius file
     // lists, ~1.5MB per done task on a real project) is not serialized into the
     // brief payload; `tasks[].verdict` carries only status/level/evidenceId/
@@ -333,16 +420,20 @@ export async function brief(
     // recallable by evidence_id from the ledger (getEvidence/listEvidence, also
     // behind verify). This is a projection of the same stored rows: the ledger
     // persistence and Gate acceptance semantics are untouched.
-    const briefTasks = projectBriefTasks(nativeTasks);
+    const briefTasks = projectBriefTasks(taskSelection.tasks);
     const memory = buildMemoryBrief({
       notes: briefNotes,
       // The graph snapshot's symbol table backs symbol-id/qualified-name
       // relocation; a stale graph marks those hits stale instead of fresh.
       anchorSource: anchorSourceFromFileSystem(projectRoot, snapshot.symbols, freshness.status),
       touchedFiles: touched,
-      // ADR-010 §3.4: the explored set comes only from committed
+      // ADR-010 ﾧ3.4: the explored set comes only from committed
       // structure.queried events at this exact graph revision.
       structure: readStructureProjection(ledger, snapshot.revision),
+      // Knowledge lists and note text are bounded before assembly; overall
+      // counts stay complete. The service cap is tighter than the storage
+      // default: full note text stays readable via source_read continuation.
+      limits: { maxNotes: BRIEF_MAX_NOTES_PER_LIST, maxNoteChars: BRIEF_SERVICE_MAX_NOTE_CHARS },
     });
     const lastSessions = buildSessionContinuity(briefNotes, nativeTasks);
     const limitations = ['track supports task/create/update/cancel/reopen and connection lifecycle incl. migrate plan/apply/reconcile', 'recall reads only explicitly imported synthetic fixtures', 'MCP cannot approve releases or attestations', 'audit findings are local and hash-only; audit ledger events are not wired'];
@@ -356,7 +447,9 @@ export async function brief(
       }
     }
     const base: Record<string, unknown> = {
-      phase: 'P7', tools: toolCatalog.map((tool) => tool.name), tasks: briefTasks, touched,
+      phase: 'P7', tools: toolCatalog.map((tool) => tool.name),
+      ...(taskSelection.truncated ? { task_truncation: { shown: taskSelection.tasks.length, total: taskSelection.total, continuation: 'source_read' } } : {}),
+      tasks: briefTasks, touched,
       memory,
       last_sessions: lastSessions,
       graph: {
@@ -376,7 +469,7 @@ export async function brief(
       limitations,
       ...(takeoverField ?? {}),
     };
-    if (input.include_memory_context !== true) return base;
+    if (input.include_memory_context !== true) return enforceBriefByteBudget(base);
 
     // include_memory_context: freeze a derived probe manifest so a later
     // `verify scope=context` has a stable context id. The manifest is
@@ -397,7 +490,7 @@ export async function brief(
     };
     const response = memoryProbeSurface(ledger, request);
     const frozen = new ProbeManifestStore({ root: projectRoot }).freeze({ request, response });
-    return {
+    return enforceBriefByteBudget({
       ...base,
       memory_context: {
         available: true,
@@ -415,7 +508,7 @@ export async function brief(
         untrusted: true,
         limitations: ['Frozen context is derived cache material, not an archive; it expires and never carries Gate evidence.'],
       },
-    };
+    });
   } finally { ledger.close(); graph?.close(); }
 }
 

@@ -113,9 +113,6 @@ async function pmSnapshot(root: string): Promise<string> {
       }
     }
   };
-  // The public snapshot does not ship private PM state; an absent directory is
-  // an empty snapshot, not an error.
-  if (!existsSync(join(root, '.pm'))) return '[]';
   await walk(join(root, '.pm'), '');
   return JSON.stringify(entries);
 }

@@ -1,0 +1,369 @@
+{
+  "schema": "ano.scan-ecommerce-acceptance/1",
+  "task": "T-108",
+  "milestone": "M13",
+  "scan_id": "SCAN-06",
+  "title": "真实电商项目只读扫描与图重建验收",
+  "generated_at": "2026-11-23T10:22:30.000Z",
+  "verdict": "pass_with_gaps",
+  "environment": {
+    "platform": "win32",
+    "arch": "x64",
+    "node": "v24.14.0",
+    "typescript": "5.9.3",
+    "shell": "Git Bash",
+    "repo": "F:/Agent Nihil Obstat",
+    "target": "D:/电商表格工具",
+    "target_git_root": "D:/电商表格工具",
+    "target_branch": "chore/knowledge-batch20-20261119"
+  },
+  "readonly_boundary": {
+    "target_written": false,
+    "target_ano_created": false,
+    "target_files_created": [],
+    "target_files_modified": [],
+    "takeover_apply_grant_revoke_executed": false,
+    "links_deleted": false,
+    "business_data_modified": false,
+    "pm_tasks_modified": false,
+    "note": "D:/电商表格工具 全程只读（fs 只读 API + git 只读命令）。该项目当前有 644 个脏文件与并发写入（其它会话在做知识注入批次），非本任务产生；验收结束时 .ano 仍不存在。"
+  },
+  "observed_facts": {
+    "root_package_json": false,
+    "nested_packages_with_package_json": ["client", "scheduler-tool", "server", "workbench"],
+    "nested_package_depth": 1,
+    "pm_root_candidates": {
+      "repo_root_pm": { "exists": true, "has_project_json": true, "has_tasks_json": true, "scan_ignore_entries": 48 },
+      "server_pm": { "exists": true, "has_tasks_json": false, "entries": [".gitignore", ".runtime"] }
+    },
+    "large_files": {
+      "root": "server/data/llm-local",
+      "model_file_count": 33,
+      "model_bytes": 8406848747,
+      "model_gib": 7.83,
+      "by_extension": {
+        ".safetensors": { "count": 7, "mib": 5375.7 },
+        ".pt": { "count": 18, "mib": 1152.6 },
+        ".gguf": { "count": 1, "mib": 1489.0 },
+        ".pth": { "count": 7, "mib": 0.1 }
+      },
+      "largest": {
+        "path": "server/data/llm-local/base-2b/model-00000-of-00001.safetensors",
+        "bytes": 5033557096,
+        "mib": 4800.4,
+        "is_symbolic_link": false,
+        "mtime": "2026-11-14T07:09:24.330Z"
+      }
+    },
+    "symbolic_links": {
+      "under_scanned_source_roots": 0,
+      "under_server_data_llm_local": 0,
+      "note": "lstat 全遍历确认；扫描树与模型目录内均无符号链接，故本次未触发 skipped-link 路径（逻辑已由合成链接用例覆盖）。"
+    }
+  },
+  "scan_resolution": {
+    "input_root": "D:/电商表格工具",
+    "git_root": "D:/电商表格工具",
+    "pm_root": "D:/电商表格工具",
+    "source_roots": ["D:/电商表格工具/client", "D:/电商表格工具/server", "D:/电商表格工具/workbench"],
+    "ignored_pm_roots": ["D:/电商表格工具/server"],
+    "scheduler_tool_excluded": true,
+    "scheduler_tool_excluded_by": "scan_ignore: scheduler-tool/**",
+    "discovery": {
+      "candidates": [
+        { "relative_path": "client", "depth": 1, "name": "ecommerce-ai-client" },
+        { "relative_path": "server", "depth": 1, "name": "ecommerce-ai-server" },
+        { "relative_path": "workbench", "depth": 1, "name": "workbench" }
+      ],
+      "selected": ["D:/电商表格工具/client", "D:/电商表格工具/server", "D:/电商表格工具/workbench"],
+      "depth": 3,
+      "truncated": true,
+      "ambiguous": true,
+      "overridden": false
+    },
+    "config_sources": {
+      "project_config": null,
+      "pm_project_config": "D:/电商表格工具/.pm/project.json",
+      "pm_scan_ignore_count": 48,
+      "default_excludes_count": 76,
+      "merged_exclude_globs_count": 124,
+      "explicit_option_keys": ["startRoot"]
+    },
+    "budget": { "timeout_ms": 50000, "max_files": 200000, "max_file_bytes": 67108864, "follow_links": false },
+    "nested_start_root_checks": {
+      "start_root=server": { "git_root": "D:/电商表格工具", "pm_root": "D:/电商表格工具", "source_roots_count": 3, "ignored_pm_roots": ["D:/电商表格工具/server"] },
+      "start_root=client": { "git_root": "D:/电商表格工具", "pm_root": "D:/电商表格工具", "source_roots_count": 3, "ignored_pm_roots": ["D:/电商表格工具/server"] },
+      "start_root=server,pm_root=server": { "error": "ROOT_ROLE_CONFLICT" },
+      "on_ambiguity=error": { "error": "AMBIGUOUS_SOURCE_ROOTS", "detail": "depth 1: client, server, workbench" },
+      "max_discover_depth=0": { "error": "NO_NODE_PACKAGE" },
+      "explicit_source_roots=[server]": { "ok": true, "overridden": true, "pm_root": "D:/电商表格工具" },
+      "explicit_pm_root=nonexistent": { "error": "CONFIG_INVALID", "detail": "Project root does not exist" },
+      "source_roots_outside_git_root": { "error": "SOURCE_ROOT_OUTSIDE_GIT_ROOT" },
+      "empty_source_roots": { "error": "CONFIG_INVALID" }
+    }
+  },
+  "exclusion_verification": {
+    "method": "只读调用 resolveProjectScan 的 excludes()/includes() 谓词 + 对真实指纹输出做全量路径复核（fingerprintTree/fingerprintSourceRoots 只读遍历，不落盘）",
+    "predicate_cases": {
+      "server/data/llm-local/base-2b/model-00000-of-00001.safetensors": true,
+      "server/data/llm-local/models/MiniCPM5-2B-Q4_K_M.gguf": true,
+      "server/data/llm-local/runs/x/checkpoint-100/optimizer.pt": true,
+      "server/chrome-cdp-profile/Default/Cookies": true,
+      "server/logs/app.log": true,
+      "server/exports/report.xlsx": true,
+      "server/node_modules/express/index.js": true,
+      "client/node_modules/react/index.js": true,
+      "scheduler-tool/index.js": true,
+      ".pm/tasks.json": true,
+      "PROJECT.md": true,
+      "server/tools/tmp/x.js": true,
+      "server/tools/_recon/x.js": false,
+      ".env": true,
+      "server/.env": true,
+      "server/src/.env": true,
+      "server/src/secrets/x.js": true,
+      "server/src/keys/id_rsa": true,
+      "chrome-cdp-profile/x": true,
+      "client/dist/assets/app.js": true,
+      "client/dev/x.js": true,
+      "NVIDIA Corporation/x": true,
+      "server/src/index.js": false,
+      "client/src/App.jsx": false,
+      "workbench/src/main.js": false,
+      "server/package.json": false
+    },
+    "source_root_relative_cases": {
+      "data/llm-local/models/MiniCPM5-2B-Q4_K_M.gguf": true,
+      "data/x.py": true,
+      "chrome-cdp-profile/Default/Cookies": true,
+      "logs/app.log": true,
+      "node_modules/x/index.js": true,
+      "src/app.js": false,
+      "package.json": false,
+      "tools/tmp/x.js": true,
+      ".env": true,
+      ".pm/tasks.json": true,
+      "dist/assets/app.js": true,
+      "dev/x.js": true,
+      "../server/data/llm-local/models/MiniCPM5-2B-Q4_K_M.gguf": true
+    },
+    "fingerprint_output_leaked_excluded_paths": 0,
+    "fingerprint_output_files": 1352,
+    "degraded_entries": 0,
+    "skipped_links": 0,
+    "notes": [
+      "排除判定同时匹配相对 gitRoot 与相对 sourceRoot 两种基准（fingerprintTree 传入的是 sourceRoot 相对路径）。",
+      "server/tools/_recon/x.js 未被排除：scan_ignore 只声明了目录 server/_recon_out/** 与文件前缀 server/tools/_*，未覆盖该路径；属用户声明范围，非缺陷。",
+      "server/.venv-scrapling/** 不在默认集也不在 scan_ignore（默认集是 .venv/venv），其实测被扫描（20 个文件 / 305,333 字节，0 个受支持扩展名）。这是用户未声明的类 venv 目录，按 ADR-009 §5.2「data/ 不默认排除、未声明即不排除」处理，不计为泄漏。"
+    ]
+  },
+  "graph": {
+    "executed_on_real_project": false,
+    "reason": "GraphStore.open 无条件 mkdir <root>/.ano/cache（src/structure/store.ts:212），在真实项目执行会写入项目内 .ano/，违反本次只读边界；真实项目当前无 .ano/。",
+    "fixture": "D:/Temp/t108-graphcopy",
+    "fixture_contents": "仅复制 scan.excludes() 判定为非排除的 1352 个真实文件（client/server/workbench 三个源根）+ .pm/project.json + 空 .pm/tasks.json + 真实 git init；真实项目零写入。",
+    "fixture_note": "fixture 复制时刻与真实项目测量时刻不同，且真实项目处于并发修改中，fixture 实测指纹文件数为 1324（真实项目同口径实测 1352），差异来自源树漂移，不是排除逻辑差异。",
+    "build": {
+      "status": "ok",
+      "partial": false,
+      "cache": "miss",
+      "stale": false,
+      "files": 1171,
+      "symbols": 17231,
+      "edges": 5997,
+      "calls": 22431,
+      "fingerprint_files": 1324,
+      "fingerprint_bytes": 79736186,
+      "fingerprint_elapsed_ms": 944,
+      "build_elapsed_ms": 2439,
+      "freshness_check_elapsed_ms": 482,
+      "freshness": { "status": "fresh", "stale": 0 }
+    },
+    "files_symbols_gt_zero": true,
+    "contains_real_source_files": true,
+    "sample_graph_files": [
+      "client/src/App.jsx",
+      "client/src/api/index.js",
+      "client/src/api/opsAudit.js",
+      "client/src/components/CrawlerCharts.jsx",
+      "server/package.json",
+      "workbench/src/main.js"
+    ],
+    "explore": {
+      "available": true,
+      "executed_on": "D:/Temp/t108-graphcopy",
+      "query": "crawler",
+      "total_matches": 32,
+      "returned": 20,
+      "truncated": true,
+      "status": "ok",
+      "cache": "hit",
+      "stale": false,
+      "partial": false,
+      "freshness": { "status": "fresh", "stale": 0 },
+      "elapsed_ms": 877,
+      "root_resolution": {
+        "input_root": "D:/Temp/t108-graphcopy",
+        "git_root": "D:/Temp/t108-graphcopy",
+        "pm_root": "D:/Temp/t108-graphcopy",
+        "source_roots": ["D:/Temp/t108-graphcopy/client", "D:/Temp/t108-graphcopy/server", "D:/Temp/t108-graphcopy/workbench"]
+      }
+    },
+    "brief": {
+      "available": true,
+      "executed_on": "D:/Temp/t108-graphcopy",
+      "tasks": 0,
+      "tasks_note": "fixture 的 .pm/tasks.json 为空数组，故 tasks=0；真实项目 tasks 计数见 pm_count 段。",
+      "graph_files": 1171,
+      "graph_symbols": 17231,
+      "status": "ok",
+      "cache": "hit",
+      "freshness": { "status": "fresh", "stale": 0 },
+      "elapsed_ms": 1234
+    }
+  },
+  "pm_count": {
+    "expected_from_docs": { "total": 333, "active": 51, "source": "docs/project-scan-configuration.md §7 / ADR-009 §10（T-104 时点快照）" },
+    "actual": {
+      "measured_at": "2026-11-23T10:17:47.627Z",
+      "source_file": "D:/电商表格工具/.pm/tasks.json",
+      "seq": 338,
+      "total": 338,
+      "by_status": { "done": 282, "cancelled": 2, "in_progress": 14, "blocked": 10, "backlog": 21, "todo": 9 },
+      "open_not_done_not_cancelled": 54,
+      "in_progress_plus_blocked": 24
+    },
+    "earlier_read": {
+      "measured_at": "2026-11-23T10:05:00.000Z",
+      "total": 338,
+      "open_not_done_not_cancelled": 56,
+      "note": "与 10:17 读取相比活跃数 56→54、in_progress 16→14：真实项目正被并发会话写入，计数是时点值。"
+    },
+    "count_source_is_repo_root": true,
+    "count_source_evidence": [
+      "仓库根 .pm/tasks.json 存在，seq=338，tasks 数组 338 条（id 唯一、无重复）。",
+      "server/.pm 无 tasks.json，仅 .gitignore 与 .runtime；因此任务计数不可能来自 server/.pm。",
+      "resolveProjectScan({startRoot:'D:/电商表格工具/server'}) 返回 pmRoot=D:/电商表格工具（Git 根），ignoredPmRoots=[D:/电商表格工具/server]。",
+      "resolveProjectScan({startRoot:'D:/电商表格工具/server', pmRoot:'D:/电商表格工具/server'}) 报 ROOT_ROLE_CONFLICT，拒绝把源码根同时当 PM 根。"
+    ],
+    "docs_discrepancy": "文档 333/51 与实测 338/54（及更早 338/56）不一致：总数 +5、活跃 +3~+5。判定为文档快照过期 + 项目并发漂移，不是计数来源错误。",
+    "server_pm_is_primary": false
+  },
+  "timing": {
+    "resolve_elapsed_ms": 251,
+    "fingerprint_full": {
+      "budget_ms": 50000,
+      "wall_ms": 1067,
+      "elapsed_ms": 1067,
+      "files": 1352,
+      "supported_files": 1197,
+      "bytes": 81371547,
+      "status": "ok",
+      "partial": false,
+      "timeout_hit": false,
+      "tree_hash": "e6d9b7e7023985893606ff9f4c84d43b3ead775a52c250e4ff977c270ffeba42",
+      "note": "同口径复测（稍早）为 924ms / tree_hash 50321fcd...，两次 tree_hash 不同源于真实项目并发修改，非扫描不确定性。"
+    },
+    "fingerprint_timeout_1ms": {
+      "budget_ms": 1,
+      "status": "timeout",
+      "files": 0,
+      "partial": true,
+      "reason": "scan-budget-exceeded",
+      "completed": { "files": 0, "bytes": 0, "elapsed_ms": 1 }
+    },
+    "graph_timeout_1ms": {
+      "budget_ms": 1,
+      "elapsed_ms": 3,
+      "status": "timeout",
+      "partial": true,
+      "stale": true,
+      "reason": "scan-budget-exceeded",
+      "retained_previous_files": 1171,
+      "retained_previous_symbols": 17231,
+      "freshness_after": { "status": "stale", "stale": 1171 },
+      "note": "超时保留旧快照，未返回空快照，未把 files=0 报为 ok。"
+    },
+    "streaming_hash_synthetic": {
+      "file_bytes": 75497472,
+      "file_mib": 72.0,
+      "threshold_bytes": 67108864,
+      "chunk_bytes": 4194304,
+      "streamed": true,
+      "hash_matches_full_read": true,
+      "elapsed_ms": 54,
+      "status": "ok"
+    },
+    "large_real_files_hashed": false,
+    "large_real_files_reason": "server/data/** 由 scan_ignore 排除，且 *.safetensors/*.gguf/*.pt/*.pth 在默认排除集；真实大文件未参与指纹，未发生整读。",
+    "timeout_budget_definition": "ADR-009 §8.1：timeoutMs 默认 50000ms（<MCP 60s），maxFiles 默认 200000，二者共享同一 deadline；超时返回 status=timeout + partial + completed{files,bytes,elapsedMs}。",
+    "timeout_budget_honest": "50s 预算实测仅用约 1.1s（ok，未触及超时）；1ms 预算实测 1~3ms 即 timeout。未为达标缩短口径。"
+  },
+  "not_executed": [
+    "未对 D:/电商表格工具 执行 takeover apply / grant / revoke / disable / recover",
+    "未对 D:/电商表格工具 执行迁移 migrate plan/apply/reconcile",
+    "未在 D:/电商表格工具 写入 .ano/（无 cache/graph.db、无 ledger）",
+    "未在 D:/电商表格工具 写入 .pm/（未 add_task/update_task/log_session/record_decision）",
+    "未删除或修改 D:/电商表格工具 内任何符号链接/junction",
+    "未修改 D:/电商表格工具 内任何业务数据/客户端配置/项目配置",
+    "未修改用户级 MCP 配置（C:/Users/Administrator/.zcode/cli/config.json 未读未写）",
+    "未自动接管该项目",
+    "未在真实项目上执行 brief/explore/rebuildGraph（会写 .ano/cache，违反只读边界）",
+    "未运行 run_quality_matrix、未运行 npm test 全量、未运行 build"
+  ],
+  "gaps": [
+    {
+      "id": "G1",
+      "severity": "info",
+      "title": "真实项目内未实际执行 brief/explore/rebuildGraph",
+      "detail": "GraphStore.open 无条件 mkdir <root>/.ano/cache 且 Ledger.open 写 <root>/.ano/ledger；在真实项目执行即写入项目内 .ano/，与本次只读边界冲突。改用同配置 temp 副本（相同 scan_ignore、相同排除谓词、真实源码文件）验证 brief/explore 可用。",
+      "acceptance_impact": "验收标准「explore 可用」以同配置副本证据达成；真实项目内可用但未执行。"
+    },
+    {
+      "id": "G2",
+      "severity": "low",
+      "title": "文档 333/51 与实测 338/54 不一致",
+      "detail": "docs/project-scan-configuration.md §7 与 ADR-009 §10 记 333 任务/活跃 51；2026-11-23T10:17:47Z 实测 338/54（更早 338/56）。计数来源（仓库根 .pm）正确，差异为文档快照过期 + 并发漂移。",
+      "acceptance_impact": "PM 计数来源正确性已验证；数值需 T-110 收口时刷新文档。"
+    },
+    {
+      "id": "G3",
+      "severity": "low",
+      "title": "显式 pmRoot=server 被接受（server/.pm 无任务数据）",
+      "detail": "resolveProjectScan({startRoot:repo, pmRoot:server}) 返回 pmRoot=server 而未报 PM_ROOT_WITHOUT_PM；实现只校验 .pm 目录存在（src/core/project-scan.ts:762），未校验任务数据。同时因 readPmScanIgnore 改读 server/.pm/project.json（不存在），scan_ignore 丢失，scheduler-tool 重新进入候选（4 个候选）。ADR-009 §3.2 要求「显式 pmRoot=server 且其 .pm 不含任务数据 → PM_ROOT_WITHOUT_PM」。默认路径（pmRoot=gitRoot）不受影响，本次验收未触发。",
+      "acceptance_impact": "默认路径正确；仅显式误配 pmRoot 的 fail-closed 强度不足，建议 T-109/T-110 复核。"
+    },
+    {
+      "id": "G4",
+      "severity": "info",
+      "title": "server/.venv-scrapling/** 被扫描",
+      "detail": "默认排除集只含 .venv/venv，用户 scan_ignore 未声明 .venv-scrapling；实测 20 个文件/305,333 字节被纳入指纹（0 个受支持扩展名，故未进图）。符合 ADR-009 §5.2「未声明即不排除」，但会轻微抬高文件计数。",
+      "acceptance_impact": "不影响验收；如需精确可在 .pm/project.json 补声明（用户侧动作，本任务未做）。"
+    },
+    {
+      "id": "G5",
+      "severity": "info",
+      "title": "真实项目为并发活跃树，测量值漂移",
+      "detail": "验收期间 .pm/tasks.json 活跃数 56→54、指纹 tree_hash 变化、fixture 文件数 1352→1324。所有数值均标注测量时刻。",
+      "acceptance_impact": "计数与哈希为时点值；不改变结论。"
+    }
+  ],
+  "takeover_entry": {
+    "auto_takeover": false,
+    "entry_root": "D:/电商表格工具",
+    "entry_root_is_git_root": true,
+    "entry_root_is_pm_root": true,
+    "scan_roots": ["client", "server", "workbench"],
+    "scheduler_tool": "被用户 scan_ignore（scheduler-tool/**）排除，不进扫描与图",
+    "conclusion": "真实入口 = 仓库根 D:/电商表格工具（Git 根 = PM 根）；从 server/ 等源码根进入也会被解析到同一 pmRoot（Git 根）并把 server/.pm 记入 ignoredPmRoots，不会把源码根当 PM 根。是否接管仍是具名人工动作，本任务不自动接管。"
+  },
+  "acceptance": {
+    "graph_files_symbols_gt_zero": true,
+    "explore_available": true,
+    "pm_count_source_correct": true,
+    "excluded_dirs_not_fingerprinted": true,
+    "timing_and_timeout_honest": true,
+    "real_project_zero_write": true,
+    "overall": "pass_with_gaps"
+  }
+}

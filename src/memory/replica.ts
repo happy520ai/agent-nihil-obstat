@@ -81,6 +81,22 @@ interface PersistedCommittedEvent {
   readonly event: unknown;
 }
 
+/**
+ * Values derived from the committed entries, cached against the identity of
+ * the apply state they were computed from.
+ *
+ * `state` is the cache key: every mutation installs a fresh state object, so
+ * a stale entry can never be served. `candidates` is the full candidate set —
+ * the digest covers all of it (ADR-011 §18.2), nothing is narrowed here.
+ */
+interface ReplicaDerivedCache {
+  readonly state: ReplicaApplyState;
+  readonly viewDigest: string;
+  readonly snapshot: AnchorProbeSnapshot;
+  readonly evidenceDigest: string;
+  readonly candidates: readonly ProbeCandidate[];
+}
+
 export class ReplicaStore implements ProbeStore {
   readonly root: string;
   readonly replicaId: string;
@@ -94,6 +110,7 @@ export class ReplicaStore implements ProbeStore {
   readonly #baseSnapshot: AnchorProbeSnapshot | null;
   #state: ReplicaApplyState;
   #probe: ProjectedProbeStore | null = null;
+  #derivedCache: ReplicaDerivedCache | null = null;
   #closed = false;
 
   private constructor(options: ReplicaStoreOptions, directory: string) {
@@ -148,7 +165,7 @@ export class ReplicaStore implements ProbeStore {
 
   get viewDigest(): string {
     this.#assertOpen();
-    return viewDigest(this.#state.entries);
+    return this.#derived().viewDigest;
   }
 
   get entries(): readonly ViewReplayEntry[] {
@@ -179,13 +196,21 @@ export class ReplicaStore implements ProbeStore {
 
   get snapshot(): AnchorProbeSnapshot {
     this.#assertOpen();
+    const derived = this.#derived();
     return {
-      ...this.#fourDigestSnapshot(),
+      ...derived.snapshot,
       cluster: this.clusterMetadata(),
     };
   }
 
   candidates(query?: ProbeEntryQuery): readonly ProbeCandidate[] {
+    // The unfiltered read is the hot path (the worker ships the whole
+    // candidate set on every query), so it is served from the derived cache
+    // instead of re-reading the projection table. A filtered read still goes
+    // to the projection, which owns the dimension matching.
+    if (query === undefined || Object.keys(query).length === 0) {
+      return this.#derived().candidates;
+    }
     return this.#projected().candidates(query);
   }
 
@@ -232,7 +257,7 @@ export class ReplicaStore implements ProbeStore {
       max_lag: null,
       partial,
       failed_nodes: [],
-      evidence_digest: this.#evidenceDigest(),
+      evidence_digest: this.#derived().evidenceDigest,
     };
   }
 
@@ -316,6 +341,9 @@ export class ReplicaStore implements ProbeStore {
     const base = this.#baseSnapshot;
     return {
       project_scope: this.projectScope,
+      // Computed straight from the entries, NOT through the cached
+      // `viewDigest` getter: that getter resolves the derived cache, which
+      // builds this very projection. Going through it here would recurse.
       ledger_digest: viewDigest(this.#state.entries),
       graph_revision: base?.graph_revision ?? null,
       source_fingerprint: base?.source_fingerprint ?? null,
@@ -323,28 +351,64 @@ export class ReplicaStore implements ProbeStore {
     };
   }
 
-  #evidenceDigest(): string {
-    const fingerprints = this.#projected().candidates().map((candidate) => ({
-      record_ref: candidate.record_ref,
-      content_hash: candidate.content_hash,
-      ...(candidate.fact_key === null ? {} : { fact_key: candidate.fact_key }),
-      status: candidate.status,
-    }));
-    return computeEvidenceDigestDetailed(fingerprints, {
+  #projected(): ProjectedProbeStore {
+    this.#assertOpen();
+    if (this.#probe === null) {
+      // The projection only needs the four-digest snapshot for its identity;
+      // it must not go through `#derived()` here, because `#derived()` builds
+      // the projection in the first place.
+      this.#probe = ProjectedProbeStore.create(this.#state.entries, this.#fourDigestSnapshot());
+    }
+    return this.#probe;
+  }
+
+  /**
+   * Derived-value cache, keyed on the *identity* of the current apply state.
+   *
+   * Every mutation replaces `#state` with a fresh object (`applyEventBatch`
+   * returns a new state), so identity is a sound cache key: any change to the
+   * committed entries produces a different object and misses the cache. The
+   * key is therefore strictly stronger than `(commitIndex, clusterEpoch)`:
+   * two different states can share a commit index (for example a retraction
+   * that replaces an entry at the same seq), and those must not share a
+   * cached digest.
+   *
+   * Nothing here narrows what is hashed: the digest still covers the whole
+   * candidate set (ADR-011 §18.2).
+   */
+  #derived(): ReplicaDerivedCache {
+    const state = this.#state;
+    const cached = this.#derivedCache;
+    if (cached !== null && cached.state === state) return cached;
+    const entries = state.entries;
+    const viewDigestValue = viewDigest(entries);
+    const snapshot: AnchorProbeSnapshot = {
+      project_scope: this.projectScope,
+      ledger_digest: viewDigestValue,
+      graph_revision: this.#baseSnapshot?.graph_revision ?? null,
+      source_fingerprint: this.#baseSnapshot?.source_fingerprint ?? null,
+      connected_digest: this.#baseSnapshot?.connected_digest ?? null,
+    };
+    const fingerprints = this.#projected().fingerprints();
+    const evidenceDigest = computeEvidenceDigestDetailed(fingerprints, {
       limit: PROBE_EVIDENCE_DIGEST_MAX_RECORDS,
       allowTruncation: true,
     }).digest;
-  }
-
-  #projected(): ProjectedProbeStore {
-    this.#assertOpen();
-    if (this.#probe === null) this.#probe = ProjectedProbeStore.create(this.#state.entries, this.#fourDigestSnapshot());
-    return this.#probe;
+    const next: ReplicaDerivedCache = {
+      state,
+      viewDigest: viewDigestValue,
+      snapshot,
+      evidenceDigest,
+      candidates: this.#projected().candidates(),
+    };
+    this.#derivedCache = next;
+    return next;
   }
 
   #invalidate(): void {
     this.#probe?.close();
     this.#probe = null;
+    this.#derivedCache = null;
   }
 
   #rejectWrite(operation: string): never {

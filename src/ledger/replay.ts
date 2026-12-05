@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareHlc } from '../core/hlc.ts';
 import { eventChain, hashEvent, type LedgerEvent } from './event.ts';
@@ -8,6 +9,8 @@ import { LedgerIntegrityError, type ViewReplayEntry } from './views.ts';
 export interface SegmentReplay {
   name: string;
   events: LedgerEvent[];
+  rawEventLines: Buffer[];
+  rawSha256: string;
   ignoredTail: boolean;
   committedBytes: number;
   bytes: number;
@@ -26,6 +29,7 @@ export interface ReplayResult {
   entries: ViewReplayEntry[];
   ignoredTailSegments: string[];
   observedIssues: ObservedIssue[];
+  rawEventsById: Map<string, Buffer>;
 }
 
 export interface ReplayOptions {
@@ -34,6 +38,68 @@ export interface ReplayOptions {
   truncateOwn?: boolean;
   /** Fail closed by default when an observed segment is missing or its head changed. */
   onObservedIssue?: 'throw' | 'degrade';
+  /** Previously validated bytes may reuse their parsed events, never just their stat metadata. */
+  previous?: ReplaySnapshot;
+}
+
+export interface ReplaySnapshot {
+  replay: ReplayResult;
+  fileHashes: ReadonlyMap<string, string>;
+}
+
+function fileHash(path: string): string {
+  const hash = createHash('sha256');
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = openSync(path, 'r');
+  try {
+    let length: number;
+    while ((length = readSync(fd, buffer, 0, buffer.length, null)) !== 0) hash.update(buffer.subarray(0, length));
+    return hash.digest('hex');
+  } finally { closeSync(fd); }
+}
+
+/** Recheck actual bytes while holding the writer lock; size/mtime are not integrity proofs. */
+export function replaySnapshotMatches(directory: string, snapshot: ReplaySnapshot): boolean {
+  const names = listSegmentFiles(directory);
+  if (names.length !== snapshot.fileHashes.size) return false;
+  try {
+    for (const name of names) {
+      if (snapshot.fileHashes.get(name) !== fileHash(join(directory, name))) return false;
+    }
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') return false;
+    throw error;
+  }
+  return true;
+}
+
+/** Inspect cached bytes without allocating another whole-segment buffer. */
+function inspectCachedSegment(path: string, cached: SegmentReplay): {
+  hash: string; prefixHash: ReturnType<typeof createHash>; tail: Buffer; bytes: number;
+} {
+  const prefixHash = createHash('sha256');
+  let full: ReturnType<typeof createHash> | undefined;
+  const tails: Buffer[] = [];
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = openSync(path, 'r');
+  let bytes = 0;
+  try {
+    let length: number;
+    while ((length = readSync(fd, buffer, 0, buffer.length, null)) !== 0) {
+      const chunk = buffer.subarray(0, length);
+      const prefixBytes = Math.min(length, Math.max(0, cached.committedBytes - bytes));
+      prefixHash.update(chunk.subarray(0, prefixBytes));
+      if (prefixBytes < length) {
+        const tail = chunk.subarray(prefixBytes);
+        full ??= prefixHash.copy();
+        full.update(tail);
+        tails.push(Buffer.from(tail));
+      }
+      bytes += length;
+    }
+  } finally { closeSync(fd); }
+  const hash = (full ?? prefixHash.copy()).digest('hex');
+  return { hash, prefixHash, tail: Buffer.concat(tails), bytes };
 }
 
 const observedPath = /^[^/\\]+\.jsonl$/u;
@@ -68,33 +134,72 @@ function observedFrom(event: LedgerEvent | undefined): Record<string, string> | 
  * Kept synchronous so a caller can keep a SQLite write transaction short.
  */
 export function replayLedger(directory: string, options: ReplayOptions = {}): ReplayResult {
+  return prepareReplaySnapshot(directory, options).replay;
+}
+
+/** Parse outside the shared lock, then validate this snapshot before installing its views. */
+export function prepareReplaySnapshot(directory: string, options: ReplayOptions = {}): ReplaySnapshot {
   const names = listSegmentFiles(directory);
   const segments: SegmentReplay[] = [];
-  const scannedByName = new Map<string, ReturnType<typeof scanSegment>>();
+  const fileHashes = new Map<string, string>();
+  const previous = new Map(options.previous?.replay.segments.map((segment) => [segment.name, segment]));
   const heads = new Map<string, string>();
 
   for (const name of names) {
     const path = join(directory, name);
-    const bytes = readFileSync(path);
+    const cached = previous.get(name);
+    const inspected = cached ? inspectCachedSegment(path, cached) : undefined;
+    if (cached && inspected?.hash === options.previous?.fileHashes.get(name)) {
+      segments.push(cached);
+      fileHashes.set(name, inspected!.hash);
+      const head = cached.events[0];
+      if (head) heads.set(name, hashEvent(head));
+      continue;
+    }
+    // Reuse parsed events only when their exact committed prefix still hashes
+    // identically. Normal appends allocate and parse only the new suffix.
+    const prefix = cached && inspected && inspected.bytes >= cached.committedBytes
+      && inspected.prefixHash.copy().digest('hex') === cached.rawSha256 ? cached : undefined;
+    const bytes = prefix ? inspected!.tail : readFileSync(path);
     let scanned;
+    let committedHash: string;
     try {
-      scanned = scanSegment(bytes);
+      const tail = scanSegment(bytes);
+      if (!eventChain(tail.events, prefix?.events.length ? hashEvent(prefix.events.at(-1)!) : undefined)) {
+        throw new LedgerIntegrityError(`Invalid hash chain in segment ${name}`);
+      }
+      scanned = prefix ? {
+        events: [...prefix.events, ...tail.events],
+        rawEventLines: [...prefix.rawEventLines, ...tail.rawEventLines],
+        committedBytes: prefix.committedBytes + tail.committedBytes,
+        ignoredTail: tail.ignoredTail,
+      } : tail;
+      committedHash = (prefix ? inspected!.prefixHash : createHash('sha256'))
+        .update(bytes.subarray(0, tail.committedBytes)).digest('hex');
     } catch (error) {
       if (error instanceof LedgerIntegrityError) throw new LedgerIntegrityError(`${error.message} (segment ${name})`);
       throw error;
     }
-    if (!eventChain(scanned.events)) throw new LedgerIntegrityError(`Invalid hash chain in segment ${name}`);
-    scannedByName.set(name, scanned);
+    fileHashes.set(name, prefix ? inspected!.hash : createHash('sha256').update(bytes).digest('hex'));
     const head = scanned.events[0];
     if (head) heads.set(name, hashEvent(head));
     segments.push({
       name,
       events: scanned.events,
+      rawEventLines: scanned.rawEventLines,
+      rawSha256: committedHash,
       ignoredTail: scanned.ignoredTail,
       committedBytes: scanned.committedBytes,
-      bytes: bytes.length,
+      bytes: prefix ? inspected!.bytes : bytes.length,
     });
   }
+
+  // All segment objects are reused only after their full byte hashes match.
+  // The global ordering and raw-event index are then identical as well.
+  const prior = options.previous;
+  if (prior && options.truncateOwn !== true && prior.replay.observedIssues.length === 0
+    && segments.length === prior.replay.segments.length
+    && segments.every((segment, index) => segment === prior.replay.segments[index])) return prior;
 
   const observedIssues: ObservedIssue[] = [];
   for (const segment of segments) {
@@ -124,23 +229,32 @@ export function replayLedger(directory: string, options: ReplayOptions = {}): Re
   const entries: ViewReplayEntry[] = [];
   const seen = new Map<string, string>();
   for (const segment of segments) {
-    const scanned = scannedByName.get(segment.name)!;
-    for (const event of scanned.events) {
+    for (const event of segment.events) {
       const prior = seen.get(event.id);
       if (prior !== undefined) throw new LedgerIntegrityError(`Duplicate committed event id ${event.id} in segments ${prior} and ${segment.name}`);
       seen.set(event.id, segment.name);
       entries.push({ event, segment: segment.name });
     }
-    if (options.truncateOwn === true && options.ownSegment === segment.name && scanned.ignoredTail) {
-      truncateSegmentFile(join(directory, segment.name), scanned.committedBytes);
+    if (options.truncateOwn === true && options.ownSegment === segment.name && segment.ignoredTail) {
+      truncateSegmentFile(join(directory, segment.name), segment.committedBytes);
+      fileHashes.set(segment.name, segment.rawSha256);
     }
   }
 
   entries.sort((left, right) => compareHlc(left.event.hlc, right.event.hlc) || left.event.id.localeCompare(right.event.id));
+  const rawEventsById = new Map<string, Buffer>();
+  for (const segment of segments) {
+    if (segment.events.length !== segment.rawEventLines.length) throw new LedgerIntegrityError(`Raw event index drift in segment ${segment.name}`);
+    for (let index = 0; index < segment.events.length; index += 1) rawEventsById.set(segment.events[index]!.id, segment.rawEventLines[index]!);
+  }
   return {
-    segments,
-    entries,
-    ignoredTailSegments: segments.filter((segment) => segment.ignoredTail).map((segment) => segment.name),
-    observedIssues,
+    replay: {
+      segments,
+      entries,
+      ignoredTailSegments: segments.filter((segment) => segment.ignoredTail).map((segment) => segment.name),
+      observedIssues,
+      rawEventsById,
+    },
+    fileHashes,
   };
 }

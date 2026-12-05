@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -788,7 +788,12 @@ test('noteSurface and the governed write paths refuse recovery writes', async (t
     await assert.rejects(noteReviseSurface(ledger, reviseInput({ idem_key: 'rec:revise' })), /recovery/);
     await assert.rejects(noteRelateSurface(ledger, relateInput({ idem_key: 'rec:relate' })), /recovery/);
     assert.equal(ledger.listNotes().length, 0);
-    assert.equal(existsSync(join(root, '.ano', 'ledger')), false, 'no ledger rows were committed');
+    // No ledger segment may exist. `Ledger.open` creates the segment
+    // directory itself, so the directory's presence proves nothing; what
+    // proves "nothing was committed" is that it holds no segment file.
+    const segmentDir = join(root, '.ano', 'ledger');
+    const segments = existsSync(segmentDir) ? readdirSync(segmentDir).filter((name) => name.endsWith('.jsonl')) : [];
+    assert.deepEqual(segments, [], 'no ledger segment may be written by a refused recovery write');
   } finally {
     ledger.close();
   }

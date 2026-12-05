@@ -164,7 +164,16 @@ export class IdempotencyConflictError extends Error { readonly code = 'IDEMPOTEN
 const statuses: readonly TaskStatus[] = ['todo', 'in_progress', 'done', 'cancelled'];
 export function isTaskStatus(value: unknown): value is TaskStatus { return typeof value === 'string' && (statuses as readonly string[]).includes(value); }
 export function canonicalForEvent(kind: LedgerEvent['kind'], payload: Record<string, unknown>): string { return canonicalJson({ kind, payload }); }
-export function viewDigest(entries: readonly ViewReplayEntry[]): string { return createHash('sha256').update(canonicalJson(entries.map(({ event, segment }) => ({ event, segment })))).digest('hex'); }
+export function viewDigest(entries: readonly ViewReplayEntry[]): string {
+  // Preserve the canonical array bytes without allocating a ledger-sized string.
+  const hash = createHash('sha256').update('[');
+  let separator = '';
+  for (const { event, segment } of entries) {
+    hash.update(separator).update(canonicalJson({ event, segment }));
+    separator = ',';
+  }
+  return hash.update(']').digest('hex');
+}
 
 export function initViews(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS events (event_id TEXT PRIMARY KEY, segment TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL, physical INTEGER NOT NULL, logical INTEGER NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL, idem_key TEXT, payload TEXT NOT NULL, event_json TEXT NOT NULL);
@@ -213,17 +222,158 @@ export function resetViews(db: DatabaseSync): void {
  * drop rows whose segment has since disappeared).
  */
 export function invalidateViewDigest(db: DatabaseSync): void {
+  db.prepare("DELETE FROM view_meta WHERE key IN ('digest', 'prefix')").run();
+}
+
+/**
+ * Incremental view proof. `digest` is a chain digest over `entries[0..count)`:
+ * head_0 = sha256(seed), head_i = sha256(head_{i-1} || canonicalJson({event,
+ * segment})). It binds every event's bytes, its segment name, event id (inside
+ * the event), and the order, and it can be extended in O(new entries) without
+ * rehashing the prefix. The stored proof is only trusted when it was written
+ * in the same transaction as the rows it describes (recordViewAppend); a
+ * caller-supplied proof skips the in-lock prefix recomputation.
+ */
+export interface ViewPrefixProof { count: number; digest: string }
+/**
+ * Lock-free preparation for syncViews. `prefixDigests[count]` is the chain
+ * digest after `count` entries, so any stored proof count can be verified in
+ * O(1) inside the lock. `digest` is the legacy full-entries digest used for
+ * the no-op short circuit.
+ */
+export interface ViewSyncPrepared {
+  readonly digest: string;
+  readonly prefixDigests: readonly string[];
+}
+/** Prior preparation whose entries are reused by identity for suffix-only rehashing. */
+export interface ViewSyncPrevious {
+  readonly entries: readonly ViewReplayEntry[];
+  readonly prefixDigests: readonly string[];
+}
+
+const PREFIX_CHAIN_SEED = 'ano-view-prefix-chain-v1';
+
+function chainEntry(head: string, entry: ViewReplayEntry): string {
+  return createHash('sha256').update(head).update(canonicalJson({ event: entry.event, segment: entry.segment })).digest('hex');
+}
+
+function chainDigestSeed(): string { return createHash('sha256').update(PREFIX_CHAIN_SEED).digest('hex'); }
+
+function readMeta(db: DatabaseSync, key: string): string | undefined {
+  const row = db.prepare('SELECT value FROM view_meta WHERE key = ?').get(key) as { value?: string } | undefined;
+  return row?.value;
+}
+
+function writeMeta(db: DatabaseSync, key: string, value: string): void {
+  db.prepare("INSERT INTO view_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+}
+
+function isPrefixProof(value: unknown): value is ViewPrefixProof {
+  if (typeof value !== 'object' || value === null) return false;
+  const { count, digest } = value as Record<string, unknown>;
+  return typeof count === 'number' && Number.isInteger(count) && count >= 0
+    && typeof digest === 'string' && /^[a-f0-9]{64}$/u.test(digest);
+}
+
+function readPrefixProof(db: DatabaseSync): ViewPrefixProof | undefined {
+  const raw = readMeta(db, 'prefix');
+  if (raw === undefined) return undefined;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return undefined; }
+  return isPrefixProof(parsed) ? parsed : undefined;
+}
+
+/**
+ * Streaming digests computed outside the views lock; O(entries), no table
+ * access. When `previous` covers a strict prefix of `entries` by event identity
+ * and segment, its chain is reused and only the suffix is hashed.
+ */
+export function prepareViewSync(entries: readonly ViewReplayEntry[], previous?: ViewSyncPrevious): ViewSyncPrepared {
+  const reusable = previous && previous.prefixDigests.length > 0 && previous.entries.length <= entries.length
+    && previous.entries.every((prior, index) => prior.event === entries[index]!.event && prior.segment === entries[index]!.segment)
+    ? previous.prefixDigests
+    : undefined;
+  const prefixDigests: string[] = reusable ? [...reusable] : [];
+  let head = reusable ? reusable[reusable.length - 1]! : chainDigestSeed();
+  for (let index = reusable ? reusable.length : 0; index < entries.length; index += 1) {
+    head = chainEntry(head, entries[index]!);
+    prefixDigests[index] = head;
+  }
+  return { digest: viewDigest(entries), prefixDigests };
+}
+
+/**
+ * Advance the stored prefix proof after the writer applied `additions` with
+ * applyEventToDb inside its own transaction, and drop the legacy digest so the
+ * next syncViews cannot no-op on a cache the tables no longer describe.
+ * Fails closed when no proof exists (legacy cache, or a caller that skipped
+ * the transactional apply), so the next syncViews rebuilds instead of trusting
+ * unproven rows. O(additions) only; the caller must already hold the write
+ * transaction that applied `additions`.
+ */
+export function recordViewAppend(db: DatabaseSync, additions: readonly ViewReplayEntry[]): void {
+  const stored = readPrefixProof(db);
+  if (!stored) throw new LedgerIntegrityError('View prefix proof is missing; rebuild views from the ledger');
+  let head = stored.digest;
+  for (const entry of additions) head = chainEntry(head, entry);
+  writeMeta(db, 'prefix', JSON.stringify({ count: stored.count + additions.length, digest: head }));
   db.prepare("DELETE FROM view_meta WHERE key = 'digest'").run();
 }
-export function syncViews(db: DatabaseSync, entries: readonly ViewReplayEntry[]): void {
-  const digest = viewDigest(entries);
-  const prior = db.prepare("SELECT value FROM view_meta WHERE key = 'digest'").get() as { value?: string } | undefined;
-  if (prior?.value === digest) return;
+
+function storedEventCount(db: DatabaseSync): number {
+  const row = db.prepare('SELECT COUNT(*) AS n FROM events').get() as { n?: number } | undefined;
+  return row?.n ?? 0;
+}
+
+function lastPrefixRowMatches(db: DatabaseSync, entry: ViewReplayEntry): boolean {
+  const row = db.prepare('SELECT hash FROM events WHERE event_id = ?').get(entry.event.id) as { hash?: string } | undefined;
+  return row?.hash === hashEvent(entry.event);
+}
+
+export function syncViews(db: DatabaseSync, entries: readonly ViewReplayEntry[], prepared?: ViewSyncPrepared): void {
+  const digest = prepared?.digest ?? viewDigest(entries);
+  if (readMeta(db, 'digest') === digest) return;
+  const stored = readPrefixProof(db);
+  // prefixDigests[i] is the chain digest after i + 1 entries; a proof of
+  // `count` entries matches prefixDigests[count - 1] (or the seed when 0).
+  // A prepared chain proves the stored proof in O(1); without one, recompute
+  // the prefix inside the lock as a safe fallback.
+  let proof: ViewPrefixProof | undefined;
+  if (stored && prepared && stored.count <= prepared.prefixDigests.length) {
+    const actual = stored.count === 0 ? chainDigestSeed() : prepared.prefixDigests[stored.count - 1]!;
+    if (actual === stored.digest) proof = stored;
+  } else if (stored && stored.count <= entries.length) {
+    let head = chainDigestSeed();
+    for (let index = 0; index < stored.count; index += 1) head = chainEntry(head, entries[index]!);
+    if (head === stored.digest) proof = stored;
+  }
+  const incremental = proof !== undefined && proof.count <= entries.length
+    && storedEventCount(db) === proof.count
+    && (proof.count === 0 || lastPrefixRowMatches(db, entries[proof.count - 1]!));
   db.exec('BEGIN IMMEDIATE');
   try {
-    resetViews(db);
-    for (const entry of entries) applyEventToDb(db, entry.event, entry.segment);
-    db.prepare("INSERT INTO view_meta (key, value) VALUES ('digest', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(digest);
+    if (incremental) {
+      for (let index = proof!.count; index < entries.length; index += 1) {
+        applyEventToDb(db, entries[index]!.event, entries[index]!.segment);
+      }
+    } else {
+      resetViews(db);
+      for (const entry of entries) applyEventToDb(db, entry.event, entry.segment);
+    }
+    // The new proof's head is already in the prepared chain; only recompute
+    // when no preparation exists at all.
+    let head: string;
+    if (prepared) {
+      head = entries.length === 0 ? chainDigestSeed() : prepared.prefixDigests[entries.length - 1]!;
+    } else if (proof) {
+      head = proof.digest;
+      for (let index = proof.count; index < entries.length; index += 1) head = chainEntry(head, entries[index]!);
+    } else {
+      head = chainDigestSeed();
+      for (const entry of entries) head = chainEntry(head, entry);
+    }
+    writeMeta(db, 'prefix', JSON.stringify({ count: entries.length, digest: head }));
+    writeMeta(db, 'digest', digest);
     db.exec('COMMIT');
   } catch (error) { try { db.exec('ROLLBACK'); } catch { /* retain original */ } throw error; }
 }

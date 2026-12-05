@@ -85,8 +85,7 @@ export function hashEvent(event: LedgerEvent): string {
   return createHash('sha256').update(canonicalJson(event)).digest('hex');
 }
 
-export function eventChain(events: LedgerEvent[]): boolean {
-  let previous = genesisHash;
+export function eventChain(events: LedgerEvent[], previous = genesisHash): boolean {
   for (const event of events) {
     if (event.prev_hash !== previous || ledgerEventSchema.safeParse(event).success === false) return false;
     previous = hashEvent(event);

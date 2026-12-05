@@ -107,6 +107,43 @@ export {
   BaselineError,
 } from './readiness/baseline.ts';
 export { detectInstallation, doctor } from './surface/doctor.ts';
+export {
+  dagActivationSurface,
+  dagActivationModelAdapterFromResponse,
+  type DagActivationSurfaceInput,
+  type DagActivationSurfaceResult,
+} from './surface/dag-activation.ts';
+export {
+  DAG_ACTIVATION_DECISION_SCHEMA,
+  activationInvalidationBlockers,
+  assertDagActivationUsable,
+  dagActivationDecisionSchema,
+  dagActivationInputSchema,
+  decideDagActivation,
+  deterministicDagActivationDecision,
+  evaluateDagActivationInput,
+  parseDagActivationInput,
+  renderDagActivationPrompt,
+  type DagActivationBinding,
+  type DagActivationBlocker,
+  type DagActivationBlockerCode,
+  type DagActivationDecision,
+  type DagActivationEvidence,
+  type DagActivationInput,
+  type DagActivationModelAdapter,
+  type DagActivationModelOptions,
+  type DagActivationVerdict,
+} from './orchestration/dag-activation.ts';
+export {
+  collectDagActivationInput,
+  dagActivationPlanDigest,
+  defaultSourceFingerprint,
+  readOrchestratorStatus,
+  runDagActivation,
+  type DagActivationEnvironment,
+  type DagActivationResult,
+  type DagActivationRunner,
+} from './orchestration/pm-adapter.ts';
 export { exportProject } from './surface/export.ts';
 export { startUiServer, renderPanel, escapeHtml, UI_HOST, UI_CSP } from './surface/ui.ts';
 export {
@@ -188,6 +225,8 @@ export {
   EXTENSION_LAYERS,
   EVIDENCE_CODES,
   EVIDENCE_CODE_LAYER,
+  CLIENT_UI_SURFACES,
+  CLIENT_UI_SURFACE_STATUSES,
   MCP_TOOL_NAMES,
   MCP_TOOL_COUNT,
   MCP_PROTOCOL_VERSION,
@@ -217,6 +256,10 @@ export type {
   ConfigFormat,
   ClientDescriptor,
   ClientIdentityStatus,
+  ClientUiSurface,
+  ClientUiSurfaceStatus,
+  ClientUiSurfaceDeclaration,
+  ClientUiSurfaceMetadata,
   IsolatedError,
   DetectionEvidence,
   DetectInput,
@@ -281,6 +324,10 @@ export {
   planClientAccess,
   planAccessReport,
   clientAccessPlans,
+  CLIENT_UI_ROUTES,
+  resolveClientUiSurface,
+  resolveClientUiRoute,
+  mapClientUiSurface,
 } from './clients/capabilities.ts';
 export type {
   ClientCapabilityColumn,
@@ -294,6 +341,8 @@ export type {
   ClientAccessPlanSummary,
   ClientAccessPlanReport,
   ClientAccessPlanOptions,
+  ClientUiRoute,
+  ClientUiSurfaceJudgement,
 } from './clients/capabilities.ts';
 export {
   CLIENT_CONFIG_BACKUP_SCHEMA,

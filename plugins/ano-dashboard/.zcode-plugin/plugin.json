@@ -1,0 +1,33 @@
+{
+  "name": "ano-dashboard",
+  "version": "0.2.4",
+  "description": "只读项目任务全景与历史性能基准侧栏",
+  "author": {
+    "name": "Agent Nihil Obstat"
+  },
+  "mcpServers": {
+    "dashboard": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${ZCODE_PLUGIN_ROOT}/dist/server.mjs"],
+      "cwd": "${ZCODE_PROJECT_DIR}",
+      "env": {
+        "ZCODE_WORKSPACE_ROOT": "${ZCODE_PROJECT_DIR}"
+      }
+    }
+  },
+  "ui": {
+    "surfaces": [
+      {
+        "id": "dashboard",
+        "title": {
+          "zh-CN": "ANO 任务观测台",
+          "en": "ANO Task Dashboard"
+        },
+        "server": "dashboard",
+        "resourceUri": "ui://ano-dashboard/dashboard.html",
+        "availability": "session"
+      }
+    ]
+  }
+}

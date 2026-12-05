@@ -35,6 +35,27 @@ test('briefCompact preserves priority and reports every omitted section', () => 
   assert.equal(large.truncated, undefined);
 });
 
+test('briefCompact keeps upstream truncation markers when compact itself drops sections', () => {
+  const full = {
+    tasks: [{ id: 'T-焦点', status: 'in_progress', title: '继续实现'.repeat(10) }],
+    memory: { focus: { next_step: '补 checkpoint' }, knowledge: { relevant: [{ text: '长知识'.repeat(100) }] } },
+    last_sessions: { latest: { host_session_id: 'S-1' }, recent: [{ host_session_id: 'S-1' }], unmet_checks: [{ host_session_id: 'S-1', check: 'C2:T-1' }] },
+    graph: { freshness: { status: 'fresh' } },
+    limitations: ['x'.repeat(1000)],
+    truncated: ['response'],
+    extra_dropped_by_upstream: 'y'.repeat(2000),
+  };
+  const compact = compactBrief(full, 400);
+  assert.ok(length(compact) <= 400);
+  // The upstream marker survives even though `other` (its only carrier) is dropped.
+  assert.ok(Array.isArray(compact.truncated) && (compact.truncated as string[]).includes('response'));
+  assert.ok((compact.truncated as string[]).includes('knowledge'));
+  assert.equal(compact.extra_dropped_by_upstream, undefined);
+  // A marker-only upstream report is preserved verbatim when compact fits.
+  const small = compactBrief({ tasks: [{ id: 'T-1', status: 'in_progress' }], truncated: ['limitations'] }, 6000);
+  assert.deepEqual(small.truncated, ['limitations']);
+});
+
 test('briefCompact budget uses code points and rejects impossible budgets', () => {
   const full = { tasks: [{ id: '任务', status: 'in_progress' }], memory: { focus: '下一步' }, last_sessions: { unmet_checks: [] } };
   const budget = length(compactBrief(full, 6000));

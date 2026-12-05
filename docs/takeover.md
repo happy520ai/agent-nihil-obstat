@@ -61,7 +61,7 @@ ano takeover revoke --root <abs> --confirm
   "schema": "ano.takeover-transaction/1",
   "txId": "<sha256>",
   "authorizationId": "<sha256>",
-  "root": "<repo>",
+  "root": "F:/Agent Nihil Obstat",
   "phase": "prepared|migrated|reconciled|verified|installed|active|aborted",
   "sourceDigest": "<接管开始时旧源摘要>",
   "backupId": "<backup id>",
@@ -340,10 +340,10 @@ M13（ADR-009）把「项目根」拆成 Git 根 / PM 根 / 源码扫描根，�
 
 ### 真实电商项目接管入口与前置条件
 
-- **真实入口 = 仓库根 `<example-project>`**（Git 根 = PM 根，`.pm` 在此）；`sourceRoots` 为 `client`/`server`/`workbench`（`scheduler-tool` 被用户 `scan_ignore` 排除）。
+- **真实入口 = 仓库根 `D:/电商表格工具`**（Git 根 = PM 根，`.pm` 在此）；`sourceRoots` 为 `client`/`server`/`workbench`（`scheduler-tool` 被用户 `scan_ignore` 排除）。
 - **不自动接管**：M13 未对该项目执行 `takeover grant/apply/revoke/disable/recover`，也未执行迁移写路径；该项目当前无 `.ano/`。
 - **接管前置条件（需显式授权）**：
-  1. 具名人工执行 `ano takeover grant --root "<example-project>" --scope tasks,memory,acceptance,dag --granted-by <具名> --role <角色> --statement <授权语句>`（只写 `.ano/takeover/authorization.json`）；
-  2. 用 `grant` 返回的 64 位 `authorizationId` 执行 `ano takeover apply --root "<example-project>" --authorization-id <id> --confirm`，四个 scope 缺一不可；
+  1. 具名人工执行 `ano takeover grant --root "D:/电商表格工具" --scope tasks,memory,acceptance,dag --granted-by <具名> --role <角色> --statement <授权语句>`（只写 `.ano/takeover/authorization.json`）；
+  2. 用 `grant` 返回的 64 位 `authorizationId` 执行 `ano takeover apply --root "D:/电商表格工具" --authorization-id <id> --confirm`，四个 scope 缺一不可；
   3. 六阶段事务（备份→迁移→对账→核验→受管段→切换）完成前零主写副作用；宿主权限仍由具名人工处理，ANO 不代批、不自动发布。
 - 证据：`docs/evidence/scan-ecommerce-project.md` / `.json`（T-108 只读验收，`pass_with_gaps`）；三根解析、排除零泄漏、PM 计数来源与耗时均为只读实测。

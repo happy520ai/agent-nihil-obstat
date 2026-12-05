@@ -5,6 +5,7 @@
     "src-layout": {
       "roots": ["src"],
       "pythonFiles": [
+        "quality-tests/test_smoke.py",
         "src/app/__init__.py",
         "src/app/api.pyi",
         "src/app/chain_a.py",

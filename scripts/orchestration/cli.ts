@@ -14,7 +14,7 @@ export interface RoundRequest {
   // Optional so a plan file can be the single source of truth for its milestone;
   // when supplied it must match the plan.
   milestone?: string;
-  maxConcurrency: number;
+  maxConcurrency: number | null;
   sessions?: SessionObservation[];
   now?: number;
   // Trusted host/test injection; the command line always computes this locally.
@@ -64,7 +64,7 @@ function parse(argv: string[]): RoundRequest {
   const root = process.cwd();
   let planPath: string | undefined;
   let milestone: string | undefined;
-  let maxConcurrency = 4;
+  let maxConcurrency: number | null = null;
   let sessions: SessionObservation[] | undefined;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -73,12 +73,12 @@ function parse(argv: string[]): RoundRequest {
     if (arg === '--plan') planPath = resolve(root, next);
     else if (arg === '--milestone') milestone = next;
     else if (arg === '--max-concurrency') {
-      maxConcurrency = Number(next);
-      if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1 || maxConcurrency > 8) throw new Error('Concurrency must be an integer from 1 to 8');
+      maxConcurrency = next.toLowerCase() === 'unlimited' || next === 'null' ? null : Number(next);
+      if (maxConcurrency !== null && (!Number.isInteger(maxConcurrency) || maxConcurrency < 1)) throw new Error('Concurrency must be a positive integer or unlimited');
     } else if (arg === '--sessions') sessions = JSON.parse(readFileSync(resolve(root, next), 'utf8')) as SessionObservation[];
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!planPath) throw new Error('Usage: cli.ts --plan <plan.json> [--milestone <id>] [--max-concurrency 1-8] [--sessions file]; the plan file declares its milestone when --milestone is omitted');
+  if (!planPath) throw new Error('Usage: cli.ts --plan <plan.json> [--milestone <id>] [--max-concurrency <positive-integer|unlimited>] [--sessions file]; the plan file declares its milestone when --milestone is omitted');
   return { root, planPath, ...(milestone ? { milestone } : {}), maxConcurrency, ...(sessions ? { sessions } : {}) };
 }
 

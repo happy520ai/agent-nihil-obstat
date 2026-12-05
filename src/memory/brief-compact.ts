@@ -47,11 +47,24 @@ function mergeSections(sections: readonly Section[], truncated: readonly string[
     for (const [key, value] of Object.entries(section.value)) {
       if (key === 'memory' || key === 'last_sessions') {
         out[key] = { ...(out[key] as BriefRecord | undefined), ...(value as BriefRecord) };
+      } else if (key === 'truncated' && Array.isArray(out['truncated']) && Array.isArray(value)) {
+        out[key] = [...new Set([...(out['truncated'] as string[]), ...(value as string[])])] as string[];
       } else out[key] = value;
     }
   }
-  if (truncated.length > 0) out['truncated'] = truncated;
+  if (truncated.length > 0) {
+    // Union with any truncation report already merged from the sections; the
+    // compact-level report must never silently erase the upstream markers.
+    const existing = Array.isArray(out['truncated']) ? (out['truncated'] as string[]) : [];
+    out['truncated'] = [...new Set([...existing, ...truncated])];
+  }
   return out;
+}
+
+/** Upstream byte-budget markers are diagnostic metadata, not a compact section. */
+function upstreamTruncated(full: BriefRecord): readonly string[] {
+  if (!Array.isArray(full['truncated'])) return [];
+  return (full['truncated'] as unknown[]).filter((item): item is string => typeof item === 'string');
 }
 
 /** Additive, bounded projection. Budget counts Unicode code points, not UTF-16 units. */
@@ -83,23 +96,28 @@ export function compactBrief(full: BriefRecord, budgetChars = 6000): BriefRecord
     { name: 'limitations', value: { limitations: full['limitations'] ?? [] } },
     { name: 'other', value: Object.fromEntries(Object.entries(full).filter(([key]) => !['tasks', 'memory', 'last_sessions', 'graph', 'limitations', 'truncated'].includes(key))) },
   ];
+  // Upstream byte-budget markers are hoisted out of the lowest-priority section
+  // so compact can never lose them by dropping `other` or by overwriting the
+  // report. They stay part of the budget accounting on every code path.
+  const upstream = upstreamTruncated(full);
   // The unmet-check section is separate so it outranks session summaries.
   const ordered = [sections[0]!, { name: 'unmet_checks', value: lastSessionSection(full, 'unmet_checks') }, ...sections.slice(1)];
   const selected: Section[] = [];
   const selectedNames = new Set<string>();
   for (const section of ordered) {
     const candidate = [...selected, section];
-    if (codePoints(encoded(mergeSections(candidate, []))) <= budgetChars) {
+    if (codePoints(encoded(mergeSections(candidate, upstream))) <= budgetChars) {
       selected.push(section);
       selectedNames.add(section.name);
     }
   }
   // Reserve room for explicit truncation by discarding lowest-priority sections.
   while (selected.length > 0) {
-    const result = mergeSections(selected, ordered.filter((item) => !selectedNames.has(item.name)).map((item) => item.name));
+    const dropped = ordered.filter((item) => !selectedNames.has(item.name)).map((item) => item.name);
+    const result = mergeSections(selected, [...upstream, ...dropped]);
     if (codePoints(encoded(result)) <= budgetChars) return result;
     const removed = selected.pop();
     if (removed) selectedNames.delete(removed.name);
   }
-  return { truncated: ['all'] };
+  return mergeSections([], [...upstream, 'all']);
 }

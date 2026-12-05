@@ -424,13 +424,14 @@ test('zed: settings parsing edges, platform path boundary, config apply and veri
 });
 
 test('antigravity/codebuddy/zed: inspect with no injected home/root resolves zero declared candidates', async (t) => {
-  m18cTmp(t, 'ano-m18-c-no-candidates-');
-  const antigravity = await antigravityAdapter.inspect({ env: {} });
+  const root = m18cTmp(t, 'ano-m18-c-no-candidates-');
+  const env = { PATH: '' };
+  const antigravity = await antigravityAdapter.inspect({ env, cwd: root });
   assert.equal(antigravity.layers.configured.verdict, 'unavailable');
 
-  const codebuddy = await codebuddyAdapter.inspect({ env: {} });
+  const codebuddy = await codebuddyAdapter.inspect({ env, cwd: root });
   assert.equal(codebuddy.layers.configured.verdict, 'unavailable');
 
-  const zed = await zedAdapter.inspect({ env: {} });
+  const zed = await zedAdapter.inspect({ env, cwd: root });
   assert.equal(zed.layers.configured.verdict, 'unavailable');
 });

@@ -7,6 +7,7 @@ import {
   applyEventToDb,
   initViews,
   readMemoryEdges,
+  readMemoryRecord,
   readMemoryRecords,
   resetViews,
   viewDigest,
@@ -18,6 +19,7 @@ import type {
   AnchorProbeSnapshot,
   AnchorProbeSource,
   AnchorProbeSourceHealth,
+  ProbeEvidenceFingerprint,
 } from './probe-contract.ts';
 import type {
   ProbeAnchorHealth,
@@ -132,6 +134,19 @@ export interface ProbeStore {
    * compile and behave unchanged.
    */
   replicaCommitIndex?(): number | undefined;
+  /**
+   * Optional identity-only view of the whole record set: one
+   * `{record_ref, content_hash, fact_key, status}` tuple per record, in the
+   * same order as `candidates()`.
+   *
+   * This exists for digest computation. The evidence digest hashes exactly
+   * these four fields over the *whole* candidate set, so a backend that can
+   * produce them without materialising the free-text body answers the digest
+   * far more cheaply. The set is identical to `candidates()` — it is not a
+   * narrowed scope (ADR-011 §18.2). Backends that omit it simply fall back to
+   * deriving the tuples from `candidates()`.
+   */
+  fingerprints?(): readonly ProbeEvidenceFingerprint[];
 }
 
 /** Raised when a ProbeStore cache is closed or has never been populated. */
@@ -315,6 +330,18 @@ export class ProjectedProbeStore implements ProbeStore {
   private readonly db: DatabaseSync;
   private readonly snap: AnchorProbeSnapshot;
   private closed = false;
+  /**
+   * Cached reads.
+   *
+   * A `ProjectedProbeStore` is immutable once built: `create()` replays the
+   * committed events into a private in-memory database and there is no
+   * mutation path afterwards (unlike `SqliteProbeStore`, which has
+   * `rebuild()`). Every read therefore returns the same rows for the life of
+   * the instance and can be cached.
+   */
+  private cachedAllCandidates: readonly ProbeCandidate[] | null = null;
+  private cachedAllEdges: readonly ProbeEdge[] | null = null;
+  private cachedFingerprints: readonly ProbeEvidenceFingerprint[] | null = null;
 
   private constructor(db: DatabaseSync, snapshot: AnchorProbeSnapshot) {
     this.db = db;
@@ -340,14 +367,44 @@ export class ProjectedProbeStore implements ProbeStore {
 
   candidates(query?: ProbeEntryQuery): readonly ProbeCandidate[] {
     this.assertOpen();
-    const records = readMemoryRecords(this.db);
-    const candidates = records.map(candidateFromRecord);
-    if (query === undefined || Object.keys(query).length === 0) return candidates;
-    return candidates.filter((candidate) => matchesDimensions(candidate, query));
+    // A `fact_key` filter is pushed down to SQL: `memory_records` has an index
+    // on it, so the read touches only the matching rows instead of the whole
+    // table. The result is filtered again in JS so the answer is identical to
+    // the scan-and-filter path for every dimension combination.
+    const factKey = query?.fact_key;
+    if (factKey !== undefined) {
+      const records = readMemoryRecords(this.db, { factKey });
+      const candidates = records.map(candidateFromRecord);
+      return candidates.filter((candidate) => matchesDimensions(candidate, query as ProbeEntryQuery));
+    }
+    const all = this.allCandidates();
+    if (query === undefined || Object.keys(query).length === 0) return all;
+    return all.filter((candidate) => matchesDimensions(candidate, query));
+  }
+
+  /** The whole candidate set, read once per store. */
+  private allCandidates(): readonly ProbeCandidate[] {
+    if (this.cachedAllCandidates === null) {
+      this.cachedAllCandidates = readMemoryRecords(this.db).map(candidateFromRecord);
+    }
+    return this.cachedAllCandidates;
   }
 
   adjacency(ref?: string): readonly ProbeEdge[] {
     this.assertOpen();
+    if (ref === undefined) {
+      if (this.cachedAllEdges === null) {
+        this.cachedAllEdges = readMemoryEdges(this.db).map((edge) => ({
+          from: edge.fromRef,
+          to: edge.toRef,
+          kind: edgeKind(edge.edge),
+          // Registered memory.* relations are confirmed by the committed ledger;
+          // heuristic code/history edges belong to other backends.
+          provenance: 'confirmed',
+        }));
+      }
+      return this.cachedAllEdges;
+    }
     return readMemoryEdges(this.db, ref).map((edge) => ({
       from: edge.fromRef,
       to: edge.toRef,
@@ -356,6 +413,30 @@ export class ProjectedProbeStore implements ProbeStore {
       // heuristic code/history edges belong to other backends.
       provenance: 'confirmed',
     }));
+  }
+
+  /**
+   * Identity-only view of the whole record set.
+   *
+   * Selects exactly the four fields the evidence digest hashes, so the
+   * free-text body is never materialised. The row set and order match
+   * `candidates()` exactly — the scope is the FULL candidate set, not a
+   * narrowed one (ADR-011 §18.2).
+   */
+  fingerprints(): readonly ProbeEvidenceFingerprint[] {
+    this.assertOpen();
+    if (this.cachedFingerprints === null) {
+      const rows = this.db.prepare(
+        'SELECT record_ref, content_hash, fact_key, status FROM memory_records ORDER BY record_ref',
+      ).all() as Array<{ record_ref: string; content_hash: string; fact_key: string | null; status: string }>;
+      this.cachedFingerprints = rows.map((row) => ({
+        record_ref: row.record_ref,
+        content_hash: row.content_hash,
+        ...(row.fact_key === null ? {} : { fact_key: row.fact_key }),
+        status: row.status as AnchorProbeRecordStatus,
+      }));
+    }
+    return this.cachedFingerprints;
   }
 
   evidence(recordRef: string): ProbeEvidencePayload | undefined {
@@ -386,7 +467,9 @@ export class ProjectedProbeStore implements ProbeStore {
 
   private find(recordRef: string): ProbeCandidate | undefined {
     this.assertOpen();
-    const record = readMemoryRecords(this.db).find((item) => item.recordRef === recordRef);
+    // `record_ref` is the primary key of `memory_records`, so this is a single
+    // indexed row lookup rather than a scan of the whole table.
+    const record = readMemoryRecord(this.db, recordRef);
     return record === undefined ? undefined : candidateFromRecord(record);
   }
 

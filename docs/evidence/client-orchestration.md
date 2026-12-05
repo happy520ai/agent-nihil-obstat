@@ -109,7 +109,7 @@
 ## 8. 复现步骤
 
 ```bash
-cd "<repo>"
+cd "F:/Agent Nihil Obstat"
 node --test test/integration/client-takeover.test.ts
 node --test test/unit/client-doctor.test.ts test/unit/client-config.test.ts
 npx tsc -p tsconfig.json --noEmit

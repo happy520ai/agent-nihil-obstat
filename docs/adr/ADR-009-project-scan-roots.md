@@ -3,13 +3,13 @@
 日期：2026-11-23
 状态：提议（待主控审阅；审阅通过后置"已接受"并开放 `phase-project-scan` 门禁）
 任务：T-103 / SCAN-01（M13）
-输入契约：`.pm/tasks.json`（T-103~T-110）、`docs/adr/ADR-006-project-takeover.md`、`docs/adr/ADR-007-client-adapters.md`、`docs/adr/ADR-008-full-client-catalog.md`、`docs/takeover.md`、`.pm/decisions/ADR-003`、`ADR-004`、`src/core/fingerprint.ts`、`src/structure/store.ts`、`src/structure/fresh.ts`、`src/surface/service.ts`、`src/ledger/migrate.ts`、`src/connect/takeover.ts`、`.pm/project.json`、`scripts/orchestration/m13-plan.json`、真实项目 `<example-project>` 只读实测事实
+输入契约：`.pm/tasks.json`（T-103~T-110）、`docs/adr/ADR-006-project-takeover.md`、`docs/adr/ADR-007-client-adapters.md`、`docs/adr/ADR-008-full-client-catalog.md`、`docs/takeover.md`、`.pm/decisions/ADR-003`、`ADR-004`、`src/core/fingerprint.ts`、`src/structure/store.ts`、`src/structure/fresh.ts`、`src/surface/service.ts`、`src/ledger/migrate.ts`、`src/connect/takeover.ts`、`.pm/project.json`、`scripts/orchestration/m13-plan.json`、真实项目 `D:/电商表格工具` 只读实测事实
 
 > 编号说明：本文件是 `docs/adr/` 系列 ADR-006/007/008 的 M13 后续，不推翻既有 ADR 的授权、接管、客户端目录与记忆语义。冲突处以本 ADR 的「三根分离」与「扫描降级」语义为准。
 
 ## 1. 背景与问题定义
 
-现状 `src/surface/service.ts:113` 的 `existingProjectRoot()` 强制要求**传入根本身**同时满足：存在 `package.json` 且是 Git work tree。真实项目 `<example-project>` 的仓库根没有 `package.json`（Node manifest 在 `server/package.json`），于是：
+现状 `src/surface/service.ts:113` 的 `existingProjectRoot()` 强制要求**传入根本身**同时满足：存在 `package.json` 且是 Git work tree。真实项目 `D:/电商表格工具` 的仓库根没有 `package.json`（Node manifest 在 `server/package.json`），于是：
 
 - 直接对仓库根调用 `brief` 被拒；对 `server/` 调用虽能出 brief，却把**源码根**当成了 **PM 根**，导致 `PM tasks=0`、`graph files=0`（`.pm` 与 `.ano` 都落到 `server/`，而权威 PM 数据在仓库根 `.pm`）。
 - 仓库根 `.pm/project.json` 已声明 `scan_ignore`（含 `server/data/**`、browser profiles、logs、exports、模型权重等），但扫描器不读取它，用户被迫搬目录或删链接才能扫描。
@@ -214,7 +214,7 @@ interface ProjectScanOptions {
 
 - 迁移（`planMigration`/`migrateProject`/`reconcileMigration`）、takeover（`runTakeover`/`takeoverStatus`）、handoff、Connect 只读 PM 数据一律使用 **`pmRoot`（默认 = Git 根）的 `.pm`**。
 - 源码根的 `.pm` 不是主源：当 `sourceRoot != gitRoot` 且 `sourceRoot/.pm` 存在时，忽略它（报告 `ignoredPmRoots`），绝不用于迁移/接管。
-- 真实项目实测：`<example-project>/server/.pm` 仅含 `.gitignore` 与 `.runtime/`，无 `tasks.json`；权威数据在仓库根 `.pm`（2026-11-23T18:5x 只读实测 338 任务 / 活跃 54，时点值）。这验证了「PM 根必须绑定 Git 根」的必要性。
+- 真实项目实测：`D:/电商表格工具/server/.pm` 仅含 `.gitignore` 与 `.runtime/`，无 `tasks.json`；权威数据在仓库根 `.pm`（2026-11-23T18:5x 只读实测 338 任务 / 活跃 54，时点值）。这验证了「PM 根必须绑定 Git 根」的必要性。
 - 迁移 sources 默认相对 `pmRoot` 的 `.pm/{tasks,roadmap,features,sessions}.json`；路径校验沿用 `assertSafeRelative`，拒绝穿越与符号链接（`src/ledger/migrate.ts:191`）。
 - `.ano/` 存储（`cache/graph.db`、`ledger`、`takeover`）落在 **Git 根**，不落在 `sourceRoot`；避免 `root=server` 时把 `.ano` 建到 `server/` 而与仓库根 PM 数据分裂。
 - **既有 M10 接管语义不破坏**：takeover 仍用 `resolveRoot(rootInput)` 的 canonical realpath；当 `rootInput` 是源码根时，takeover 必须解析到 `pmRoot`（Git 根）或显式报错；授权绑定 `root` 仍为 canonical 项目根。六阶段、备份、回退、授权撤销语义完全不变。
@@ -258,7 +258,7 @@ interface ProjectScanOptions {
 | T-105 | `src/core/fingerprint.ts`、`test/unit/fingerprint.test.ts` | **指纹语义修复**。符号链接跳过（不跟随/不删）、大文件流式哈希、占用/权限/变化状态；消费 T-104 的扫描选项。独占 `fingerprint.ts`。 |
 | T-106 | `src/structure/store.ts`、`src/structure/fresh.ts`、`src/surface/service.ts`、`src/surface/mcp.ts`、`test/unit/structure.test.ts`、`test/unit/surface-service.test.ts` | **图/新鲜度/brief 接入**。GraphStore.open/build/checkFreshness 使用统一扫描选项；缓存复用与超时降级；brief/explore 共享选项；`files=0` 不冒充。依赖 T-104/T-105。 |
 | T-107 | `src/surface/service.ts`、`src/ledger/migrate.ts`、`src/connect/takeover.ts`、`test/integration/migrate-takeover.test.ts` | **迁移/接管根绑定**。existingProjectRoot 接受 Git 根 + 嵌套包；迁移读仓库根 `.pm`；Connect/handoff/takeover 不混用 `server/.pm`。依赖 T-103/T-104。 |
-| T-108 | `docs/evidence/scan-ecommerce-project.md`、`docs/evidence/scan-ecommerce-project.json` | **真实项目只读验收**。仅对 `<example-project>` 只读；复用其 `scan_ignore`；验证仓库根 PM、源码文件、图符号、超时。依赖 T-106/T-107。 |
+| T-108 | `docs/evidence/scan-ecommerce-project.md`、`docs/evidence/scan-ecommerce-project.json` | **真实项目只读验收**。仅对 `D:/电商表格工具` 只读；复用其 `scan_ignore`；验证仓库根 PM、源码文件、图符号、超时。依赖 T-106/T-107。 |
 | T-109 | `test/redteam/project-scan-boundary.test.ts` | **扫描安全红队**。链接逃逸、秘密目录、巨大文件、运行时锁、恶意 glob、嵌套包 root 绕过、PM/扫描根错配、超时与 Gate 证据边界。依赖 T-104~T-107。 |
 | T-110 | `README.md`、`docs/usage.md`、`docs/limitations.md`、`docs/takeover.md`、`docs/project-scan-configuration.md` | **最终质量、文档与真实入口验收**。不自动接管真实项目；更新使用说明。依赖 T-108/T-109。 |
 
