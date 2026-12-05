@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { withFileLock } from '../../src/core/lock.ts';
 import { Ledger, LedgerIntegrityError } from '../../src/ledger/ledger.ts';
 import { prepareReplaySnapshot, replaySnapshotMatches } from '../../src/ledger/replay.ts';
 
@@ -21,8 +22,26 @@ test('prepared replay reuses only byte-identical validated segments', async (t) 
   const first = prepareReplaySnapshot(directory);
   assert.equal(replaySnapshotMatches(directory, first), true);
   const next = prepareReplaySnapshot(directory, { previous: first });
-  assert.equal(next.replay.segments[0], first.replay.segments[0]);
-  assert.deepEqual(next.replay.entries, first.replay.entries);
+  assert.equal(next, first, 'unchanged bytes reuse the validated global replay and raw index');
+});
+
+test('warm raw read leaves the session lock alone and still detects historical edits', async (t) => {
+  const { root, path, directory } = await fixture(t);
+  const reader = await Ledger.open(root, { sessionId: 'raw-reader', lockTimeoutMs: 100 });
+  try {
+    await withFileLock(join(root, '.ano', 'cache', '.views.lock'), async () => {
+      const page = await reader.readSourcePage({ taskIds: ['T'] });
+      assert.equal(page.complete, true);
+      assert.equal(page.total_events, 1);
+    });
+    const bytes = await readFile(path, 'utf8');
+    const times = await stat(path);
+    await writeFile(path, bytes.replace('before', 'tamper'));
+    await utimes(path, times.atime, times.mtime);
+    await assert.rejects(reader.readSourcePage({ taskIds: ['T'] }), LedgerIntegrityError);
+  } finally {
+    reader.close();
+  }
 });
 
 test('snapshot validation rejects same-size edits even with restored file times', async (t) => {

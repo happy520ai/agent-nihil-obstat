@@ -67,7 +67,7 @@ export class LedgerSnapshotChangedError extends Error {
 }
 
 // One validated project per process; the next open still hashes the actual files.
-let replayCache: { directory: string; snapshot: ReplaySnapshot; views?: ViewSyncPrepared } | undefined;
+let replayCache: { directory: string; snapshot: ReplaySnapshot; views?: ViewSyncPrepared; verified?: true } | undefined;
 export interface LedgerAppendInput { kind: LedgerEvent['kind']; payload: Record<string, unknown> }
 export interface LedgerAppendResult { event?: LedgerEvent; duplicate: boolean }
 export interface LedgerCreateTaskResult extends LedgerAppendResult { task: LedgerTask }
@@ -470,8 +470,14 @@ export class Ledger {
     } catch (error) { ledger.close(); throw error; }
   }
 
+  static async readSourcePage(root: string, request: LedgerSourceReadRequest, options: LedgerOpenOptions = {}): Promise<LedgerSourceReadPage> {
+    const ledger = new Ledger(root, options);
+    try { return await ledger.readSourcePage(request); }
+    finally { ledger.close(); }
+  }
+
   /** Parse without either lock. Only byte revalidation and the commit run locked. */
-  async #withLocks<T>(operation: () => T): Promise<T> {
+  async #withLocks<T>(operation: (snapshot: ReplaySnapshot) => T, sourceOnly = false): Promise<T> {
     let snapshotChanges = 0;
     for (let attempt = 0; ; attempt += 1) {
       this.#assertOpen();
@@ -479,21 +485,31 @@ export class Ledger {
       let changed = false;
       try {
         const previous = replayCache?.directory === this.ledgerDir ? replayCache : undefined;
+        // Serving a snapshot without the writer lock is only safe when that
+        // exact snapshot was validated while the lock was held (open or a
+        // previous committed operation). New bytes fall through to the locked
+        // path so a page never exposes a batch whose fsync has not finished.
+        if (sourceOnly && previous?.verified && replaySnapshotMatches(this.ledgerDir, previous.snapshot)) {
+          started = true;
+          return operation(previous.snapshot);
+        }
         const prepared = prepareReplaySnapshot(this.ledgerDir, {
           ...(previous ? { previous: previous.snapshot } : {}),
         });
-        const views = prepareViewSync(prepared.replay.entries, previous?.views ? {
-          entries: previous.snapshot.replay.entries, prefixDigests: previous.views.prefixDigests,
+        const previousViews = previous?.views;
+        const views = previous?.snapshot === prepared && previousViews ? previousViews : undefined;
+        const preparedViews = views ?? prepareViewSync(prepared.replay.entries, previous && previousViews ? {
+          entries: previous.snapshot.replay.entries, prefixDigests: previousViews.prefixDigests,
         } : undefined);
-        replayCache = { directory: this.ledgerDir, snapshot: prepared, views };
         const result = await withFileLock(
           this.#lockPath,
           async () => withFileLock(this.#viewsLock, async () => {
             if (!replaySnapshotMatches(this.ledgerDir, prepared)) { changed = true; return undefined; }
             started = true;
+            replayCache = { directory: this.ledgerDir, snapshot: prepared, views: preparedViews, verified: true };
             this.#installSnapshotUnlocked(prepared);
-            this.#viewPreparation = views;
-            return operation();
+            this.#viewPreparation = preparedViews;
+            return operation(prepared);
           }, this.#lockOptions),
           this.#lockOptions,
         );
@@ -1007,13 +1023,10 @@ export class Ledger {
   getTasks(): LedgerTask[] { this.#assertOpen(); return this.#db ? readTasks(this.#db) : []; }
   async readSourcePage(request: LedgerSourceReadRequest = {}): Promise<LedgerSourceReadPage> {
     this.#assertOpen();
-    const { replay, cursorKey } = await this.#withLocks(() => {
-      this.#resyncViewsUnlocked();
-      return { replay: this.#replay, cursorKey: ledgerSourceCursorKey(this.root) };
-    });
-    // Filtering and fragment assembly use the captured, byte-validated snapshot;
-    // they do not need to hold up writers to the shared views.
-    return readLedgerSourcePage(this.root, replay, { ...request, cursorKey });
+    // Raw source uses only the byte-validated replay. Resolve the cursor key
+    // and assemble fragments after releasing the shared lock.
+    const replay = await this.#withLocks((snapshot) => snapshot.replay, true);
+    return readLedgerSourcePage(this.root, replay, { ...request, cursorKey: ledgerSourceCursorKey(this.root) });
   }
   getEvidence(id: string): LedgerEvidence | undefined { this.#assertOpen(); return this.#db ? readEvidence(this.#db, id) : undefined; }
   listEvidence(taskId?: string): LedgerEvidence[] { this.#assertOpen(); return this.#db ? listEvidenceRows(this.#db, taskId) : []; }

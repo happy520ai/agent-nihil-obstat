@@ -323,25 +323,26 @@ export async function brief(
     };
   }
   if (input.source_read === true) {
-    const ledger = await Ledger.open(projectRoot);
+    const ledger = input.source_cursor === undefined && input.source_all_events !== true ? await Ledger.open(projectRoot) : undefined;
     try {
-      const tasks = ledger.getTasks();
+      const tasks = ledger?.getTasks() ?? [];
       const requestedIds = input.source_task_ids ?? (input.source_cursor !== undefined ? undefined : tasks.filter((task) => task.status === 'in_progress').map((task) => task.id));
-      const selected = requestedIds === undefined ? tasks : requestedIds.map((id) => ledger.getTask(id)).filter((task): task is NonNullable<typeof task> => task !== undefined && (input.source_cursor !== undefined || input.source_task_ids !== undefined || task.status === 'in_progress'));
+      const selected = requestedIds === undefined ? tasks : requestedIds.map((id) => ledger?.getTask(id)).filter((task): task is NonNullable<typeof task> => task !== undefined && (input.source_cursor !== undefined || input.source_task_ids !== undefined || task.status === 'in_progress'));
       const missingTaskIds = input.source_all_events === true || input.source_cursor !== undefined ? [] : (requestedIds ?? []).filter((id) => !selected.some((task) => task.id === id));
       const files = input.source_files ?? [...new Set(selected.flatMap((task) => task.declaredFiles))];
-      const page = await ledger.readSourcePage({
+      const request = {
         ...(input.source_snapshot_id === undefined ? {} : { snapshotId: input.source_snapshot_id }),
         ...(input.source_cursor === undefined ? {} : { cursor: input.source_cursor }),
         ...(input.source_page_bytes === undefined ? {} : { pageBytes: input.source_page_bytes }),
         ...(input.source_all_events === true || input.source_cursor !== undefined ? {} : { taskIds: requestedIds ?? [] }),
         ...(input.source_cursor !== undefined ? {} : { relatedFiles: files }),
-        ...(input.source_all_events === true || input.source_cursor !== undefined || input.source_task_ids !== undefined ? {} : { taskStatus: 'in_progress' }),
+        ...(input.source_all_events === true || input.source_cursor !== undefined || input.source_task_ids !== undefined ? {} : { taskStatus: 'in_progress' as const }),
         includeAllEvents: input.source_all_events === true,
         includeRelatedHistory: input.source_all_events !== true,
         missingTaskIds,
         ...(input.source_newest_first === undefined ? {} : { newestFirst: input.source_newest_first }),
-      });
+      };
+      const page = ledger ? await ledger.readSourcePage(request) : await Ledger.readSourcePage(projectRoot, request, internal);
       return {
         phase: 'P7',
         source_read: {
@@ -367,7 +368,7 @@ export async function brief(
           limitations: ['This page contains exact serialized ANO ledger events only; it does not claim all project files, external PM history, or distributed replicas have been read. Use the cursor until complete=true.'],
         },
       };
-    } finally { ledger.close(); }
+    } finally { ledger?.close(); }
   }
   const scan = await resolveGraphScan(projectRoot, input.scan);
   let ledger: Ledger;

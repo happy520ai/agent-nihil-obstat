@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { withFileLock } from '../../src/core/lock.ts';
 import { Ledger, type LedgerTask, type TaskStatus } from '../../src/ledger/ledger.ts';
 import { brief, briefCompact } from '../../src/surface/service.ts';
 import { noteSurface } from '../../src/surface/memory.ts';
@@ -209,6 +210,19 @@ test('source_read pages stay byte-exact and untouched by response bounding', asy
     const second = await brief(root, { source_read: true, source_cursor: read.next_cursor });
     assert.equal((second.source_read as Record<string, unknown>).snapshot_id, read.snapshot_id);
   }
+});
+
+test('a Brief source continuation reads the verified snapshot while the views lock is held', async (t) => {
+  const root = await fixture(t);
+  const first = await brief(root, { source_read: true, source_page_bytes: 128 });
+  const { next_cursor, snapshot_id } = first.source_read as Record<string, unknown>;
+  assert.equal(typeof next_cursor, 'string');
+  await withFileLock(join(root, '.ano', 'cache', '.views.lock'), async () => {
+    const second = await brief(root, { source_read: true, source_cursor: next_cursor as string }, { lockTimeoutMs: 100 });
+    const page = second.source_read as Record<string, unknown>;
+    assert.equal(page.snapshot_id, snapshot_id);
+    assert.ok(Array.isArray(page.chunks) && page.chunks.length > 0);
+  });
 });
 
 test('compact intermediate state stays within its budget and keeps priority sections', async (t) => {

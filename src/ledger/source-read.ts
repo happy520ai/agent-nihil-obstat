@@ -184,47 +184,57 @@ function scopeDescriptor(request: LedgerSourceReadRequest): { task_ids: string[]
   return { task_ids: taskIds, task_status: request.taskStatus ?? null, related_files: relatedFiles, all_events: request.includeAllEvents === true, include_related_history: request.includeRelatedHistory !== false, order: request.newestFirst === false ? 'oldest-first' : 'newest-first' };
 }
 
-function eventMatchesScope(event: LedgerEvent, taskIds: readonly string[], relatedFiles: readonly string[], sessionIds: readonly string[], includeAllEvents: boolean, relatedNoteIds: ReadonlySet<string>, relatedFactKeys: ReadonlySet<string>): boolean {
+function normalizePath(path: string): string {
+  return path.includes('\\') ? path.replaceAll('\\', '/') : path;
+}
+
+/**
+ * Scope match for one event. The caller builds the lookup sets once: rebuilding
+ * them per event (and normalizing every declared path) dominated large-ledger
+ * paging, because each event can carry a long path list.
+ */
+function eventMatchesScope(event: LedgerEvent, taskIds: ReadonlySet<string>, relatedFiles: ReadonlySet<string>, sessionIds: readonly string[], includeAllEvents: boolean, relatedNoteIds: ReadonlySet<string>, relatedFactKeys: ReadonlySet<string>): boolean {
   if (includeAllEvents) return true;
-  if (taskIds.length === 0 && relatedFiles.length === 0 && sessionIds.length === 0) return false;
+  if (taskIds.size === 0 && relatedFiles.size === 0 && sessionIds.length === 0) return false;
   const payload = event.payload;
   const taskId = payload['task_id'] ?? (event.kind === 'task.created' ? payload['id'] : undefined);
-  if (typeof taskId === 'string' && taskIds.includes(taskId)) return true;
+  if (typeof taskId === 'string' && taskIds.has(taskId)) return true;
   if (typeof payload['host_session_id'] === 'string' && sessionIds.includes(payload['host_session_id'])) return true;
   if ((event.kind === 'memory.revised' || event.kind === 'memory.conflict.resolved') && typeof payload['fact_key'] === 'string' && relatedFactKeys.has(payload['fact_key'])) return true;
   if (event.kind === 'memory.related' && (relatedNoteIds.has(String(payload['from_ref'])) || relatedNoteIds.has(String(payload['to_ref'])))) return true;
   if (event.kind === 'note.recorded' && relatedNoteIds.has(String(payload['note_id']))) return true;
-  const paths = new Set(relatedFiles);
-  for (const key of ['declared_files', 'test_files', 'files_changed', 'files'] as const) {
-    const entries = payload[key];
-    if (Array.isArray(entries) && entries.some((path) => typeof path === 'string' && paths.has(path.replaceAll('\\', '/')))) return true;
+  if (relatedFiles.size > 0) {
+    for (const key of ['declared_files', 'test_files', 'files_changed', 'files'] as const) {
+      const entries = payload[key];
+      if (Array.isArray(entries) && entries.some((path) => typeof path === 'string' && relatedFiles.has(normalizePath(path)))) return true;
+    }
+    const anchor = payload['anchor'];
+    if (anchor !== null && typeof anchor === 'object' && !Array.isArray(anchor)) {
+      const file = (anchor as Record<string, unknown>)['file'];
+      if (typeof file === 'string' && relatedFiles.has(normalizePath(file))) return true;
+    }
+    const baseline = payload['dirty_baseline'];
+    if (Array.isArray(baseline) && baseline.some((entry) => {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
+      const path = (entry as Record<string, unknown>)['path'];
+      return typeof path === 'string' && relatedFiles.has(normalizePath(path));
+    })) return true;
   }
-  const anchor = payload['anchor'];
-  if (anchor !== null && typeof anchor === 'object' && !Array.isArray(anchor)) {
-    const file = (anchor as Record<string, unknown>)['file'];
-    if (typeof file === 'string' && paths.has(file.replaceAll('\\', '/'))) return true;
-  }
-  const baseline = payload['dirty_baseline'];
-  if (Array.isArray(baseline) && baseline.some((entry) => {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
-    const path = (entry as Record<string, unknown>)['path'];
-    return typeof path === 'string' && paths.has(path.replaceAll('\\', '/'));
-  })) return true;
   if (event.kind === 'note.recorded' && typeof payload['text'] === 'string') {
     try {
       const summary = JSON.parse(payload['text']) as Record<string, unknown>;
       if (typeof summary['host_session_id'] === 'string' && sessionIds.includes(summary['host_session_id'])) return true;
       const tasks = summary['tasks'];
-      if (Array.isArray(tasks) && tasks.some((item) => item !== null && typeof item === 'object' && !Array.isArray(item) && taskIds.includes(String((item as Record<string, unknown>)['id'])))) return true;
+      if (Array.isArray(tasks) && tasks.some((item) => item !== null && typeof item === 'object' && !Array.isArray(item) && taskIds.has(String((item as Record<string, unknown>)['id'])))) return true;
       const changed = summary['files_changed'];
-      if (Array.isArray(changed) && changed.some((path) => typeof path === 'string' && paths.has(path.replaceAll('\\', '/')))) return true;
+      if (Array.isArray(changed) && changed.some((path) => typeof path === 'string' && relatedFiles.has(normalizePath(path)))) return true;
     } catch { /* arbitrary legacy note text is not a session summary */ }
   }
   return false;
 }
 
-function snapshotId(root: string, replay: ReplayResult, scopeHash: string): string {
-  const segments = replay.segments.map((segment) => ({
+function buildSegmentManifest(replay: ReplayResult) {
+  return replay.segments.map((segment) => ({
     name: segment.name,
     committed_bytes: segment.committedBytes,
     raw_source_sha256: segment.rawSha256,
@@ -232,7 +242,18 @@ function snapshotId(root: string, replay: ReplayResult, scopeHash: string): stri
     head_hash: segment.events[0] ? hashEvent(segment.events[0]) : null,
     tail_hash: segment.events.at(-1) ? hashEvent(segment.events.at(-1)!) : null,
   }));
-  return sha256(canonicalJson({ root: resolve(root), segments, scope_hash: scopeHash }));
+}
+
+const manifestCache = new WeakMap<ReplayResult, { segments: ReturnType<typeof buildSegmentManifest>; sha256: string }>();
+
+function segmentManifestFor(replay: ReplayResult) {
+  let manifest = manifestCache.get(replay);
+  if (!manifest) {
+    const segments = buildSegmentManifest(replay);
+    manifest = { segments, sha256: sha256(canonicalJson(segments)) };
+    manifestCache.set(replay, manifest);
+  }
+  return manifest;
 }
 
 function cursorMac(cursor: Omit<Cursor, 'mac'>, key: Buffer): string {
@@ -325,18 +346,9 @@ export function readLedgerSourcePage(root: string, replay: ReplayResult, request
   const scopeHash = sourceScopeHash(scope, effectiveTaskIds, missingTaskIds, effectiveSessionIds);
   if (suppliedCursor !== undefined && suppliedCursor.scope_hash !== scopeHash) throw new LedgerSourceCursorError('cursor scope does not match the requested source page');
   const scopeComplete = missingTaskIds.length === 0;
-  const currentSnapshot = snapshotId(root, replay, scopeHash);
+  const manifest = segmentManifestFor(replay);
+  const currentSnapshot = sha256(canonicalJson({ root: resolve(root), segments: manifest.segments, scope_hash: scopeHash }));
   if (request.snapshotId !== undefined && request.snapshotId !== currentSnapshot) throw new LedgerSourceSnapshotChangedError();
-
-  const segmentManifest = replay.segments.map((segment) => ({
-    name: segment.name,
-    committed_bytes: segment.committedBytes,
-    raw_source_sha256: segment.rawSha256,
-    event_count: segment.events.length,
-    head_hash: segment.events[0] ? hashEvent(segment.events[0]) : null,
-    tail_hash: segment.events.at(-1) ? hashEvent(segment.events.at(-1)!) : null,
-  }));
-  const segmentManifestSha256 = sha256(canonicalJson(segmentManifest));
   const relatedNoteIds = new Set<string>();
   const relatedFactKeys = new Set<string>();
   const statusTaskIds = new Set(scope.task_ids);
@@ -405,7 +417,7 @@ export function readLedgerSourcePage(root: string, replay: ReplayResult, request
       }
     }
   }
-  let events = replay.entries.map((entry) => entry.event).filter((event) => eventMatchesScope(event, [...statusTaskIds], [...sourceRelatedFiles], effectiveSessionIds, scope.all_events, relatedNoteIds, relatedFactKeys));
+  let events = replay.entries.map((entry) => entry.event).filter((event) => eventMatchesScope(event, statusTaskIds, sourceRelatedFiles, effectiveSessionIds, scope.all_events, relatedNoteIds, relatedFactKeys));
   if (scope.order === 'newest-first') events = events.reverse();
   let eventIndex = 0;
   let offsetCodepoints = 0;
@@ -479,13 +491,13 @@ export function readLedgerSourcePage(root: string, replay: ReplayResult, request
     missing_task_ids: missingTaskIds,
     scope_complete: scopeComplete,
     segment_count: replay.segments.length,
-    source_heads: replay.segments.map((segment) => ({
+    source_heads: manifest.segments.map((segment) => ({
       segment: segment.name,
-      head_hash: segment.events[0] ? hashEvent(segment.events[0]) : null,
-      tail_hash: segment.events.at(-1) ? hashEvent(segment.events.at(-1)!) : null,
-      event_count: segment.events.length,
+      head_hash: segment.head_hash,
+      tail_hash: segment.tail_hash,
+      event_count: segment.event_count,
     })),
-    segment_manifest_sha256: segmentManifestSha256,
+    segment_manifest_sha256: manifest.sha256,
     scope_hash: scopeHash,
     scope,
     selected_task_ids: [...statusTaskIds].sort(),

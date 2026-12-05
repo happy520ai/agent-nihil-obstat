@@ -77,8 +77,8 @@ export function replaySnapshotMatches(directory: string, snapshot: ReplaySnapsho
 function inspectCachedSegment(path: string, cached: SegmentReplay): {
   hash: string; prefixHash: ReturnType<typeof createHash>; tail: Buffer; bytes: number;
 } {
-  const full = createHash('sha256');
   const prefixHash = createHash('sha256');
+  let full: ReturnType<typeof createHash> | undefined;
   const tails: Buffer[] = [];
   const buffer = Buffer.allocUnsafe(1024 * 1024);
   const fd = openSync(path, 'r');
@@ -87,14 +87,19 @@ function inspectCachedSegment(path: string, cached: SegmentReplay): {
     let length: number;
     while ((length = readSync(fd, buffer, 0, buffer.length, null)) !== 0) {
       const chunk = buffer.subarray(0, length);
-      full.update(chunk);
       const prefixBytes = Math.min(length, Math.max(0, cached.committedBytes - bytes));
       prefixHash.update(chunk.subarray(0, prefixBytes));
-      if (prefixBytes < length) tails.push(Buffer.from(chunk.subarray(prefixBytes)));
+      if (prefixBytes < length) {
+        const tail = chunk.subarray(prefixBytes);
+        full ??= prefixHash.copy();
+        full.update(tail);
+        tails.push(Buffer.from(tail));
+      }
       bytes += length;
     }
   } finally { closeSync(fd); }
-  return { hash: full.digest('hex'), prefixHash, tail: Buffer.concat(tails), bytes };
+  const hash = (full ?? prefixHash.copy()).digest('hex');
+  return { hash, prefixHash, tail: Buffer.concat(tails), bytes };
 }
 
 const observedPath = /^[^/\\]+\.jsonl$/u;
@@ -188,6 +193,13 @@ export function prepareReplaySnapshot(directory: string, options: ReplayOptions 
       bytes: prefix ? inspected!.bytes : bytes.length,
     });
   }
+
+  // All segment objects are reused only after their full byte hashes match.
+  // The global ordering and raw-event index are then identical as well.
+  const prior = options.previous;
+  if (prior && options.truncateOwn !== true && prior.replay.observedIssues.length === 0
+    && segments.length === prior.replay.segments.length
+    && segments.every((segment, index) => segment === prior.replay.segments[index])) return prior;
 
   const observedIssues: ObservedIssue[] = [];
   for (const segment of segments) {
