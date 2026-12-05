@@ -16,3 +16,5 @@ scripts/node_modules/
 scripts/fixtures/generated/
 docs/evidence/*-actual.tmp
 nul
+.zcode/patches/
+__pycache__/
