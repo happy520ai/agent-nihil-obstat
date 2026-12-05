@@ -40,7 +40,9 @@ import {
 } from '../clients/install.ts';
 import type { ClientInstallResult } from '../clients/install.ts';
 import { exportProject } from './export.ts';
+import { dagActivationSurface, dagActivationModelAdapterFromResponse } from './dag-activation.ts';
 import { startUiServer } from './ui.ts';
+import { startDashboardServer } from './dashboard-server.ts';
 import {
   connectProject,
   connectionStatus,
@@ -97,6 +99,8 @@ Usage:
   ano export [--root <path>]
   ano connect [plan|status|resume|export|handoff|ui|watch] [--root <path>] [--expected-digest <sha256>] [--port <port>] [--interval <ms>] [--max-cycles <n>]
   ano ui [--port <port>] [--root <path>]
+  ano dashboard [--port <port>] [--root <path>]
+  ano dag activate --plan <plan.json> [--root <path>] [--sessions <file>] [--host-capability <full|degraded>] [--host-dispatch <verified>] [--model-response <file>]
   ano baseline list [--root <path>]
   ano baseline verify <version> [--root <path>]
   ano baseline approve <version> --name <human> --role <role> --statement <text> --confirm [--root <path>]
@@ -146,6 +150,15 @@ services and unknown fields, and a committed install record. 'clients restore'
 restores only a verified backup whose manifest binds the same target and
 requires the restore scope. Qoder/DSH/Pi/ZCode refuse the write path honestly;
 Codex stays degraded because TOML configuration is read-only in v1.
+
+DAG activation (T-210) is a separate read-only decision surface:
+'ano dag activate --plan <plan.json>' reads the takeover policy, PM orchestrator
+ledger, plan and optional session observations. It emits verdict 'activate' or
+'hold', bound to the current goal, plan, source and authorization. It never
+creates sessions, changes tasks, opens gates or bypasses permissions. A model
+adapter is optional and untrusted; malformed or non-activate output degrades to
+hold. The CLI exposes no runner, so activation remains advice for the host
+workflow until an explicitly authorized host runner is supplied.
 `;
 
 function helpFor(root: string): string {
@@ -805,6 +818,38 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       ...(contextBudget === undefined ? {} : { context_budget: contextBudget }),
     }));
   }
+  if (ownArgs[0] === 'dag' && ownArgs[1] === 'activate') {
+    const allowed = ['--root', '--plan', '--sessions', '--host-capability', '--host-dispatch', '--model-response', '--now', '--ttl-ms'];
+    const unknown = unknownFlag(ownArgs, allowed);
+    if (unknown) return { code: 2, output: `dag activate does not accept ${unknown}\n` };
+    const plan = value(ownArgs, '--plan');
+    if (!plan) return { code: 2, output: 'dag activate requires --plan <plan.json>\n' };
+    const hostCapability = value(ownArgs, '--host-capability');
+    if (hostCapability !== undefined && hostCapability !== 'full' && hostCapability !== 'degraded') {
+      return { code: 2, output: 'dag activate --host-capability must be full or degraded\n' };
+    }
+    const ttlRaw = value(ownArgs, '--ttl-ms');
+    const ttlMs = ttlRaw === undefined ? undefined : Number(ttlRaw);
+    if (ttlMs !== undefined && (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > 86_400_000)) {
+      return { code: 2, output: 'dag activate --ttl-ms must be an integer between 1 and 86400000\n' };
+    }
+    const modelResponsePath = value(ownArgs, '--model-response');
+    let model: ReturnType<typeof dagActivationModelAdapterFromResponse> | undefined;
+    if (modelResponsePath !== undefined) {
+      const response = JSON.parse(await readFile(resolve(modelResponsePath), 'utf8')) as unknown;
+      model = dagActivationModelAdapterFromResponse(response);
+    }
+    const result = await dagActivationSurface({
+      root,
+      planPath: plan,
+      ...(value(ownArgs, '--sessions') === undefined ? {} : { sessionsPath: value(ownArgs, '--sessions')! }),
+      ...(hostCapability === undefined ? {} : { hostCapability }),
+      hostDispatchAvailable: hasFlag(ownArgs, '--host-dispatch'),
+      ...(value(ownArgs, '--now') === undefined ? {} : { now: value(ownArgs, '--now')! }),
+      ...(ttlMs === undefined ? {} : { ttlMs }),
+    }, model === undefined ? {} : { model });
+    return { code: result.verdict === 'activate' ? 0 : 1, output: `${JSON.stringify(result, null, 2)}\n` };
+  }
   if (ownArgs[0] === 'explore' && ownArgs[1]) return json(await explore(root, ownArgs[1]));
   if (ownArgs[0] === 'track' && ownArgs[1] === 'create' && value(ownArgs, '--id')) return json(await trackTask(root, { id: value(ownArgs, '--id'), title: value(ownArgs, '--title'), files: values(ownArgs, '--file'), status: 'in_progress' }, `cli:track:${value(ownArgs, '--id')}`));
   if (ownArgs[0] === 'track' && ['update', 'cancel', 'reopen', 'complete'].includes(ownArgs[1] ?? '')) {
@@ -1373,6 +1418,15 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     if (!Number.isInteger(port) || port < 0 || port > 65535) return { code: 2, output: 'ui --port must be an integer between 0 and 65535\n' };
     const server = await startUiServer({ root, port });
     return { code: 0, output: `Read-only UI listening on ${server.url} (127.0.0.1 only; Ctrl+C to stop)\n` };
+  }
+  if (ownArgs[0] === 'dashboard') {
+    const unknown = unknownFlag(ownArgs, ['--root', '--port']);
+    if (unknown) return { code: 2, output: `dashboard does not accept ${unknown}\n` };
+    const rawPort = value(ownArgs, '--port');
+    const port = rawPort === undefined ? 0 : Number(rawPort);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) return { code: 2, output: 'dashboard --port must be an integer between 0 and 65535\n' };
+    const server = await startDashboardServer({ root, port });
+    return { code: 0, output: `Task dashboard listening on ${server.url} (127.0.0.1 only; read-only; Ctrl+C to stop)\n` };
   }
   if (ownArgs[0] === 'baseline') {
     const action = ownArgs[1];

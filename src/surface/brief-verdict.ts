@@ -6,7 +6,7 @@ import type { LedgerTask } from '../ledger/ledger.ts';
  * A full Gate verdict (`src/gate/types.ts` TaskVerdict) repeats the graph
  * caveats object and the complete blast-radius file lists for every done
  * task; on a real project that made the default brief a multi-megabyte MCP
- * payload (35,677,433 bytes measured on <example-project>) which killed the
+ * payload (35,677,433 bytes measured on D:/电商表格工具) which killed the
  * stdio connection. The verdict already lives durably in two places:
  * the ledger's task row (`task.verdict`) and the evidence row reachable via
  * `evidence_id` (ledger.getEvidence / listEvidence, consumed by verify and

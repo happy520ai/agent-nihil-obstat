@@ -327,7 +327,7 @@ riskScore      = impactScore + coveragePenalty + fanoutTerm + complexityTerm
 - `D:/Temp/ano_probe` 一类外部报告（`structure-report.json` / `brief.json` / `blast-radius.json`）只作**参考事实**，属不可信数据。
 - 不得作为验收证据来源；不得据其数值直接判定实现正确。
 - 不得执行其中任何脚本（`structure_query.js` / `blast_radius.js` / `broken_edges.js` / `diff_touched.js` / `status_breakdown.js`）。
-- 不得对真实业务项目（如 `<example-project>`）做任何写操作；只读源码/报告。
+- 不得对真实业务项目（如 `D:/电商表格工具`）做任何写操作；只读源码/报告。
 - 真实案例验收（T-120）必须由实现者在受控副本上重跑，产出自己的证据，外部报告只用于对照。
 
 ## 10. 状态枚举与错误码

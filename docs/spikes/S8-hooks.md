@@ -29,7 +29,7 @@
 | 项目 | `os.tmpdir()/ano-s8-work/项目 with spaces`，真实 Git 仓库（`git init` + 提交 `eb5dd0e`），路径含中文与空格 |
 | 脚本 | 探针放在 `os.tmpdir()/ano-s8-work/scripts/hook-probe.cjs`，与提取的宿主文件分目录 |
 | 工作区配置 | 只写 `<isolated>/.zcode/config.json`（`hooks.enabled=true`，7 事件，`type:"process"` + `args[]`，无 shell 拼接） |
-| 用户配置 | 只在隔离 HOME `os.tmpdir()/ano-s8-work/isolated-home/.zcode/cli/config.json` 写入；真实 `<home>/.zcode/cli/config.json` 从未写入 |
+| 用户配置 | 只在隔离 HOME `os.tmpdir()/ano-s8-work/isolated-home/.zcode/cli/config.json` 写入；真实 `C:/Users/Administrator/.zcode/cli/config.json` 从未写入 |
 | ANO 仓库配置 | 只读；仅写入本 spike 与证据 JSON 两个交付文件 |
 | 认证 | 复用现有登录态；未读取、打印或复制任何凭证内容 |
 | 隐私 | `transcript_path`、prompt 正文、模型响应正文、工具内容字段均按 `src/clients/redact.ts` 脱敏或不记录 |

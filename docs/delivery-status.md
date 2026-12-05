@@ -9,11 +9,11 @@
 - **M19 已完成 8/8**：ZCode 真实 SessionStart/PreToolUse/Stop 钩子验证通过；工具级 enforcement 已接入，输出拦截仍不可用。
 - **M20 已完成 3/3**：机械会话摘要、最近会话/未解决检查 brief、Unicode 码点预算紧凑投影和真实三会话连续性通过；最终报告 `quality-20261126-070542-062-0000.json`，2200/2200、零跳过、源码稳定，覆盖率 97.74/88.42/97.62。
 - **M21 已完成 3/3**：personal/full 配置、核心帮助与 doctor 可见性、非 TTY 零写/TTY 逐步确认 setup、七工具精简描述通过；最终报告 `quality-20261126-073548-525-0000.json`，2212/2212、零跳过、源码稳定，真实 ZCode stdio 握手仍为七工具。
-- **M22 已由具名人工判定闭环（2026-11-27，project owner）**：接管 enforced（授权人 project owner）、两项切换任务有有效 Gate evidence、两个候选真实工作会话（`<session-1>`、`<session-2>`）经 ReadSession 核实同属 `<example-project>` 并在执行真实 M0 整改；三次会话的量化指标与误拦标注**未采集**，停止判据为 `insufficient-data`，闭环依据是项目所有者的具名判定而非指标。如实记录见 内部 M22 证据（未公开）。M22 与 M23 均关闭，停止扩展契约复位为「M23 为最后一个产品里程碑」。
+- **M22 已由具名人工判定闭环（2026-11-27，Administrator）**：接管 enforced（授权人陈炯炯）、两项切换任务有有效 Gate evidence、两个候选真实工作会话（`sess_dff5c65f-…`、`sess_a3dee90f-…`）经 ReadSession 核实同属 `D:\电商表格工具` 并在执行真实 M0 整改；三次会话的量化指标与误拦标注**未采集**，停止判据为 `insufficient-data`，闭环依据是项目所有者的具名判定而非指标。如实记录见 [m22-real-project-loop.md](evidence/m22-real-project-loop.md)。M22 与 M23 均关闭，停止扩展契约复位为「M23 为最后一个产品里程碑」。
 
 ## ADR-014 / M23 Python 语言包状态（2026-11-27）
 
-- **实现与自动化证据已完成，用户选择夹具级收口**：EvidenceAdapter 抽取保持 Node Evidence/Verdict 字节级一致；pytest 适配器、受限 JUnit XML、Python L1、导入三态、分派接线、四个夹具金标准与红队均已落地。project owner 于 2026-11-27 明确选择 PM 证据验收与 `supported-fixture-only`，不伪造 `evidence_id`。
+- **实现与自动化证据已完成，用户选择夹具级收口**：EvidenceAdapter 抽取保持 Node Evidence/Verdict 字节级一致；pytest 适配器、受限 JUnit XML、Python L1、导入三态、分派接线、四个夹具金标准与红队均已落地。Administrator 于 2026-11-27 明确选择 PM 证据验收与 `supported-fixture-only`，不伪造 `evidence_id`。
 - **真实 pytest 五场景通过**：全通过、有失败、有 skip、无测试、收集错误在本机真实 Python/pytest 上运行，零环境 skip；解释器不走 PATH，结果 XML 由 ANO 独占并在读取后删除。
 - **当前严格全量覆盖**：2506/2506，fail=0、skip=0；行/分支/函数 **97.89/88.91/97.67**，186/186 源码文件进入严格清单，不低于 M18 实际基线。机器证据为 `.pm/m18-coverage-raw.json`。
 - **能力状态为 `supported-fixture-only`**：用户明确选择不提供真实项目并按 ADR-014 §6 降级路径关闭 PY-11；真实项目读取/写入均为 0，不得宣称“已支持 Python”。`ENABLE_PYTHON_STRUCTURE` 保持默认关闭，MCP 工具数仍为 7。证据：[m23-python-real-project.md](evidence/m23-python-real-project.md)。

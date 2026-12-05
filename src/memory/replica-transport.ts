@@ -208,10 +208,27 @@ interface ChildEntry {
   pending: Map<string, PendingRequest>;
   /** T-158: cancel-frame id -> grace timer awaiting the worker's ack. */
   readonly cancels: Map<string, NodeJS.Timeout>;
-  buffer: Buffer;
+  /**
+   * Partial line bytes not yet terminated by a newline.
+   *
+   * Held as a list of chunks rather than one growing buffer: concatenating
+   * per chunk copies the whole accumulated prefix every time, which is O(n^2)
+   * in the payload size. A 2.4 MB replica response arrives in ~150 chunks and
+   * the per-chunk concatenation alone costs tens of milliseconds. The chunks
+   * are joined once, when the line is complete.
+   */
+  bufferChunks: Buffer[];
+  bufferLength: number;
   discarding: boolean;
   lastStatus: ReplicaStatusView | null;
   cache: RemoteReplicaCache | null;
+  /**
+   * Memo of the last decoded query payload: the raw payload bytes plus the
+   * object they decoded to. Only decoding is memoized; routing and payload
+   * validation still run for every response.
+   */
+  memoPayloadBytes: Buffer | null;
+  memoPayload: unknown;
   onExit: (code: number | null, signal: NodeJS.Signals | null) => void;
   onError: (error: Error) => void;
 }
@@ -665,10 +682,14 @@ export class ChildProcessReplicaTransport implements ReplicaTransport {
       stderrTail: '',
       pending: new Map(),
       cancels: new Map(),
-      buffer: Buffer.alloc(0),
+      bufferChunks: [],
+      bufferLength: 0,
       discarding: false,
       lastStatus: null,
       cache: null,
+      memoPayloadBytes: null,
+      memoPayload: null,
+
       onExit: () => undefined,
       onError: () => undefined,
     };
@@ -737,54 +758,116 @@ export class ChildProcessReplicaTransport implements ReplicaTransport {
       if (newline === -1) {
         const tail = chunk.subarray(offset);
         if (entry.discarding) return;
-        if (entry.buffer.length + tail.length > entry.options.maxResponseBytes) {
+        if (entry.bufferLength + tail.length > entry.options.maxResponseBytes) {
           entry.discarding = true;
-          entry.buffer = Buffer.alloc(0);
+          entry.bufferChunks = [];
+          entry.bufferLength = 0;
           this.#failPending(entry, new ReplicaTransportError('REPLICA_RESPONSE_TOO_LARGE', `response exceeds the ${String(entry.options.maxResponseBytes)} byte limit`));
           return;
         }
-        entry.buffer = entry.buffer.length === 0 ? Buffer.from(tail) : Buffer.concat([entry.buffer, tail]);
+        entry.bufferChunks.push(tail);
+        entry.bufferLength += tail.length;
         return;
       }
       const line = chunk.subarray(offset, newline);
       offset = newline + 1;
       if (entry.discarding) {
         entry.discarding = false;
-        entry.buffer = Buffer.alloc(0);
+        entry.bufferChunks = [];
+        entry.bufferLength = 0;
         continue;
       }
-      if (entry.buffer.length + line.length > entry.options.maxResponseBytes) {
-        entry.buffer = Buffer.alloc(0);
+      if (entry.bufferLength + line.length > entry.options.maxResponseBytes) {
+        entry.bufferChunks = [];
+        entry.bufferLength = 0;
         this.#failPending(entry, new ReplicaTransportError('REPLICA_RESPONSE_TOO_LARGE', `response exceeds the ${String(entry.options.maxResponseBytes)} byte limit`));
         continue;
       }
-      const full = entry.buffer.length === 0 ? line : Buffer.concat([entry.buffer, line]);
-      entry.buffer = Buffer.alloc(0);
-      this.#onResponseLine(entry, full.toString('utf8'));
+      // Join the accumulated chunks once. The chunks are the exact bytes of
+      // the line, so the result is byte-identical to the previous
+      // per-chunk concatenation.
+      const full = entry.bufferChunks.length === 0
+        ? line
+        : entry.bufferChunks.length === 1
+          ? Buffer.concat([entry.bufferChunks[0]!, line])
+          : Buffer.concat([...entry.bufferChunks, line], entry.bufferLength + line.length);
+      entry.bufferChunks = [];
+      entry.bufferLength = 0;
+      this.#onResponseLine(entry, full);
     }
   }
 
-  #onResponseLine(entry: ChildEntry, text: string): void {
-    const parsed = parseWorkerResponse(text.endsWith('\r') ? text.slice(0, -1) : text);
-    if (!parsed.ok) {
-      // A line that is not a protocol response cannot be routed; fail the
-      // oldest pending request rather than letting it hang silently.
-      const oldest = entry.pending.values().next().value;
-      if (oldest === undefined) return;
-      // Map preserves insertion order, so the first key whose value is the
-      // oldest pending entry is its id; no need to build an entries array.
-      let oldestId = '';
-      for (const [key, value] of entry.pending) {
-        if (value === oldest) {
-          oldestId = key;
-          break;
+  /**
+   * Reuse the decoded payload when the replica answered with the very same
+   * bytes as last time.
+   *
+   * A replica's query response is a function of its committed state, so
+   * repeated queries against an unchanged replica produce identical payload
+   * bytes. Re-decoding megabytes of JSON for those bytes is repeated work:
+   * here the payload region is located with the exact envelope prefix the
+   * worker writes (the request id is generated on this side, so the prefix is
+   * known), compared byte for byte, and only a differing payload is decoded.
+   *
+   * The memo covers DECODING ONLY. Request routing, response-type checking
+   * and `validateQueryPayload` still run for every response, and a payload
+   * that differs by even one byte misses the cache and is decoded and
+   * validated afresh — a hostile payload cannot be smuggled in by a hit.
+   */
+  #memoizedQueryResponse(entry: ChildEntry, raw: Buffer): ReplicaWorkerResponse | null {
+    const memoBytes = entry.memoPayloadBytes;
+    if (memoBytes === null || entry.memoPayload === null) return null;
+    for (const id of entry.pending.keys()) {
+      const prefix = Buffer.from(`{"ok":true,"id":${JSON.stringify(id)},"type":"query","payload":`, 'utf8');
+      if (raw.length <= prefix.length + 1) continue;
+      if (!raw.subarray(0, prefix.length).equals(prefix)) continue;
+      // The line must end with the envelope's closing brace. A trailing CR or
+      // any trailing field fails this check and falls through to the decoder.
+      if (raw[raw.length - 1] !== 0x7d) continue;
+      const payloadBytes = raw.subarray(prefix.length, raw.length - 1);
+      if (payloadBytes.length !== memoBytes.length || !payloadBytes.equals(memoBytes)) continue;
+      return { ok: true, id, type: 'query', payload: entry.memoPayload };
+    }
+    return null;
+  }
+
+  #onResponseLine(entry: ChildEntry, raw: Buffer): void {
+    const memoized = this.#memoizedQueryResponse(entry, raw);
+    let response: ReplicaWorkerResponse;
+    if (memoized !== null) {
+      response = memoized;
+    } else {
+      const text = raw.toString('utf8');
+      const parsed = parseWorkerResponse(text.endsWith('\r') ? text.slice(0, -1) : text);
+      if (!parsed.ok) {
+        // A line that is not a protocol response cannot be routed; fail the
+        // oldest pending request rather than letting it hang silently.
+        const oldest = entry.pending.values().next().value;
+        if (oldest === undefined) return;
+        let oldestId = '';
+        for (const [key, value] of entry.pending) {
+          if (value === oldest) {
+            oldestId = key;
+            break;
+          }
+        }
+        this.#settle(entry, oldest, oldestId);
+        oldest.reject(new ReplicaTransportError('REPLICA_RESPONSE_INVALID', parsed.error.message));
+        return;
+      }
+      response = parsed.response;
+      if (response.ok && response.type === 'query') {
+        const prefix = Buffer.from(`{"ok":true,"id":${JSON.stringify(response.id)},"type":"query","payload":`, 'utf8');
+        if (raw.length > prefix.length + 1 && raw[raw.length - 1] === 0x7d && raw.subarray(0, prefix.length).equals(prefix)) {
+          entry.memoPayloadBytes = Buffer.from(raw.subarray(prefix.length, raw.length - 1));
+          entry.memoPayload = response.payload;
         }
       }
-      this.#settle(entry, oldest, oldestId);
-      oldest.reject(new ReplicaTransportError('REPLICA_RESPONSE_INVALID', parsed.error.message));
-      return;
     }
-    const { id } = parsed.response;
+    this.#routeResponse(entry, response);
+  }
+
+  #routeResponse(entry: ChildEntry, response: ReplicaWorkerResponse): void {
+    const { id } = response;
     const cancelTimer = entry.cancels.get(id);
     if (cancelTimer !== undefined) {
       clearTimeout(cancelTimer);
@@ -794,15 +877,15 @@ export class ChildProcessReplicaTransport implements ReplicaTransport {
     const pending = entry.pending.get(id);
     if (pending === undefined) return; // late/abandoned response: deliberately ignored
     this.#settle(entry, pending, id);
-    if (!parsed.response.ok) {
-      pending.reject(new ReplicaTransportError(parsed.response.error.code, parsed.response.error.message));
+    if (!response.ok) {
+      pending.reject(new ReplicaTransportError(response.error.code, response.error.message));
       return;
     }
-    if (parsed.response.type !== pending.expectedType) {
-      pending.reject(new ReplicaTransportError('REPLICA_RESPONSE_INVALID', `unexpected response type ${String(parsed.response.type)}`));
+    if (response.type !== pending.expectedType) {
+      pending.reject(new ReplicaTransportError('REPLICA_RESPONSE_INVALID', `unexpected response type ${String(response.type)}`));
       return;
     }
-    pending.resolve(parsed.response);
+    pending.resolve(response);
   }
 
   #settle(entry: ChildEntry, pending: PendingRequest, id: string): void {

@@ -1,0 +1,156 @@
+{
+  "schema": "ano.structure-intelligence-final-acceptance/1",
+  "task": "T-122 / SG-12（M14 结构智能最终质量与交付验收）",
+  "date": "2026-11-24",
+  "executor": "M14 最终执行子代理（只读验收；PM 簿记由主控负责）",
+  "verdict": "ready_for_orchestrator_acceptance",
+  "scope_boundaries": {
+    "allowed_files": [
+      "README.md",
+      "docs/usage.md",
+      "docs/limitations.md",
+      "docs/structure-intelligence.md",
+      "docs/evidence/（新建文件 / 追加最终对账段）"
+    ],
+    "read_only": ["D:/电商表格工具", "D:/Temp/ano_probe"],
+    "forbidden": ["src/**", "test/**", "scripts/**", "其他 docs/**", ".pm/", ".ano/", "用户级配置"]
+  },
+
+  "task_chain": {
+    "summary": "T-111~T-121 全部 done，verification 报告均存在且 ok=true、source.stable=true；T-122 为本次任务，待主控验收。",
+    "tasks": [
+      {"id": "T-111", "status": "done", "verification_report": ".pm/quality-runs/quality-20261123-121421-568-0000.json", "report_sha256": "ac856178a45e19efb4f6eb1d9a6c55e76005d8838a447c1ff5a04f9eb2511e41", "ok": true, "stable": true, "source_sha256": "9963edf2f35d8dca3f589975a82a6e3edd535888cc14b8bbb88fd90a3bf6dfd9"},
+      {"id": "T-112", "status": "done", "verification_report": ".pm/quality-runs/quality-20261124-022054-730-0000.json", "report_sha256": "b163181b7db0e338fb62ac0c673a3f7687c560cdf12ef415592b008e6fe88ae6", "ok": true, "stable": true, "source_sha256": "fdca6b831d7a9dc09b443cc29ca7c91f8b6b0e7dd44b2ffcb343add965f45b2f"},
+      {"id": "T-113", "status": "done", "verification_report": ".pm/quality-runs/quality-20261123-125717-480-0000.json", "report_sha256": "3674ddfe6dd6f089f89f5d64770b24675ee07d65a1ed18e96d94b37a7187ea6c", "ok": true, "stable": true, "source_sha256": "5b9498c5b791c0369cd723584c7fc16c34b1d848bfc481c1ca7a555065777c1b"},
+      {"id": "T-114", "status": "done", "verification_report": ".pm/quality-runs/quality-20261123-125717-480-0000.json", "report_sha256": "3674ddfe6dd6f089f89f5d64770b24675ee07d65a1ed18e96d94b37a7187ea6c", "ok": true, "stable": true, "source_sha256": "5b9498c5b791c0369cd723584c7fc16c34b1d848bfc481c1ca7a555065777c1b"},
+      {"id": "T-115", "status": "done", "verification_report": ".pm/quality-runs/quality-20261124-025033-014-0000.json", "report_sha256": "44a222820a23be8cdfcdccb832c08c8448196fb4834fedd1c51d49cd4d30c940", "ok": true, "stable": true, "source_sha256": "24cd25448de687226656009ada51e46cdd3164280f1b3cba1fa87aa6abc972d7"},
+      {"id": "T-116", "status": "done", "verification_report": ".pm/quality-runs/quality-20261124-032303-800-0000.json", "report_sha256": "23e675406c3b6e93427b2fd47c948b78dfc06d2bc67535703fcc3bbc52351635", "ok": true, "stable": true, "source_sha256": "127d64fd4d9805aa65317a044be7e72f11a3e8d71fdaab57a3b8301d0660f5eb"},
+      {"id": "T-117", "status": "done", "verification_report": ".pm/quality-runs/quality-20261124-035638-044-0000.json", "report_sha256": "c245fc54208f181559dc5c4e43c71721700c4a76ce7c703ea98f0ff951bad641", "ok": true, "stable": true, "source_sha256": "fdb22d5c202662250f79d007943b7175c03665b93f345590d7c4bbdea23f8734"},
+      {"id": "T-118", "status": "done", "verification_report": ".pm/quality-runs/quality-20261124-042922-644-0000.json", "report_sha256": "9e7bb72df87c438fbd939891b6d462c9d2f7650d0fb08a36a569acaab4da765a", "ok": true, "stable": true, "source_sha256": "f5734c1bd86c6a938acbb580c4453a8aae16102ae33b2fa09a228d6c3f62a8f7"},
+      {"id": "T-119", "status": "done", "verification_report": ".pm/quality-runs/quality-20261124-035638-044-0000.json", "report_sha256": "c245fc54208f181559dc5c4e43c71721700c4a76ce7c703ea98f0ff951bad641", "ok": true, "stable": true, "source_sha256": "fdb22d5c202662250f79d007943b7175c03665b93f345590d7c4bbdea23f8734"},
+      {"id": "T-120", "status": "done", "verification_report": ".pm/quality-runs/quality-20261124-060450-820-0000.json", "report_sha256": "e8beee8fa30388582be20e3489e9253ac361f677fc63ed9c0f22f56693601da7", "ok": true, "stable": true, "source_sha256": "67d8b79d66359d3b4a9d15615e330738f1508d5db64852e62f8efdfcc19ca406"},
+      {"id": "T-121", "status": "done", "verification_report": ".pm/quality-runs/quality-20261124-060450-820-0000.json", "report_sha256": "e8beee8fa30388582be20e3489e9253ac361f677fc63ed9c0f22f56693601da7", "ok": true, "stable": true, "source_sha256": "67d8b79d66359d3b4a9d15615e330738f1508d5db64852e62f8efdfcc19ca406"},
+      {"id": "T-122", "status": "in_progress（待主控验收）", "verification_report": "", "note": "本任务；主控核验后置 done 并开启 phase-structure-intelligence gate。"}
+    ]
+  },
+
+  "gates": {
+    "phase_structure_intelligence": "未开启（.pm/orchestration-state.json gates 中无该键；按任务约定由主控以本报告开启）",
+    "existing_gates_all_passed": true
+  },
+
+  "four_capabilities": {
+    "real_case": {
+      "evidence": ["docs/evidence/structure-ecommerce-intelligence.md", "docs/evidence/structure-ecommerce-intelligence.json"],
+      "verdict": "pass",
+      "numbers": {
+        "wecomTools_symbols_before_after": [0, 233],
+        "wecomTools_parsed": "14/14",
+        "workbench_app_js_symbols_before_after": [0, 1302],
+        "workbench_app_js_static_edges_before_after": [0, 1187],
+        "hubs_direct_transitive": {"outageAlarm.js": [48, 450], "browserGate.js": [53, 410], "jstAnalysis.js": [54, 372], "pddBackendDaily.js": [79, 273]},
+        "risk_plan_high_medium_low": [500, 82, 617],
+        "recommendations": 216,
+        "review_items": 1300,
+        "batch_rows": 1199,
+        "counts": {"parsed": 973, "zero-symbol": 50, "zero-edge": 14, "dynamic-only": 0, "unsupported": 0, "excluded": 0, "deleted": 0, "degraded": 0, "unknown": 162},
+        "cold_build_ms": 10781,
+        "analysis_cold_p50_p95_ms": [399.53, 416.376],
+        "analysis_hot_p50_p95_ms": [0.033, 0.063],
+        "db_opens_snapshots": [7, 7]
+      }
+    },
+    "exploration_closure": {
+      "evidence": ["src/ledger/event.ts（structure.queried 追加尾部）", "src/ledger/views.ts（structure_queries/explored_files 投影）", "src/memory/brief.ts（exploredFiles 取投影）", "test/integration/structure-query-evidence.test.ts", "docs/evidence/structure-ecommerce-intelligence.json#exploreClosure"],
+      "assertions_all_true": ["ledgerHasFileEvents", "exploredGrew", "warningCleared", "idempotentDuplicate", "revisionChanged", "staleListed", "warningReappeared"],
+      "behavior": "文件级查询写事件并按 revision 绑定；exploredFiles 只由当前 revision 的 file 粒度事件投影推导；符号级查询不计覆盖；revision 变化旧证据失效、warning 复现；同键同参 duplicate=true。"
+    },
+    "risk_driven_gate": {
+      "evidence": ["src/structure/risk.ts", "src/gate/types.ts（structureEvidenceSchema/untrustedReviewItems/policyEffect）", "src/gate/verdict.ts（structureEffects）", "src/gate/verify.ts（opt-in structure/review_items）", "test/integration/verify-hardening.test.ts", "test/redteam/verify-hardening.test.ts"],
+      "behavior": "strict 下未处理的高风险 manual-review 盲点或 uncoveredHighRisk 非空阻止；advisory 只进 warnings；结构证据不产 evidence_id、不替代执行证据；调用方自报复核只计 untrustedReviewItems，伪造 handled:true 仍 blocked。"
+    },
+    "batch_cache": {
+      "evidence": ["src/structure/analysis.ts（structureAnalysisCacheKey/增量缓存）", "src/structure/store.ts", "scripts/bench-structure-analysis.ts", "test/benchmark/structure-analysis.bench.ts", "test/unit/structure-analysis.test.ts"],
+      "behavior": "一次 GraphStore.open/snapshot 产出批量结果；缓存键含 revision+touched+maxDepth+排除集+内容哈希等；revision 变化失效；文件级查询不增加 DB open（opens=snapshots=1）。",
+      "t119_fixture_ms": {"S_418": {"cold_build": 300.0, "analysis_cold_p50_p95": [6.995, 15.917], "analysis_hot_p50_p95": [0.009, 0.026]}, "M_1199": {"cold_build": 818.1, "analysis_cold_p50_p95": [40.54, 53.51], "analysis_hot_p50_p95": [0.007, 0.028]}, "L_4850": {"cold_build": 2480.9, "analysis_cold_p50_p95": [1297.7, 1483.1], "analysis_hot_p50_p95": [0.021, 0.056]}}
+    }
+  },
+
+  "docs_closure": {
+    "README.md": "新增「结构智能与风险驱动验收（M14 / ADR-010）」节（文件级 outline/impact、九类分类、单快照批量、提取增强、风险分级、opt-in Gate 结构证据与边界），并在文档索引加入 ADR-010 与结构智能参考链接。",
+    "docs/usage.md": "新增「结构智能使用（M14 / ADR-010）」节：文件级查询与留痕、批量分析与风险计划入口、track 的 with_structure_risk、verify 的 structure:true/review_items、strict/advisory 语义；明确七工具 schema/CLI 未开放这些参数（服务层入口）。",
+    "docs/limitations.md": "新增「结构智能边界（M14 / ADR-010）」：静态分析≠业务语义正确、结构覆盖≠测试覆盖完整、人工复核已处理通道未设计、错误码仅会话级、预算有界、zero-symbol 50 含 49 个 vite 时间戳 .mjs、批量 1199 超集、7m43s 口径不可比、符号粒度不可对齐 probe、闭包深度有界、无 GPU/云依赖且不执行被分析源码。",
+    "docs/structure-intelligence.md": "新增 §1.5 Gate 接入语义（structure/warnings/untrustedReviewItems/opt-in/strict 边界）、§7 G1 口径修正与 F1 预算/F2 错误码、§8 最终验收对账指针。",
+    "docs/evidence/structure-ecommerce-intelligence.md": "追加 §9 最终对账段（只引用既有数字，不篡改）。",
+    "docs/evidence/structure-intelligence-final-acceptance.json": "本文件：12 任务证据链、四项能力、审计、矩阵与边界。"
+  },
+
+  "audits": {
+    "snapshot_codebase": {"path": ".pm/snapshots/snap-20261124-061436.json", "files": 441, "lines": 150611, "test_files": 136, "skip_marks": 12, "index_coverage": "0%（0/436 源文件有用途注解）"},
+    "audit_structure": {
+      "result": "无硬性失败；⚠️ 项：F-014 无 entry_files（既有）、M14 重构占比 8%<20%、churn 热点（service.ts/cli.ts/mcp.ts/tool-catalog.ts/docs/usage.md）、复杂度预算超限（含 docs/evidence/*.json 与 src/surface/service.ts）、索引覆盖率 0%、git 变更 166 文件未被会话内容证据覆盖（含本次 docs 编辑，待主控记录会话）。",
+      "disposition": "记录为里程碑收尾观测；无新增缺陷需要本任务修复。"
+    },
+    "audit_security": {
+      "new_findings": 9,
+      "open_findings_total": 9,
+      "verified": "逐行核实全部为静态守卫误报：SEC-058 views.ts:1214 的 WHERE 子句为固定字面量、值用 ? 绑定；SEC-059/060/061 为 blind-spot 检测代码比较标识符文本 eval/Function；SEC-057/062/063/064/065 为 benchmark/测试夹具中的合成源码字符串或红队陷阱 payload，均不被执行。",
+      "disposition": "建议主控 resolve_finding accepted 并留 note（test/** 合成哨兵 5 处、src 静态守卫误报 4 处）；不得静默删除或改写扫描器。"
+    },
+    "audit_license": {
+      "project_license": "MIT",
+      "dependencies": "直接 6 + 传递 90；全部 MIT/Apache-2.0/BSD/ISC/Unlicense，无 copyleft 冲突",
+      "gpl_headers": "未发现",
+      "provenance": "暂无来源登记"
+    }
+  },
+
+  "quality_matrix": {
+    "report": ".pm/quality-runs/quality-20261124-061716-554-0000.json",
+    "report_sha256": "8a84df4cf9db3043d43728d6b43ce65919a4785a21ea1da1efaf56f995339017",
+    "kinds": ["typecheck", "build", "test", "coverage"],
+    "ok": true,
+    "source_fingerprint_sha256": "a41eec92483dd3f20047d7dc76e1d7646190a807fc9bd2ddecec1885ee681763",
+    "source_files": 440,
+    "source_bytes": 70740443,
+    "source_stable": true,
+    "results": {
+      "root_test": {"status": "passed", "tests": 22, "failed": 0, "skipped": 0, "coverage": {"lines_pct": 65.33, "branches_pct": 80.94, "functions_pct": 61.68}},
+      "root_coverage": {"status": "passed", "tests": 1194, "passed": 1193, "failed": 0, "skipped": 1, "coverage": {"lines_pct": 95.36, "branches_pct": 83.52, "functions_pct": 95.2}},
+      "root_typecheck": {"status": "passed", "exit_code": 0},
+      "root_build": {"status": "passed", "exit_code": 0},
+      "scripts_test": {"status": "passed", "tests": 22, "failed": 0},
+      "scripts_typecheck": {"status": "passed", "exit_code": 0}
+    },
+    "coverage_thresholds": {"lines_min": 90, "branches_min": 80, "actual_lines": 95.36, "actual_branches": 83.52},
+    "check_docs": "npm run check-docs → Generated tool catalog is current.",
+    "tree_note": "本 JSON 在全量矩阵之后写入（docs-only 新增），会改变下一次源码指纹；按任务约定由主控按当前树重跑一次矩阵。矩阵结果本身对当前源码/文档状态成立。"
+  },
+
+  "register_feature": {
+    "id": "F-033",
+    "name": "结构智能：文件级探查证据/批量分析/CJS IIFE 提取/风险驱动验收（M14 / ADR-010）",
+    "module": "structure-intelligence",
+    "status": "implemented",
+    "entry_files_count": 15,
+    "test_files_count": 11
+  },
+
+  "boundaries_and_non_overclaim": [
+    "静态分析≠业务语义正确：九类分类/指标/riskScore 是覆盖口径与启发式输入，不证明代码正确。",
+    "结构覆盖≠测试覆盖完整：Gate 只记录结构覆盖证据，不据此判定 done/approve/cutover，不产生 evidence_id。",
+    "人工复核「已处理」通道未设计：high 文件存在 manual-review 项且开 strict 即阻止，无持久化已处理载体。",
+    "QUERY_REVISION_MISMATCH/EVIDENCE_STALE 等 STRUCTURE_* 错误码目前主要作会话级信号，账本/Store 权威消费待后续。",
+    "真实案例 zero-symbol 50 含 49 个未被 scan_ignore 覆盖的 vite 时间戳 .mjs；批量 1199 行为超集（418 子集已对照）。",
+    "7分43秒与一次快照口径不同，不承诺提速倍数；无 GPU/云依赖，不执行被分析源码。",
+    "未解决语义边界已在 docs/limitations.md 与 docs/structure-intelligence.md 明示。"
+  ],
+
+  "orchestrator_next_steps": [
+    "核验本报告与 docs/evidence/structure-intelligence-final-acceptance.json。",
+    "置 T-122 done 并以最新质量报告 verify。",
+    "以本报告开启 phase-structure-intelligence gate。",
+    "对 9 个 open 安全 findings 按 verified 结论 resolve_finding accepted 留 note（或要求修复）。",
+    "按当前树重跑一次全量矩阵（本 JSON 为矩阵后 docs-only 追加）。"
+  ]
+}

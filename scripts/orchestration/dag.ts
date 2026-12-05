@@ -84,7 +84,7 @@ export interface ScheduleInput {
   runtime: RuntimeState;
   sessions: SessionObservation[];
   now: number;
-  maxConcurrency: number;
+  maxConcurrency: number | null;
   leaseTimeoutMs?: number;
 }
 
@@ -189,7 +189,7 @@ export function taskPrompt(task: TaskSnapshot, recovery = false): string {
 export function schedule(input: ScheduleInput): Action[] {
   const { tasks: taskList, plan, runtime, now } = input;
   validatePlan(plan, taskList);
-  if (!Number.isFinite(now) || !Number.isInteger(input.maxConcurrency) || input.maxConcurrency < 1 || input.maxConcurrency > 8) throw new Error('Invalid scheduler concurrency or clock');
+  if (!Number.isFinite(now) || (input.maxConcurrency !== null && (!Number.isInteger(input.maxConcurrency) || input.maxConcurrency < 1))) throw new Error('Invalid scheduler concurrency or clock');
   const leaseTimeout = input.leaseTimeoutMs ?? 30 * 60_000;
   if (!Number.isFinite(leaseTimeout) || leaseTimeout < 0) throw new Error('Invalid lease timeout');
   const tasks = new Map(taskList.map(task => [task.id, task]));
@@ -261,7 +261,7 @@ export function schedule(input: ScheduleInput): Action[] {
       continue;
     }
     if (task.status !== 'in_progress' && task.status !== 'todo' && task.status !== 'backlog') continue;
-    if (used >= input.maxConcurrency || groups.size > 0 || (entry.mutex_group && used > 0)) {
+    if ((input.maxConcurrency !== null && used >= input.maxConcurrency) || groups.size > 0 || (entry.mutex_group && used > 0)) {
       actions.push({ kind: 'blocked', task_id: task.id, reason: 'Concurrency or integration mutex capacity reached' });
       continue;
     }

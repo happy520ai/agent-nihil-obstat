@@ -164,7 +164,7 @@ X = {
   cluster_epoch,
   commit_index,
   view_digest,          // viewDigest(entries) at commit_index
-  candidate_fingerprints: [   // 排序后取前 K（K=min(1024, budget.max_candidates)）
+  candidate_fingerprints: [   // 排序后取前 K（K=min(1024, 候选集全量条数)；与 budget 无关，见 §18.2）
     { record_ref, content_hash, fact_key, status }
   ],
   failed_nodes,
@@ -174,6 +174,7 @@ X = {
 - 摘要输入**不含**自由文本内容，避免无界与敏感外泄（满足 T-124「副本摘要不能混合无界」）。
 - 副本必须能用本地投影重算同一摘要；QUORUM 比较只比 `evidence_digest` + `commit_index`，不比未截断的全量内容。
 - `candidate_fingerprints` 排序固定：`record_ref` 字典序；同 `record_ref` 取 `content_hash` 字典序，保证确定性。
+- **摘要覆盖范围与 `budget` 无关**：本节原文写的 `K=min(1024, budget.max_candidates)` 是笔误，正确规则是 `K=min(1024, 候选集全量条数)`。`budget.max_candidates` 约束的是答案返回的候选条数，不是摘要覆盖范围。裁决与理由见 [§18](#18-实现勘误2026-12-04-收口摘要覆盖范围以下以实现为准)。
 
 ### 5.3 不一致与 partial/unknown
 
@@ -388,3 +389,58 @@ export interface ReplicaTransport {
 | §10 策略存放 | `<root>/.ano/cluster/policy.json` | 策略为注入/本地对象（`createDefaultClusterPolicy`/`loadClusterPolicy`），默认审计落 `<root>/.ano/cluster/audit.jsonl`；不默认读取固定 policy 文件 |
 
 补充事实：`REPLICA_EVENT_CONFLICT`（同序号异哈希/分叉）、`REPLICA_CORRUPT_EVENT`（事件行损坏，零写）、`REPLICA_CURSOR_INVALID`（cursor 与事件不一致）、`CLUSTER_EPOCH_MISMATCH`（epoch 不一致，含响应侧 epoch 与请求不符）、`REPLICA_NOT_AUTHORIZED`/`SCOPE_DENIED`/`EGRESS_FORBIDDEN`、`REPLICA_RESUME_EXHAUSTED`（缺段续传耗尽）均为已实现并已有测试覆盖的拒绝码。红队覆盖见 `test/redteam/distributed-probe-boundary.test.ts`（14 条）与 `test/integration/replica-chaos.test.ts`（11 条）；同语义实测见 `docs/evidence/distributed-probe-benchmark.md`。
+
+## 18. 实现勘误（2026-12-04 收口，摘要覆盖范围，以下以实现为准）
+
+本节记录 ADR 正文与当前实现之间的一处**语义性**不一致，并明确裁决方向。与 §17 不同：§17 记录的是设计期命名差异，本节记录的是**同一语义被写成了两种不同规则**。凡本节与正文冲突处，以本节和 `src/memory/` 为准。
+
+### 18.1 冲突点：§5.2 的 K 值
+
+§5.2 正文写：
+
+```
+candidate_fingerprints: [   // 排序后取前 K（K=min(1024, budget.max_candidates)）
+```
+
+即摘要覆盖的指纹条数应随 `budget.max_candidates` 变化（默认 16）。但实现固定使用 `PROBE_EVIDENCE_DIGEST_MAX_RECORDS = 1024`（`src/memory/probe-contract.ts`），**与 `budget` 无关**：无论请求预算多大，摘要都取排序后全部至多 1024 条指纹。
+
+### 18.2 裁决：正文文字有误，实现（固定 1024 全覆盖）是正确的
+
+**摘要覆盖范围必须保持 100%，不得按 `budget.max_candidates` 截断。**
+
+理由（由具名人工于 2026-12-04 判定）：若摘要只覆盖请求预算内的指纹，则**请求域之外的事实分歧不再被检测**——摘要相同不再蕴含「两副本视图一致」。这会使副本分歧静默漏过 QUORUM 判定，直接损害工程任务质量：模型上下文出现遗漏、任务目标漂移、前后颗粒度无法持续对齐。
+
+因此 §5.2 的 `K=min(1024, budget.max_candidates)` 是**正文笔误**，正确规则是：
+
+```
+K = min(1024, 候选集全量条数)      // 与 budget 无关；截断上限恒为 1024
+```
+
+`budget.max_candidates` 约束的是**答案返回的候选条数**（`probe()` 的 `max_candidates` 截断），与**摘要的覆盖范围**是两个独立概念。正文把二者混写在一起，是本节勘误的对象。
+
+### 18.3 对实现的约束
+
+- 实现**保持**固定 1024 覆盖，不得改为按 `budget` 截断——不得以「让 ADR 文字与实现一致」为由反向修改实现。
+- 任何性能优化**不得**以缩小摘要覆盖范围为代价。「只哈希 `required_facts` 可达的记录」「只哈希答案会返回的记录」这类方案一律被本节否决，即使它能让延迟下降一个数量级。
+- 允许优化的是**读取与传输**，不是**哈希覆盖**：摘要输入本就只有 `{record_ref, content_hash, fact_key, status}` 四个字段，无需为此物化候选的全部列；摘要结果可按提交点缓存；摘要排序键可用等价的字段比较替代逐条 `canonicalJson`。这些都不改变被哈希的记录集合，因而不改变摘要字节。
+
+### 18.4 摘要输入的既有不变式（重申）
+
+- 摘要输入**不含**自由文本内容，避免无界与敏感外泄（§5.2 第一条要点，继续有效）。
+- 副本必须能用本地投影重算同一摘要；QUORUM 比较只比 `evidence_digest` + `commit_index`，不比未截断的全量内容（§5.2 第三条要点，继续有效）。
+- `candidate_fingerprints` 排序固定：`record_ref` 字典序；同 `record_ref` 取 `content_hash` 字典序，保证确定性（§5.2 第三条要点，继续有效）。
+- 本节只改「K 随不随 budget 变」这一点，**不改**排序规则、不改输入字段、不改摘要算法族（仍为 `sha256(canonicalJson(...))`）。
+
+### 18.5 传输载荷不变式（2026-12-04 具名裁决）
+
+**副本 query 响应的载荷内容不得改变。**
+
+理由（由具名人工于 2026-12-04 判定）：改变传输内容等价于改变副本可见的证据面，会削弱跨副本的可比性与上下文完整性；若将来确需改变载荷，**只能在既有脏数据/敏感信息清洗流程（§9、`filterEventsForReplica` 的 `redact` / `hash-only` / `deny` 策略）之后进行**，不得以性能为由直接裁剪原始候选集。
+
+因此：
+
+- 副本响应必须继续携带**全量**候选与关系，与优化前逐字节相同（包括正文、锚点、限定符等全部字段）。
+- **不得**以「只传答案需要的记录」「只传指纹不传正文」「只传受治理事实」等方式缩减载荷，即使这能让延迟下降一个数量级。
+- **不得**按 `eligibility` 过滤载荷：`legacy_unreviewed` 记录是合法证据的一部分（它们是未审阅的受治理事实，不是脏数据），把它们排除会改变跨副本比对集合。
+- 允许优化的是**如何计算**这些载荷（缓存、索引下推、等价的键构造），不是**载荷里有什么**。等价性的验收方式是：优化前后 worker 响应的序列化字节逐字节相同。
+

@@ -42,11 +42,19 @@ const scenario = (name: string): Scenario => {
   return found;
 };
 
-test('PY-01 accepted ADR-014 stays registered in the public snapshot', async () => {
+test('PY-01 accepted ADR-014 preserves the ADR-013 accepted baseline', async () => {
   const adr = await readFile(new URL('docs/adr/ADR-014-python-language-pack.md', root), 'utf8');
   assert.match(adr, /状态：\*\*已接受\*\*/u);
-  assert.match(adr, /具名审阅人：project owner/u);
-  assert.match(adr, /ADR-014/u);
+  assert.match(adr, /具名审阅人：陈炯炯/u);
+  for (const file of ['README.md', 'AGENTS.md']) {
+    const doc = await readFile(new URL(file, root), 'utf8');
+    assert.match(doc, /M22 与 M23 都已关闭/u);
+    assert.match(doc, /M23 为最后一个产品里程碑/u);
+    assert.match(doc, /新里程碑需具名人工批准/u);
+    assert.match(doc, /ADR-014/u);
+  }
+  const previous = await readFile(new URL('docs/adr/ADR-013-personal-project-brain.md', root));
+  assert.equal(createHash('sha256').update(previous).digest('hex'), 'ee7d5d98eb5ccb844cd4e5e8fcc882c999e9b51e9437f63c9d29666fc58dd8a3');
   const registration = JSON.parse(await readFile(new URL('docs/m23-registration.json', root), 'utf8')) as { tasks: Array<{ key: string }> };
   assert.deepEqual(registration.tasks.map((entry) => entry.key), Array.from({ length: 12 }, (_, i) => `PY-${String(i + 1).padStart(2, '0')}`));
 });

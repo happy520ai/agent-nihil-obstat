@@ -17,6 +17,7 @@ import {
   CLIENT_IDS,
   type ClientDescriptor,
   type ClientId,
+  type ClientUiSurfaceMetadata,
   type ConfigCandidate,
   type ConfigFormat,
   type ConfigScope,
@@ -56,6 +57,44 @@ function candidate(
 }
 
 /**
+ * M25/T-203: no documented host UI surface. This is the explicit `none` label,
+ * not a measurement and not a claim that the host has no UI at all.
+ */
+const NO_UI_SURFACE: ClientUiSurfaceMetadata = {
+  status: 'none',
+  surfaces: [],
+  limitations: [
+    'no documented ANO host UI surface for this client; the independent UI resolver falls back by product form and interface evidence',
+    'an absent UI declaration is not a runtime measurement of the host UI',
+  ],
+};
+
+/**
+ * M25/T-203: the only documented host UI surface in current scope. ZCode's
+ * plugin manifest (`ui.surfaces`) and MCP Apps `ui://` resource document a
+ * session sidepanel for Desktop local workspaces; nothing is measured here.
+ */
+const ZCODE_SESSION_PANEL_UI_SURFACE: ClientUiSurfaceMetadata = {
+  status: 'documented',
+  surfaces: [
+    {
+      kind: 'zcode-session-panel',
+      status: 'documented',
+      source: 'zcode-official-plugin-docs:ui.surfaces + MCP Apps ui:// resource',
+      limitations: [
+        'documented only; no runtime measurement of the ZCode panel exists in this repository',
+        'documented scope is the ZCode Desktop local-workspace session sidepanel; editor-docked, web, mobile and remote-workspace panels are not claimed',
+        'a documented panel never upgrades ANO MCP, coreVerdict or the nine capability layers',
+      ],
+    },
+  ],
+  limitations: [
+    'documented but unmeasured: the UI verdict stays degraded/assumed until a real host runtime measurement is recorded',
+    'the panel is a presentation surface only; it performs no writes and grants no authorization',
+  ],
+};
+
+/**
  * Declared sources only. Every entry is a probe candidate, not a verified
  * fact; local verification stays `unverified` until a real probe runs.
  *
@@ -79,6 +118,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
     ],
     rulePaths: ['CLAUDE.md'],
     notes: ['cloudcode is reported under claude-code with alias=cloudcode'],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['cli'],
     interfaceCarriers: ['mcp', 'rules'],
     officialSources: ['https://code.claude.com/docs'],
@@ -108,6 +148,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'T-101 修正：补齐工作区 `.mcp.json` 候选与仓库级 `.github/` 指令路径（E1）',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['ide-plugin', 'cli', 'cloud-service'],
     interfaceCarriers: ['mcp', 'rules'],
     officialSources: [
@@ -131,6 +172,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
     ],
     rulePaths: ['.cursorrules', '.cursor/rules'],
     notes: [],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['editor'],
     interfaceCarriers: ['mcp', 'rules'],
     officialSources: ['https://cursor.com/docs'],
@@ -148,6 +190,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
     configCandidates: [candidate('~/.codex/config.toml', 'user', 'toml', 'mcp_servers.ano')],
     rulePaths: ['AGENTS.md'],
     notes: [],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['cli'],
     interfaceCarriers: ['mcp', 'rules'],
     officialSources: ['https://developers.openai.com/codex/cli/'],
@@ -165,6 +208,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       '全局 `mcp.json` 目录未公开，不声明 user 候选、不猜路径',
       '初始 verdict=unverified：接口已公开核实（E1），未实测',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['editor', 'cloud-service'],
     interfaceCarriers: ['mcp'],
     officialSources: ['https://www.trae.ai/', 'https://docs.trae.cn/', 'https://work.trae.ai'],
@@ -188,6 +232,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：编辑器 + CLI + SDK + 云端 App；CLI `agy` 与配置路径待核实',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['editor', 'cli', 'cloud-service'],
     interfaceCarriers: ['mcp', 'plugin', 'cli'],
     officialSources: [
@@ -208,6 +253,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：云端服务（cloud-only），无本地 MCP/配置接口；不生成本地配置',
       '初始 verdict=unverified：未实测，云端能力不冒充本地接管',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['cloud-service'],
     interfaceCarriers: ['none'],
     officialSources: ['https://replit.com/site/agent', 'https://docs.replit.com/replitai/agent'],
@@ -229,6 +275,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：IDE 插件 + CLI；配置路径待核实',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['ide-plugin', 'cli'],
     interfaceCarriers: ['mcp'],
     officialSources: ['https://cline.bot/', 'https://docs.cline.bot/mcp/mcp-overview'],
@@ -252,6 +299,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：IDE 插件 + CLI；配置路径待核实',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['ide-plugin', 'cli'],
     interfaceCarriers: ['mcp', 'cli'],
     officialSources: ['https://kilo.ai/', 'https://github.com/Kilo-Org/kilocode'],
@@ -272,6 +320,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：CLI + 桌面 App + 云端 Portal；配置为 YAML，v1 配置读写仅支持 json/toml，暂不声明 configCandidate',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['cli', 'desktop-app', 'cloud-service'],
     interfaceCarriers: ['mcp', 'rules', 'cli'],
     officialSources: [
@@ -295,6 +344,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'T-101 修正：补配置候选；接口按 E1 记录但能力层未握手，绝不 validated',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['agent-framework', 'cli', 'desktop-app'],
     interfaceCarriers: ['mcp', 'plugin'],
     officialSources: [
@@ -319,6 +369,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：编辑器；settings 文件路径官方未明示，待核实',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['editor'],
     interfaceCarriers: ['mcp'],
     officialSources: ['https://zed.dev/', 'https://zed.dev/docs/ai/mcp'],
@@ -335,6 +386,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：IDE 插件 + 云端 Agent；无公开 MCP 接口（待核实），不冒充本地接管',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['ide-plugin', 'cloud-service'],
     interfaceCarriers: ['none'],
     officialSources: ['https://www.tabnine.com/', 'https://docs.tabnine.com/'],
@@ -361,6 +413,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'T-101 修正：CLI 主名 kiro→kiro-cli（E1），kiro 保留为待核实旧名',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['ide-plugin', 'cli', 'cloud-service'],
     interfaceCarriers: ['mcp', 'cli', 'rules'],
     officialSources: ['https://aws.amazon.com/q/developer/', 'https://kiro.dev/docs/cli'],
@@ -377,6 +430,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：IDE 插件；无公开 MCP 接口（待核实），配置在 IDE 设置内，不冒充本地接管',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['ide-plugin'],
     interfaceCarriers: ['none'],
     officialSources: ['https://www.jetbrains.com/ai/', 'https://www.jetbrains.com/help/ai-assistant/'],
@@ -393,6 +447,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：IDE 插件（VS Code/JetBrains）；无公开 MCP 接口（待核实），不冒充本地接管',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['ide-plugin'],
     interfaceCarriers: ['none'],
     officialSources: [
@@ -426,6 +481,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'T-101 修正：CLI 主名 qoder→qodercn（E1），qoder 保留为待核实歧名',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['ide-plugin', 'editor', 'cli'],
     interfaceCarriers: ['mcp', 'rules', 'cli'],
     officialSources: [
@@ -452,6 +508,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：IDE + IDE 插件 + CLI；配置路径待核实；企业/云权限限制明示',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['editor', 'ide-plugin', 'cli'],
     interfaceCarriers: ['mcp', 'cli', 'rules'],
     officialSources: ['https://comate.baidu.com/zh', 'https://cloud.baidu.com/doc/COMATE/'],
@@ -469,6 +526,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'public interface pending verification (T-084); no config path assumed',
       'measured facts and configuration facts are recorded separately',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['editor', 'agent-framework', 'cli', 'cloud-service'],
     interfaceCarriers: ['mcp', 'cli'],
     officialSources: ['https://qoder.com/', 'https://docs.qoder.com/cli/mcp-servers', 'https://docs.qoder.com/'],
@@ -494,6 +552,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'ADR-008 §3：IDE + IDE 插件 + CLI；`cbc` 是 CLI 命令别名，不是 ClientId 别名',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['editor', 'ide-plugin', 'cli'],
     interfaceCarriers: ['mcp', 'cli', 'rules'],
     officialSources: ['https://www.codebuddy.cn/', 'https://www.codebuddy.ai/', 'https://copilot.tencent.com/ide/'],
@@ -517,6 +576,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       '本机未发现 dsh 可执行与 $DSH_HOME（待核实）；配置载体为 Cordis cordis.patch.yml',
       'ACP/SDK 握手不得当作 ANO MCP 七工具验证',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['agent-framework', 'cli', 'desktop-app', 'web-ui'],
     interfaceCarriers: ['cordis', 'mcp', 'acp', 'sdk', 'cli'],
     officialSources: [
@@ -542,6 +602,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
     ],
     rulePaths: ['AGENTS.md'],
     notes: [],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['cli'],
     interfaceCarriers: ['mcp', 'rules'],
     officialSources: [],
@@ -558,6 +619,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'identity or interface unclear: probe declared public sources only',
       'never guess paths, never fabricate an adapter, never validate',
     ],
+    uiSurface: NO_UI_SURFACE,
     productForms: ['unknown'],
     interfaceCarriers: [],
     officialSources: [],
@@ -583,6 +645,7 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'user-level configuration is read-only for clients; never modified',
       'host capability was proven degraded by T-055',
     ],
+    uiSurface: ZCODE_SESSION_PANEL_UI_SURFACE,
     productForms: ['cli'],
     interfaceCarriers: ['mcp', 'rules'],
     officialSources: [],

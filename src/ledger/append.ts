@@ -20,6 +20,7 @@ const batchEndSchema = z.object({
 
 export interface ScannedSegment {
   events: LedgerEvent[];
+  rawEventLines: Buffer[];
   committedBytes: number;
   ignoredTail: boolean;
 }
@@ -83,27 +84,35 @@ export function segmentDirectorySignature(directory: string): string {
  */
 export function scanSegment(bytes: Buffer): ScannedSegment {
   const events: LedgerEvent[] = [];
+  const rawEventLines: Buffer[] = [];
   let offset = 0;
   let committed = 0;
-  let active: { id: string; expected: number; events: LedgerEvent[]; raw: string } | undefined;
-  const lines = bytes.toString('utf8').split(/(?<=\n)/);
-  for (const rawLine of lines) {
-    if (rawLine === '') continue;
-    if (!rawLine.endsWith('\n')) break;
+  let active: { id: string; expected: number; events: LedgerEvent[]; rawEventLines: Buffer[]; checksum: ReturnType<typeof createHash> } | undefined;
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  while (offset < bytes.length) {
+    const newline = bytes.indexOf(0x0a, offset);
+    if (newline < 0) break;
+    const rawLineBytes = bytes.subarray(offset, newline + 1);
+    let rawLine: string;
+    try { rawLine = decoder.decode(rawLineBytes); }
+    catch { throw new LedgerIntegrityError(`Invalid UTF-8 in committed ledger line at byte ${offset}`); }
     const line = normalizeLineEnding(rawLine);
-    const lineBytes = Buffer.byteLength(rawLine);
+    const lineBytes = rawLineBytes.length;
     let value: unknown;
     try {
       value = JSON.parse(line);
     } catch {
-      break;
+      if (active) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: invalid JSON at byte ${offset}`);
+      if (committed === offset) break;
+      throw new LedgerIntegrityError(`Invalid JSON in committed ledger line at byte ${offset}`);
     }
 
     const event = ledgerEventSchema.safeParse(value);
     if (active) {
       if (event.success) {
         active.events.push(event.data);
-        active.raw += line;
+        active.rawEventLines.push(Buffer.from(rawLineBytes));
+        active.checksum.update(line);
         offset += lineBytes;
         continue;
       }
@@ -112,9 +121,10 @@ export function scanSegment(bytes: Buffer): ScannedSegment {
       if (end.data.batch_id !== active.id || end.data.event_count !== active.expected || active.events.length !== active.expected) {
         throw new LedgerIntegrityError(`Corrupt batch ${active.id}: header and end disagree on event count`);
       }
-      const checksum = createHash('sha256').update(active.raw).digest('hex');
+      const checksum = active.checksum.digest('hex');
       if (checksum !== end.data.checksum) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: checksum mismatch`);
       events.push(...active.events);
+      rawEventLines.push(...active.rawEventLines);
       offset += lineBytes;
       committed = offset;
       active = undefined;
@@ -123,13 +133,14 @@ export function scanSegment(bytes: Buffer): ScannedSegment {
 
     if (event.success) {
       events.push(event.data);
+      rawEventLines.push(Buffer.from(rawLineBytes));
       offset += lineBytes;
       committed = offset;
       continue;
     }
     const begin = batchBeginSchema.safeParse(value);
     if (begin.success) {
-      active = { id: begin.data.batch_id, expected: begin.data.event_count, events: [], raw: '' };
+      active = { id: begin.data.batch_id, expected: begin.data.event_count, events: [], rawEventLines: [], checksum: createHash('sha256') };
       offset += lineBytes;
       continue;
     }
@@ -137,7 +148,7 @@ export function scanSegment(bytes: Buffer): ScannedSegment {
     if (end.success) throw new LedgerIntegrityError(`Corrupt batch ${end.data.batch_id}: end without begin`);
     throw new LedgerIntegrityError(`Unknown committed record at byte ${offset}`);
   }
-  return { events, committedBytes: committed, ignoredTail: committed < bytes.length };
+  return { events, rawEventLines, committedBytes: committed, ignoredTail: committed < bytes.length };
 }
 
 export function truncateSegmentFile(path: string, length: number): void {

@@ -99,6 +99,14 @@ M11 的 8 个客户端在 M12 中的处置：21 清单内 5 个复用并升级�
 7. 产品接口可能随时间变化；所有 E1 证据以 2026-11-23 核实时点为准。
 8. 跨 root 授权续接、移动目录身份续接、掉电持久性未验证（沿用 M10 结论）。
 
+## M25 UI surface 适配边界（T-203）
+
+- 24 个客户端均在 registry 中声明正交 UI surface 元数据；目前仅 ZCode Desktop 本地工作区会话侧栏有官方 UI Plugin/MCP Apps 文档依据。
+- UI surface 不是第十个能力层或 E10，不改变九层能力、coreVerdict 或现有接入计划；其他客户端默认降级到 browser-dashboard、mcp-only 或 none。
+- UI judgement 始终带 measured=false；文档证据上限为 degraded/assumed，不因 MCP/工具/配置成功升级为 validated。
+- 跨宿主“适配器”是证据与选路接口，不代替每个宿主的扩展机制；其他客户端必须逐个实测后才可提升。
+- 插件源码位于 `plugins/ano-dashboard`，人工安装和真实侧栏试用见 `docs/usage.md` 的 M25 小节。
+
 ## 5. 全 21 工具支持矩阵最终交付口径（T-102 收口）
 
 - **机器可读**：`docs/evidence/client-support-matrix.json`，schema `ano.client-support-matrix/1`，扩展为 21 工具（另列 M11 既有 `opencode`/`pi`/`zcode`，标注「非 21 清单既有项」）。

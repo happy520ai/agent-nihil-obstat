@@ -20,10 +20,29 @@ export interface UnresolvedSessionCheck {
   readonly check: string;
 }
 
+/** Cap for unmet checks; the highest-priority continuity data. */
+export const BRIEF_MAX_UNMET_CHECKS = 100;
+
+/** Additive report of how many unmet checks the projection had to cut. */
+export interface BriefUnmetTruncation {
+  readonly shown: number;
+  readonly total: number;
+}
+
 export interface SessionContinuity {
   readonly latest: SessionSummary | null;
   readonly recent: readonly SessionSummaryLine[];
   readonly unmet_checks: readonly UnresolvedSessionCheck[];
+  /**
+   * Additive: present exactly when the unmet_checks cap cut entries. `total`
+   * is the uncapped count so truncation is never silent.
+   */
+  readonly unmet_truncation?: BriefUnmetTruncation;
+  /**
+   * Additive: present exactly when a recent summary line's unmet_checks was
+   * capped. Aggregated across the shown recent lines.
+   */
+  readonly recent_unmet_truncation?: BriefUnmetTruncation;
 }
 
 function isSummary(value: unknown): value is SessionSummary {
@@ -64,7 +83,7 @@ export function buildSessionContinuity(
   for (const summary of summaries) {
     for (const task of summary.tasks) if (task.checkpoint) checkpointTasks.add(task.id);
   }
-  const unmet: UnresolvedSessionCheck[] = [];
+  const unmetAll: UnresolvedSessionCheck[] = [];
   for (const summary of [...summaries].reverse()) {
     for (const check of summary.unmet_checks) {
       const separator = check.indexOf(':');
@@ -73,19 +92,40 @@ export function buildSessionContinuity(
       const resolved = id === 'C1'
         ? items.every((file) => ownedFiles.has(file))
         : (id === 'C2' || id === 'C3') && items.every((task) => checkpointTasks.has(task));
-      if (!resolved) unmet.push({ host_session_id: summary.host_session_id, check });
+      if (!resolved) unmetAll.push({ host_session_id: summary.host_session_id, check });
     }
   }
-  return {
-    latest: summaries[0] ?? null,
-    recent: summaries.slice(0, 3).map((summary) => ({
+  // Cap the highest-priority continuity data before assembly; report the cut
+  // additively so a capped list is never mistaken for a complete one.
+  const unmetTruncation = unmetAll.length > BRIEF_MAX_UNMET_CHECKS
+    ? { shown: BRIEF_MAX_UNMET_CHECKS, total: unmetAll.length }
+    : undefined;
+  const unmet = unmetTruncation ? unmetAll.slice(0, BRIEF_MAX_UNMET_CHECKS) : unmetAll;
+  // Recent lines carry their own unmet checks; cap each line the same way and
+  // aggregate the cut so the recent section cannot grow unboundedly either.
+  let recentShown = 0;
+  let recentTotal = 0;
+  let recentTruncated = false;
+  const recent = summaries.slice(0, 3).map((summary) => {
+    const lineUnmet = summary.unmet_checks;
+    recentTotal += lineUnmet.length;
+    const capped = lineUnmet.length > BRIEF_MAX_UNMET_CHECKS;
+    if (capped) recentTruncated = true;
+    recentShown += Math.min(lineUnmet.length, BRIEF_MAX_UNMET_CHECKS);
+    return {
       host_session_id: summary.host_session_id,
       ended_at: summary.ended_at,
       files_changed_count: summary.files_changed_count,
       tasks_count: summary.tasks_count,
-      unmet_checks: summary.unmet_checks,
+      unmet_checks: capped ? lineUnmet.slice(0, BRIEF_MAX_UNMET_CHECKS) : lineUnmet,
       interrupted: summary.interrupted,
-    })),
+    };
+  });
+  return {
+    latest: summaries[0] ?? null,
+    recent,
     unmet_checks: unmet,
+    ...(unmetTruncation ? { unmet_truncation: unmetTruncation } : {}),
+    ...(recentTruncated ? { recent_unmet_truncation: { shown: recentShown, total: recentTotal } } : {}),
   };
 }

@@ -35,17 +35,17 @@
 
 ## 3. 本机真实探测结果（留证）
 
-执行环境：win32 10.0.19041，Node v24.14.0，工作目录 `<repo>`。
+执行环境：win32 10.0.19041，Node v24.14.0，工作目录 `F:\Agent Nihil Obstat`。
 
 | 探测 | 命令 | 结果 |
 |---|---|---|
 | Cursor 可执行 | `command -v cursor` | 未找到（not found） |
 | OpenCode 可执行 | `command -v opencode` | 未找到（not found） |
-| Cursor 用户目录 | `lstat <home>\.cursor` | missing |
-| Cursor 用户配置 | `lstat <home>\.cursor\mcp.json` | missing |
-| OpenCode 用户目录 | `lstat <home>\.config\opencode` | missing |
-| OpenCode 用户配置 | `lstat <home>\.config\opencode\opencode.json` | missing |
-| Cursor 遗留规则 | `lstat <home>\.cursorrules` | missing |
+| Cursor 用户目录 | `lstat C:\Users\Administrator\.cursor` | missing |
+| Cursor 用户配置 | `lstat C:\Users\Administrator\.cursor\mcp.json` | missing |
+| OpenCode 用户目录 | `lstat C:\Users\Administrator\.config\opencode` | missing |
+| OpenCode 用户配置 | `lstat C:\Users\Administrator\.config\opencode\opencode.json` | missing |
+| Cursor 遗留规则 | `lstat C:\Users\Administrator\.cursorrules` | missing |
 
 - 以上仅为存在性探测，未读取任何真实客户端配置文件内容。
 - Cursor 官方文档抓取：`https://docs.cursor.com/en/context/mcp` 与 `/en/context/rules` 返回 308 重定向至 `https://cursor.com/docs`；直连 `https://cursor.com/docs/context/mcp`、`https://cursor.com/docs` 均连接超时（curl HTTP 000，20s 超时）。因此 Cursor 格式在本机无公开文档实测，维持 `assumed`。

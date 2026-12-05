@@ -14,6 +14,27 @@ async function pathFor(t: TestContext): Promise<string> {
 }
 
 for (const mode of ['sync', 'async'] as const) {
+  test(`${mode} immediately reclaims a fresh lease when its owner PID is confirmed dead`, async t => {
+    const path = await pathFor(t);
+    const pid = 2_147_483_647;
+    const owner = JSON.stringify({ version: 2, token: 'dead-owner', pid, startedAt: Date.now(), processIdentity: 'dead-process-instance' });
+    writeFileSync(path, owner);
+    const kill = process.kill;
+    t.mock.method(process, 'kill', (target: number, signal?: number | NodeJS.Signals) => {
+      if (target === pid) throw Object.assign(new Error('no such process'), { code: 'ESRCH' });
+      return kill(target, signal);
+    });
+    const operation = async () => 'recovered';
+    const result = mode === 'sync'
+      ? withFileLockSync(path, () => 'recovered', { timeoutMs: 0, staleAfterMs: 60_000 })
+      : await withFileLock(path, operation, { timeoutMs: 0, staleAfterMs: 60_000 });
+    assert.equal(result, 'recovered');
+    assert.equal(existsSync(path), false);
+    const quarantined = readdirSync(join(path, '..')).filter(name => name.endsWith('.reclaimed'));
+    assert.equal(quarantined.length, 1);
+    assert.equal(readFileSync(join(path, '..', quarantined[0]!), 'utf8'), owner);
+  });
+
   test(`${mode} reclaims a stale lease when its PID belongs to a different process instance`, async t => {
     const path = await pathFor(t);
     const owner = JSON.stringify({ version: 2, token: 'abandoned', pid: process.pid, startedAt: Date.now() - 120_000, processIdentity: 'different-process-instance' });

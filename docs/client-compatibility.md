@@ -480,9 +480,22 @@ M23 只扩展现有 `verify`/`explore`/`brief` 的内部证据与结构能力，
 - 本任务**不自动修改真实客户端配置、不读取真实会话或秘密**；任何写操作必须用户显式授权（`--confirm` + `--statement` + `--scope`）。
 
 
+## 14. M25 正交 UI surface 协商（T-203）
+
+UI surface 不是第十个能力层，不新增 E10，不参与 `coreVerdict`、九层 verdict 或四列接入计划。实现位于 `src/clients/types.ts`、`registry.ts`、`capabilities.ts`，由 `resolveClientUiSurface` / `resolveClientUiRoute` 返回独立 judgement 与 fallback。
+
+| 路由 | 语义 | 当前范围 |
+|---|---|---|
+| `zcode-session-panel` | 官方 UI Plugin/MCP Apps 文档支持的 Desktop 本地工作区会话侧栏 | 仅 ZCode；文档 `documented`、verdict `degraded`、evidence `assumed`、measured=false，真实安装仍待人工验收 |
+| `browser-dashboard` | ANO 自己的 loopback browser dashboard | 不是宿主内嵌面板；明确的外部只读回退 |
+| `mcp-only` | 仅现有七个 MCP 工具 | 不声称宿主 UI |
+| `none` | 身份/公开接口不足或无支持 | 不伪造适配器 |
+
+全部 24 个客户端均有 descriptor UI 元数据；MCP 握手、工具成功或产品形态不能升级 UI verdict。UI 路由不写配置、不需授权、不创建或恢复客户端配置。详见 `test/unit/client-ui-surface.test.ts`；插件协议与安装副本验证见 `test/unit/dashboard-resource.test.ts`、`scripts/smoke-dashboard-plugin.ts`。
+
 ---
 
-## 14. M19 钩子强制层（T-168 实测更新，2026-11-26）
+## 15. M19 钩子强制层（T-168 实测更新，2026-11-26）
 
 规格：`docs/m19-m22-implementation-spec.md` T-168；源码事实：`src/clients/capabilities.ts::buildEnforcementLevel`（`zcode → hooks-validated`，`claude-code → hooks-documented`）；实测证据：`docs/evidence/m19-zcode-hooks-validation.md` + `.json`。
 

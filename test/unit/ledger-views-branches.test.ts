@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import {
@@ -31,9 +32,10 @@ import {
   readTaskCreationCanonical,
   readTasks,
   syncViews,
+  viewDigest,
   type ViewReplayEntry,
 } from '../../src/ledger/views.ts';
-import type { LedgerEvent } from '../../src/ledger/event.ts';
+import { canonicalJson, type LedgerEvent } from '../../src/ledger/event.ts';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 let counter = 0;
@@ -107,6 +109,17 @@ function findingPayload(overrides: Record<string, unknown> = {}): Record<string,
     ...overrides,
   };
 }
+
+test('viewDigest streams large entry arrays and matches canonical JSON hashing', () => {
+  const entries: ViewReplayEntry[] = Array.from({ length: 2400 }, (_, index) => ({
+    event: event('segment.started', { index, description: 'ledger replay fixture '.repeat(12) }),
+    segment: `segment-${String(index % 30).padStart(2, '0')}.jsonl`,
+  }));
+  const expected = createHash('sha256')
+    .update(canonicalJson(entries.map(({ event: ledgerEvent, segment }) => ({ event: ledgerEvent, segment }))))
+    .digest('hex');
+  assert.equal(viewDigest(entries), expected);
+});
 
 test('views initialize idempotently and syncViews rebuilds or rolls back atomically', () => {
   const db = freshDb();

@@ -2,8 +2,8 @@
 
 用户提供：
 
-- `<home>\ZCodeProject\.pm`
-- `<home>\ZCodeProject\_research`
+- `C:\Users\Administrator\ZCodeProject\.pm`
+- `C:\Users\Administrator\ZCodeProject\_research`
 
 ## 实际观察
 

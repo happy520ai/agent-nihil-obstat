@@ -241,7 +241,7 @@
 | `AMBIGUOUS_SOURCE_ROOTS` | 多包且要求单根 | 显式 `sourceRoots` 或改 `onAmbiguity='nearest-layer'` |
 | `scan_ignore` 未生效 | 基准路径或 glob 写法 | 确认声明相对 Git 根；目录用 `dir/**`；确认来源是 `.pm/project.json` |
 
-## 7. 与 `<example-project>` 的对照（只读描述）
+## 7. 与 `D:/电商表格工具` 的对照（只读描述）
 
 > 本节仅描述布局与配置事实，不含业务数据；验收证据见 `docs/evidence/scan-ecommerce-project.md`（T-108）。工具对该项目的任何操作均为只读。
 

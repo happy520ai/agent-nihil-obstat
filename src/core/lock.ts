@@ -135,8 +135,11 @@ function* acquire(path: string, options: LockOptions): Generator<number, Lease, 
         diagnostic = { ...unknownOwner };
       }
       const waitedMs = Math.max(0, Date.now() - started);
-      if (waitedMs >= timeout) throw new FileLockTimeoutError(path, timeout, waitedMs, diagnostic);
-      if (owner && (diagnostic.identity === 'dead' || diagnostic.identity === 'reused') && diagnostic.ageMs !== null && diagnostic.ageMs > staleAfter) {
+      // ESRCH proves the recorded owner is gone, regardless of lease age. A
+      // reused PID still needs an old lease before its former instance is reclaimed.
+      const reclaimable = diagnostic.identity === 'dead'
+        || (diagnostic.identity === 'reused' && diagnostic.ageMs !== null && diagnostic.ageMs > staleAfter);
+      if (owner && reclaimable) {
         try {
           // OS probing can take time. Never act on metadata that changed while
           // it ran, and keep the abandoned lease intact as recovery evidence.
@@ -145,6 +148,7 @@ function* acquire(path: string, options: LockOptions): Generator<number, Lease, 
           continue;
         } catch (lockError) { if (code(lockError) === 'ENOENT') continue; }
       }
+      if (waitedMs >= timeout) throw new FileLockTimeoutError(path, timeout, waitedMs, diagnostic);
       // Corrupt, unreadable, unsupported-version and identity-unknown locks
       // remain blocked. Age alone cannot prove that an active writer is gone.
     } finally {

@@ -599,6 +599,38 @@ test('evidence digest is recomputable, order-stable and bounded', () => {
   assert.throws(() => computeEvidenceDigest('nope' as unknown as ProbeEvidenceFingerprint[]), /EVIDENCE_DIGEST_INPUT_INVALID/);
 });
 
+/**
+ * ADR-011 §18.2: the evidence digest covers the FULL candidate set and is
+ * never narrowed to the request scope.
+ *
+ * This is a governance invariant, not an optimisation detail: if the digest
+ * only covered the records a request asks for, a divergence in a fact outside
+ * that scope would stop being detected, and identical digests would no longer
+ * imply "both replicas see the same view". That silently degrades the quality
+ * of the task context, so the scope is pinned by a test.
+ */
+test('the evidence digest covers the full candidate set and is never narrowed to the request scope', () => {
+  const inScope: ProbeEvidenceFingerprint = { record_ref: 'evt-a', content_hash: HASH, fact_key: 'fact.a', status: 'active' };
+  const outOfScope: ProbeEvidenceFingerprint = { record_ref: 'evt-z', content_hash: HASH_B, fact_key: 'fact.z', status: 'active' };
+
+  const both = computeEvidenceDigest([inScope, outOfScope]);
+  const inScopeOnly = computeEvidenceDigest([inScope]);
+  assert.notEqual(both, inScopeOnly, 'a record outside the request scope must still affect the digest');
+
+  // Changing only the out-of-scope record must move the digest.
+  const perturbed = computeEvidenceDigest([inScope, { ...outOfScope, content_hash: 'f'.repeat(64) }]);
+  assert.notEqual(both, perturbed, 'an out-of-scope divergence must be detected');
+
+  // The bound is the fixed record cap, NOT the request budget (ADR-011 §18.2).
+  const overBudget = Array.from({ length: 64 }, (_unused, index) => ({
+    record_ref: `r${String(index).padStart(4, '0')}`,
+    content_hash: HASH,
+  }));
+  const detailed = computeEvidenceDigestDetailed(overBudget, { limit: PROBE_EVIDENCE_DIGEST_MAX_RECORDS, allowTruncation: true });
+  assert.equal(detailed.considered, overBudget.length, 'the digest must not be truncated to a small request budget');
+  assert.equal(detailed.truncated, false);
+});
+
 test('partial and failed_nodes must agree with execution state', () => {
   assert.equal(isClusterPartialConsistent({ partial: true, failed_nodes: ['replica-1'] }), true);
   assert.equal(isClusterPartialConsistent({ partial: true, failed_nodes: [], stop_reason: 'QUORUM_UNMET' }), true);

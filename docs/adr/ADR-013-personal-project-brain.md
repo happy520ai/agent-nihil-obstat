@@ -1,7 +1,7 @@
 # ADR-013：收敛为个人 vibe coding 项目大脑——钩子强制、收工记忆、个人模式与真实项目闭环
 
 日期：2026-11-26
-状态：**已接受**。审阅人：project owner（项目所有者，2026-11-26）；M18 与维护任务 T-157～T-160 已真实验收关闭，授权 M19–M22 开工。
+状态：**已接受**。审阅人：Administrator（项目所有者，2026-11-26）；M18 与维护任务 T-157～T-160 已真实验收关闭，授权 M19–M22 开工。
 任务：（待登记）ADR 登记任务 + M19–M22
 输入契约：`AGENTS.md`、`README.md`、`PROJECT.md`、`ano-architecture-v1.0.md`、`docs/limitations.md`、`docs/adr/ADR-005-anchorprobe-memory-revision.md`、`docs/adr/ADR-006-project-takeover.md`、`docs/adr/ADR-007-client-adapters.md`、`docs/evidence/host-capability-investigation.md`、`docs/evidence/final-quality-scope.md`
 实施规格：`docs/m19-m22-implementation-spec.md`（与本 ADR 同批提交）

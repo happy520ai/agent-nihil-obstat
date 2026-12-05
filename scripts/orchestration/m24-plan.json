@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "milestone": "M24",
+  "description": "ANO 实时任务全维度只读看板：默认今日与当前状态快照分开，历史按年/月/ISO周/日/小时查询，服务端事件推送，缺失数据诚实标注。",
+  "tasks": {
+    "T-198": { "depends_on": [] },
+    "T-199": { "depends_on": ["T-198"] },
+    "T-200": { "depends_on": ["T-199"] },
+    "T-201": { "depends_on": ["T-200"], "mutex_group": "m24-dashboard-integration" }
+  },
+  "task_specs": [
+    { "id": "T-198", "blocked_by": [] },
+    { "id": "T-199", "blocked_by": [] },
+    { "id": "T-200", "blocked_by": [] },
+    { "id": "T-201", "blocked_by": [] }
+  ],
+  "execution_policy": {
+    "open_now": ["T-198"],
+    "never_auto_start": []
+  }
+}

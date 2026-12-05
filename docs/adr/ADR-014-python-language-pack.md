@@ -1,7 +1,7 @@
 # ADR-014：Python 语言包——先证据（pytest），后结构（L0/L1）
 
 日期：2026-11-27
-状态：**已接受**。具名审阅人：project owner；审阅日期：2026-11-27。依据本次会话的实施指令与具名确认，授权 M23 开工。
+状态：**已接受**。具名审阅人：陈炯炯；审阅日期：2026-11-27。依据本次会话的实施指令与具名确认，授权 M23 开工。
 任务：PY-01（登记）～ PY-12（收口），里程碑 M23
 上游决策：`docs/adr/ADR-013-personal-project-brain.md`（已接受，只授权 M19–M22）
 输入契约：`AGENTS.md`、`docs/limitations.md`、`ano-architecture-v1.0.md` §5.3/§7、`docs/adr/ADR-010-structure-intelligence.md`、`src/gate/verify.ts`、`src/gate/evidence.ts`、`src/structure/extractor.ts`、`src/structure/extractors/ts.ts`、`src/hooks/pre-tool.ts`、`src/core/config.ts`
@@ -195,7 +195,7 @@ S9 实测补充（2026-11-27，Python 3.14.3 / pytest 9.1.1；`docs/evidence/s9-
 - M23 关闭条件：PY-01～PY-12 全部完成；支持状态如实落在 `supported` 或 `supported-fixture-only`。
 - 停止扩展契约：M22 与 M23 **都**关闭后才复位，文字更新为"M23 为最后一个产品里程碑"。
 
-**流程修订（2026-11-27，project owner 在会话中明确选择）**：当前 M23 任务登记在 PM-mcp 台账，无法为每项任务取得原生 ANO `evidence_id`。已验证实现任务允许以当前源码的 PM 质量报告、定向/全量测试、构建与真实握手证据关闭，**不得伪造 `evidence_id`**；原生 ANO Gate 的完成要求不在此放宽。该修订只解决 M23 的 PM 验收路径，不构成真实项目 cutover、生产发布或宿主人工门禁授权。
+**流程修订（2026-11-27，Administrator 在会话中明确选择）**：当前 M23 任务登记在 PM-mcp 台账，无法为每项任务取得原生 ANO `evidence_id`。已验证实现任务允许以当前源码的 PM 质量报告、定向/全量测试、构建与真实握手证据关闭，**不得伪造 `evidence_id`**；原生 ANO Gate 的完成要求不在此放宽。该修订只解决 M23 的 PM 验收路径，不构成真实项目 cutover、生产发布或宿主人工门禁授权。
 
 ## 11. Pre-mortem（假设 6 个月后失败，最可能的路径）
 

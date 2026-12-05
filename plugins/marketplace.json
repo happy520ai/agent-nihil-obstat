@@ -1,0 +1,19 @@
+{
+  "name": "dev-agent-nihil-obstat-m25",
+  "plugins": [
+    {
+      "name": "ano-dashboard",
+      "source": "./ano-dashboard",
+      "version": "0.2.4",
+      "description": "只读项目任务全景与历史性能基准侧栏",
+      "displayName": "ANO Task Dashboard",
+      "displayName_i18n": {
+        "zh-CN": "ANO 任务观测台"
+      },
+      "description_i18n": {
+        "zh-CN": "在 ZCode Desktop 会话侧栏查看项目任务维度和有来源的历史性能基准"
+      },
+      "category": "developer-tools"
+    }
+  ]
+}

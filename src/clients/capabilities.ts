@@ -26,14 +26,19 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  type ClientDescriptor,
   type ClientEvidence,
   type ClientId,
   type ClientReport,
   type ClientStatus,
+  type ClientUiSurface,
+  type ClientUiSurfaceStatus,
   type ClientVerdict,
   type ConfigFormat,
   type ConfigScope,
+  type InterfaceCarrier,
   type LayerReport,
+  type ProductForm,
   weakestVerdict,
 } from './types.ts';
 import { defaultRegistry } from './registry.ts';
@@ -394,6 +399,240 @@ export async function clientTakeoverCapabilities(
   options: DoctorRunOptions = {},
 ): Promise<ClientTakeoverCapabilitiesReport> {
   return mapDoctorReport(await doctorClients(options));
+}
+
+// ---------------------------------------------------------------------------
+// Orthogonal UI surface judgement (M25 / T-203)
+// ---------------------------------------------------------------------------
+
+/**
+ * UI routes are deliberately not part of `CLIENT_ACCESS_ROUTES`. Resolving a UI
+ * presentation never writes client configuration, never needs authorization and
+ * never changes the MCP/rules/CLI access plans above.
+ *
+ * Only `zcode-session-panel` is a documented host surface. The other three
+ * values are explicit fallbacks for every other client: an ANO-owned loopback
+ * browser dashboard, MCP-only usage, or no UI route at all.
+ */
+export const CLIENT_UI_ROUTES = [
+  'zcode-session-panel',
+  'browser-dashboard',
+  'mcp-only',
+  'none',
+] as const;
+export type ClientUiRoute = (typeof CLIENT_UI_ROUTES)[number];
+
+const GRAPHICAL_PRODUCT_FORMS: ReadonlySet<ProductForm> = new Set([
+  'editor',
+  'ide-plugin',
+  'desktop-app',
+  'web-ui',
+]);
+
+const UI_ROUTE_LIMITATIONS: Readonly<Record<ClientUiRoute, readonly string[]>> = {
+  'zcode-session-panel': [
+    'the documented ZCode session sidepanel is not a runtime measurement; the verdict remains degraded with assumed evidence',
+    'a documented host panel never validates MCP/tools/brief, rule takeover, DAG, history or output interception',
+  ],
+  'browser-dashboard': [
+    'the browser dashboard is an ANO-owned loopback page, not a host-integrated client panel',
+    'opening it is an explicit read-only action; no client configuration is written',
+  ],
+  'mcp-only': [
+    'no graphical host surface is claimed; ANO remains available only through the seven MCP tools',
+  ],
+  none: ['no UI surface or host integration is claimed for this client'],
+};
+
+export interface ClientUiSurfaceJudgement {
+  readonly clientId: ClientId;
+  readonly alias: string | null;
+  /** Resolved presentation route; independent of `ClientAccessRoute`. */
+  readonly route: ClientUiRoute;
+  /** Documented host surface; null for every fallback route. */
+  readonly surface: ClientUiSurface | null;
+  /** Registry documentation status; `documented` still means unmeasured. */
+  readonly status: ClientUiSurfaceStatus;
+  readonly documented: boolean;
+  /** Always false: no runtime host measurement is recorded by this mapping. */
+  readonly measured: false;
+  readonly verdict: ClientVerdict;
+  readonly evidence: ClientEvidence;
+  readonly source: string;
+  readonly at: string | null;
+  /** Non-writing route guarantees. */
+  readonly writes: false;
+  readonly needsAuthorization: false;
+  readonly confirm: false;
+  readonly target: null;
+  readonly reason: string;
+  readonly limitations: readonly string[];
+  readonly details: {
+    readonly metadataStatus: ClientUiSurfaceStatus;
+    readonly declaredSurfaces: readonly ClientUiSurface[];
+    readonly fallbackRoute: ClientUiRoute | null;
+    readonly fallbackReason: string | null;
+    readonly productForms: readonly ProductForm[];
+    readonly interfaceCarriers: readonly InterfaceCarrier[];
+    /**
+     * Diagnostic only. Observed MCP/core verdicts are recorded so reports can
+     * prove they were ignored; they never influence the UI verdict.
+     */
+    readonly observed: {
+      readonly coreVerdict: ClientVerdict | null;
+      readonly mcp: ClientVerdict | null;
+      readonly tools: ClientVerdict | null;
+      readonly brief: ClientVerdict | null;
+    };
+  };
+}
+
+interface UiFallback {
+  readonly route: ClientUiRoute;
+  readonly reason: string;
+}
+
+function hasPublicInterface(descriptor: ClientDescriptor): boolean {
+  return descriptor.interfaceCarriers.some((carrier) => carrier !== 'none');
+}
+
+/**
+ * Deterministic evidence-based fallback, in fixed order:
+ * unknown/no public interface -> none; graphical product form -> browser
+ * dashboard; MCP carrier -> MCP-only; otherwise none.
+ */
+function fallbackUiRoute(descriptor: ClientDescriptor): UiFallback {
+  if (descriptor.identityStatus === 'unknown' || !hasPublicInterface(descriptor)) {
+    return {
+      route: 'none',
+      reason: 'client identity or public interface is unknown; no UI surface or fallback is claimed',
+    };
+  }
+  if (descriptor.productForms.some((form) => GRAPHICAL_PRODUCT_FORMS.has(form))) {
+    return {
+      route: 'browser-dashboard',
+      reason: 'no documented host UI surface; the ANO loopback browser dashboard is the explicit external fallback',
+    };
+  }
+  if (descriptor.interfaceCarriers.includes('mcp')) {
+    return {
+      route: 'mcp-only',
+      reason: 'no documented host UI surface or graphical form; ANO remains available only through the seven MCP tools',
+    };
+  }
+  return {
+    route: 'none',
+    reason: 'no documented host UI surface and no MCP carrier; no UI route is claimed',
+  };
+}
+
+function fallbackSource(route: ClientUiRoute): string {
+  switch (route) {
+    case 'browser-dashboard':
+      return 'ano:surface/dashboard-server.ts';
+    case 'mcp-only':
+      return 'ano:mcp-seven-tools';
+    case 'zcode-session-panel':
+    case 'none':
+      return 'registry:no-ui-surface';
+  }
+}
+
+function reportMatchesDescriptor(report: ClientReport, descriptor: ClientDescriptor): boolean {
+  return report.clientId === descriptor.id || report.clientId === descriptor.alias;
+}
+
+/**
+ * Resolve one client's UI surface without touching the nine-layer verdicts.
+ * Accepts a descriptor or a registry id/alias. The UI verdict is derived only
+ * from registry documentation status and the deterministic fallback policy; a
+ * report may be supplied for diagnostic context (time + observed MCP verdicts)
+ * but can never raise the UI verdict.
+ */
+export function resolveClientUiSurface(
+  descriptorOrId: ClientDescriptor | string,
+  report?: ClientReport,
+): ClientUiSurfaceJudgement {
+  const descriptor = typeof descriptorOrId === 'string'
+    ? defaultRegistry.get(descriptorOrId)
+    : descriptorOrId;
+  const metadata = descriptor.uiSurface;
+  const candidate = metadata?.status === 'documented' ? metadata.surfaces[0] : undefined;
+  // Only the documented ZCode Desktop session panel may be claimed, and only
+  // for the declared ZCode identity. A lying hand-built descriptor falls back.
+  const declared =
+    candidate !== undefined &&
+    candidate.kind === 'zcode-session-panel' &&
+    descriptor.id === 'zcode' &&
+    descriptor.identityStatus !== 'unknown'
+      ? candidate
+      : undefined;
+  const rejectedClaim = candidate !== undefined && declared === undefined;
+  const fallback = fallbackUiRoute(descriptor);
+  const route: ClientUiRoute = declared?.kind ?? fallback.route;
+  const status: ClientUiSurfaceStatus = declared === undefined ? 'none' : 'documented';
+  const observed = report !== undefined && reportMatchesDescriptor(report, descriptor) ? report : null;
+  const reason =
+    declared !== undefined
+      ? 'host UI surface is documented but not runtime-measured; documentation never upgrades the UI verdict to validated'
+      : fallback.reason;
+  const verdict: ClientVerdict = declared !== undefined || route !== 'none' ? 'degraded' : 'unavailable';
+  const evidence: ClientEvidence = declared !== undefined || route !== 'none' ? 'assumed' : 'absent';
+  const limitations = dedupe([
+    ...(metadata?.limitations ?? []),
+    ...(declared?.limitations ?? []),
+    ...UI_ROUTE_LIMITATIONS[route],
+    ...(rejectedClaim
+      ? ['a documented UI surface claim outside the declared ZCode identity was rejected; no validation is inferred']
+      : []),
+    'UI route resolution is read-only: no client configuration is written and no authorization is required',
+  ]);
+  return {
+    clientId: descriptor.id,
+    alias: descriptor.alias,
+    route,
+    surface: declared?.kind ?? null,
+    status,
+    documented: declared !== undefined,
+    measured: false,
+    verdict,
+    evidence,
+    source: declared?.source ?? fallbackSource(route),
+    at: observed?.generatedAt ?? null,
+    writes: false,
+    needsAuthorization: false,
+    confirm: false,
+    target: null,
+    reason,
+    limitations,
+    details: {
+      metadataStatus: metadata?.status ?? 'none',
+      declaredSurfaces: metadata?.surfaces.map((surface) => surface.kind) ?? [],
+      fallbackRoute: declared === undefined ? fallback.route : null,
+      fallbackReason: declared === undefined ? fallback.reason : null,
+      productForms: descriptor.productForms,
+      interfaceCarriers: descriptor.interfaceCarriers,
+      observed: {
+        coreVerdict: observed?.coreVerdict ?? null,
+        mcp: observed?.layers.mcp.verdict ?? null,
+        tools: observed?.layers.tools.verdict ?? null,
+        brief: observed?.layers.brief.verdict ?? null,
+      },
+    },
+  };
+}
+
+/** Route-only convenience resolver; never writes or authorizes anything. */
+export function resolveClientUiRoute(
+  descriptorOrId: ClientDescriptor | string,
+  report?: ClientReport,
+): ClientUiRoute {
+  return resolveClientUiSurface(descriptorOrId, report).route;
+}
+
+/** Resolve a doctor report's client through the default registry metadata. */
+export function mapClientUiSurface(report: ClientReport): ClientUiSurfaceJudgement {
+  return resolveClientUiSurface(report.clientId, report);
 }
 
 // ---------------------------------------------------------------------------
