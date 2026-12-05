@@ -41,7 +41,7 @@ export interface DagActivationEnvironment {
 
 interface OrchestratorLedger {
   goal: { objective: string; acceptance: string; note?: string } | null;
-  settings: { enabled: boolean; max_concurrency: number; max_rounds: number | null; max_hours: number | null; max_total_tokens: number | null };
+  settings: { enabled: boolean; max_concurrency: number | null; max_rounds: number | null; max_hours: number | null; max_total_tokens: number | null };
   run: {
     active_run_id: string | null;
     round_count: number;
@@ -191,7 +191,7 @@ export async function collectDagActivationInput(environment: DagActivationEnviro
     hostCapability: environment.hostCapability ?? null,
     hostDispatchAvailable: environment.hostDispatchAvailable ?? false,
     budgets: {
-      maxConcurrency: orchestrator?.settings.max_concurrency ?? 1,
+      maxConcurrency: orchestrator === null ? 1 : orchestrator.settings.max_concurrency,
       finiteCostBudget: orchestrator !== null && (orchestrator.settings.max_rounds !== null || orchestrator.settings.max_hours !== null || orchestrator.settings.max_total_tokens !== null),
       remainingRounds: orchestrator === null || orchestrator.settings.max_rounds === null ? null : Math.max(0, orchestrator.settings.max_rounds - orchestrator.run.round_count),
       remainingHours: orchestrator === null || orchestrator.settings.max_hours === null ? null : Math.max(0, orchestrator.settings.max_hours),

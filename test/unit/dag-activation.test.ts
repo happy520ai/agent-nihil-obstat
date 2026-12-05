@@ -39,6 +39,13 @@ function input(overrides: Partial<DagActivationInput> = {}): DagActivationInput 
   };
 }
 
+test('a fully evidenced project accepts unlimited concurrency and rounds with a finite hours budget', async () => {
+  const unlimited = input({ budgets: { maxConcurrency: null, finiteCostBudget: true, remainingRounds: null, remainingHours: 40 } });
+  const evidence = await decideDagActivation(unlimited, { now: '2026-12-03T00:00:00.000Z' });
+  assert.ok(evidence);
+  assert.equal(evidence.decision.verdict, 'activate');
+});
+
 test('a fully evidenced project is allowed to activate the existing DAG', async () => {
   const evidence = await decideDagActivation(input(), { now: '2026-12-03T00:00:00.000Z' });
   assert.ok(evidence);

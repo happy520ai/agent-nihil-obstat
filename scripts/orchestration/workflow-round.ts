@@ -19,7 +19,7 @@ export interface WorkflowRoundRequest {
   readonly root: string;
   readonly planPath: string;
   readonly milestone?: string;
-  readonly maxConcurrency: number;
+  readonly maxConcurrency: number | null;
   readonly sessions?: SessionObservation[];
   readonly hostCapability?: 'full' | 'degraded' | null;
   readonly hostDispatchAvailable?: boolean;
@@ -101,12 +101,13 @@ async function main(): Promise<void> {
     return index < 0 ? undefined : argv[index + 1];
   };
   const plan = value('--plan');
-  if (!plan) throw new Error('Usage: node scripts/orchestration/workflow-round.ts --plan <plan.json> [--root <path>] [--milestone <id>] [--max-concurrency 1-8] [--sessions <file>] [--host-capability <full|degraded>] [--host-dispatch]');
+  if (!plan) throw new Error('Usage: node scripts/orchestration/workflow-round.ts --plan <plan.json> [--root <path>] [--milestone <id>] [--max-concurrency <positive-integer|unlimited>] [--sessions <file>] [--host-capability <full|degraded>] [--host-dispatch]');
   const root = value('--root') ?? process.cwd();
   const milestone = value('--milestone');
   const sessionsPath = value('--sessions');
-  const maxConcurrency = Number(value('--max-concurrency') ?? '4');
-  if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1 || maxConcurrency > 8) throw new Error('--max-concurrency must be an integer from 1 to 8');
+  const rawMaxConcurrency = value('--max-concurrency');
+  const maxConcurrency = rawMaxConcurrency === undefined || rawMaxConcurrency.toLowerCase() === 'unlimited' || rawMaxConcurrency === 'null' ? null : Number(rawMaxConcurrency);
+  if (maxConcurrency !== null && (!Number.isInteger(maxConcurrency) || maxConcurrency < 1)) throw new Error('--max-concurrency must be a positive integer or unlimited');
   const hostCapability = value('--host-capability');
   if (hostCapability !== undefined && hostCapability !== 'full' && hostCapability !== 'degraded') throw new Error('--host-capability must be full or degraded');
   const sessions = sessionsPath === undefined ? [] : toSessionObservations(JSON.parse(readFileSync(resolve(sessionsPath), 'utf8')) as unknown);

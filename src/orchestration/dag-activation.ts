@@ -47,7 +47,7 @@ export const dagActivationInputSchema = z.object({
   hostCapability: z.enum(['full', 'degraded']).nullable(),
   hostDispatchAvailable: z.boolean(),
   budgets: z.object({
-    maxConcurrency: z.number().int().min(1).max(8),
+    maxConcurrency: z.number().int().min(1).nullable(),
     finiteCostBudget: z.boolean(),
     remainingRounds: z.number().int().nonnegative().nullable(),
     remainingHours: z.number().nonnegative().nullable(),

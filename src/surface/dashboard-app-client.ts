@@ -19,12 +19,18 @@ let monitorInterval = 3000;
 let monitorPaused = false;
 let activeRequest: Promise<void> | undefined;
 
+export function applyHostContext(context: { theme?: string; platform?: string }): void {
+  if (context.theme === 'dark' || context.theme === 'light') document.documentElement.dataset.hostTheme = context.theme;
+  if (context.platform) {
+    hostDesktop = context.platform === 'desktop';
+    setConnection(hostDesktop ? '实时操作监控已连接' : '当前平台仅支持只读快照');
+  }
+}
+
 async function connectApp(): Promise<App> {
   const { App, PostMessageTransport } = await import('@modelcontextprotocol/ext-apps');
   const app = new App({ name: 'ANO Task Dashboard', version: '0.2.3' }, {});
-  app.onhostcontextchanged = (context) => {
-    if (context.theme === 'dark' || context.theme === 'light') document.documentElement.dataset.hostTheme = context.theme;
-  };
+  app.onhostcontextchanged = applyHostContext;
   await app.connect(new PostMessageTransport(window.parent, window.parent));
   const context = app.getHostContext();
   if (context?.platform && context.platform !== 'desktop') {
@@ -39,7 +45,7 @@ async function connectApp(): Promise<App> {
 }
 
 let app: App | undefined;
-async function readDashboardResource(uri: string): Promise<ReadResourceResult> {
+export async function readDashboardResource(uri: string): Promise<ReadResourceResult> {
   app ??= await connectApp();
   return app.readServerResource({ uri });
 }
@@ -226,7 +232,7 @@ function updateMissing(snapshot: DashboardSnapshot): void {
   const list = details.querySelector('ul');
   if (list) list.replaceChildren(...items.map((value) => element('li', value)));
 }
-function render(snapshot: DashboardSnapshot): void {
+export function renderDashboardSnapshot(snapshot: DashboardSnapshot): void {
   updateMetrics(snapshot);
   updateChart(snapshot);
   updateStatus(snapshot);
@@ -236,7 +242,7 @@ function render(snapshot: DashboardSnapshot): void {
   updateMissing(snapshot);
   setConnection(hostDesktop ? '实时操作监控已连接' : '当前平台仅支持只读快照');
 }
-function queryFromForm(): string {
+export function queryFromForm(): string {
   if (!form) return 'ano://dashboard/current';
   const query = new URLSearchParams();
   for (const [key, raw] of new FormData(form).entries()) {
@@ -261,7 +267,7 @@ function defaultResourceUri(): string {
   const timeZone = zone instanceof HTMLSelectElement ? zone.value : '';
   return timeZone && timeZone !== 'UTC' ? `ano://dashboard/snapshot?timeZone=${encodeURIComponent(timeZone)}` : 'ano://dashboard/current';
 }
-async function load(uri: string): Promise<void> {
+export async function load(uri: string): Promise<void> {
   if (!uri.startsWith('ano://dashboard/')) throw new Error('Invalid dashboard resource');
   resourceUri = uri;
   setConnection('正在读取只读快照…');
@@ -273,7 +279,7 @@ async function load(uri: string): Promise<void> {
     const text = result.contents.find((content) => 'text' in content)?.text;
     if (!text) throw new Error('Dashboard resource is empty');
     const snapshot = JSON.parse(text) as DashboardSnapshot;
-    render(snapshot);
+    renderDashboardSnapshot(snapshot);
     recordOperation({ id: 0, clientId, uri, operation: uri.includes('/snapshot') ? 'dashboard-snapshot' : 'dashboard-current', startedAt: new Date().toISOString(), durationMs: 0, bytes: new TextEncoder().encode(text).length, taskCount: snapshot.totals.matchingTasks, status: 'success', hostDurationMs });
     queueCorrelation();
     scheduleMonitor();
@@ -321,13 +327,13 @@ function renderOperations(): void {
     body.append(row);
   }
 }
-function scheduleMonitor(): void {
+export function scheduleMonitor(): void {
   if (monitorTimer) clearTimeout(monitorTimer);
   monitorTimer = undefined;
   if (monitorPaused || monitorInterval === 0 || !app) return;
   monitorTimer = setTimeout(() => { void monitorCycle(); }, monitorInterval);
 }
-async function monitorCycle(): Promise<void> {
+export async function monitorCycle(): Promise<void> {
   if (activeRequest) return;
   activeRequest = load(resourceUri).catch(() => undefined);
   await activeRequest.finally(() => { activeRequest = undefined; });
@@ -337,7 +343,7 @@ function queueCorrelation(): void {
   if (correlationTimer) clearTimeout(correlationTimer);
   correlationTimer = setTimeout(() => { void correlateOperationLogs().catch(() => undefined); }, 20);
 }
-async function correlateOperationLogs(): Promise<void> {
+export async function correlateOperationLogs(): Promise<void> {
   if (!app || correlating || activeRequest) return;
   correlating = true;
   try {
@@ -407,13 +413,5 @@ form?.addEventListener('change', (event) => {
     if (period instanceof HTMLInputElement) period.value = '';
   }
 });
-if (app) {
-  app.onhostcontextchanged = (context) => {
-    if (context.theme === 'dark' || context.theme === 'light') document.documentElement.dataset.hostTheme = context.theme;
-    if (context.platform) {
-      hostDesktop = context.platform === 'desktop';
-      setConnection(hostDesktop ? '实时操作监控已连接' : '当前平台仅支持只读快照');
-    }
-  };
-}
+if (app) app.onhostcontextchanged = applyHostContext;
 void load(defaultResourceUri()).catch(() => setConnection('资源桥接不可用 · 当前数据为初始快照')).finally(() => { void correlateOperationLogs(); scheduleMonitor(); });
