@@ -64,11 +64,22 @@ function closeLedger(): void {
 process.on('exit', () => { closeLedger(); });
 process.on('beforeExit', () => { closeLedger(); });
 
+/**
+ * Lock wait for the ordinary write path.
+ *
+ * The production default is 10s, which is right for interactive use but too
+ * tight when eight writers share one ledger on a loaded CI runner: the queue
+ * then reports LOCK_TIMEOUT instead of a real contention result. Only this
+ * test fixture raises it; the dedicated live-lock case still passes its own
+ * short timeout and keeps proving that a foreign holder is respected.
+ */
+const WRITE_LOCK_TIMEOUT_MS = Number(process.env.ANO_LEDGER_CONCURRENCY_LOCK_TIMEOUT_MS ?? 60_000);
+
 async function openLedger(root: string, sessionId: string, lockTimeoutMs?: number): Promise<Ledger> {
   if (ledger) closeLedger();
   ledger = await Ledger.open(root, {
     sessionId,
-    ...(lockTimeoutMs === undefined ? {} : { lockTimeoutMs }),
+    lockTimeoutMs: lockTimeoutMs ?? WRITE_LOCK_TIMEOUT_MS,
   });
   return ledger;
 }
