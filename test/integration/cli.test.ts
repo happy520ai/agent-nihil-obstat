@@ -103,6 +103,19 @@ test('CLI reports its manifest version', async () => {
   assert.match(result.output, /^0\.1\.0-alpha\.0\n$/);
 });
 
+test('dashboard CLI is documented and validates its local port', async (t) => {
+  const root = await project();
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const helpText = await runCli(['--help']);
+  assert.match(helpText.output, /ano dashboard \[--port <port>\] \[--root <path>\]/u);
+  const invalidPort = await runCli(['dashboard', '--port', '65536', '--root', root]);
+  assert.equal(invalidPort.code, 2);
+  assert.match(invalidPort.output, /dashboard --port must be an integer/u);
+  const unknown = await runCli(['dashboard', '--unexpected', '--root', root]);
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.output, /dashboard does not accept --unexpected/u);
+});
+
 test('unimplemented commands fail honestly with exit code 2', async () => {
   const result = await runCli(['release', 'approve']);
   assert.equal(result.code, 2);
@@ -990,4 +1003,52 @@ test('CLI clients install rejects unknown/unsupported clients and invalid paths 
     await rm(root, { recursive: true, force: true });
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test('the DAG activation command reports a decision without touching project state', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ano dag cli '));
+  try {
+    await mkdir(join(root, '.pm'), { recursive: true });
+    await writeFile(join(root, '.pm', 'orchestrator.json'), JSON.stringify({
+      schema_version: 1,
+      goal: { objective: 'Fix it', acceptance: 'npm test is green', note: '', created: '2026-12-01T00:00:00.000Z', updated: '2026-12-01T00:00:00.000Z' },
+      settings: { enabled: true, max_concurrency: 4, max_rounds: 20, max_hours: 168, max_total_tokens: null },
+      run: {
+        active_run_id: null, active_run_kind: null, round_baseline: null, round_count: 1, settled_run_ids: [],
+        completed_at: null, completed_note: '', tokens_used: 0, protocol: { tokens_unknown_rounds: 0, evidence_downgrades: 0 },
+        stall_rounds: 0, consecutive_failures: 0, last_round_at: null, started_at: '2026-12-01T00:00:00.000Z',
+        paused_reason: null, paused_at: null,
+      },
+      log: [], updated: '2026-12-01T00:00:00.000Z',
+    }));
+    await writeFile(join(root, '.pm', 'tasks.json'), JSON.stringify({ seq: 1, tasks: [{ id: 'T-1', status: 'todo', result_note: '', verification: '' }] }));
+    const planPath = join(root, 'plan.json');
+    await writeFile(planPath, JSON.stringify({ schema_version: 1, milestone: 'M24', description: 'fixture', tasks: { 'T-1': { depends_on: [] } } }));
+    const sessionsPath = join(root, 'sessions.json');
+    await writeFile(sessionsPath, JSON.stringify([]));
+    const before = await readFile(join(root, '.pm', 'orchestrator.json'), 'utf8');
+
+    const decided = await runCli(['dag', 'activate', '--root', root, '--plan', planPath, '--sessions', sessionsPath, '--host-capability', 'full', '--host-dispatch']);
+    assert.equal(decided.code, 1);
+    const hold = JSON.parse(decided.output) as { schema: string; verdict: string; blockers: { code: string }[] };
+    assert.equal(hold.schema, 'ano.dag-activation-result/1');
+    assert.equal(hold.verdict, 'hold');
+    assert.ok(hold.blockers.some(blocker => blocker.code === 'takeover-not-enforced'));
+
+    const unknownFlag = await runCli(['dag', 'activate', '--root', root, '--plan', planPath, '--unexpected']);
+    assert.equal(unknownFlag.code, 2);
+    const missingPlanFlag = await runCli(['dag', 'activate', '--root', root]);
+    assert.equal(missingPlanFlag.code, 2);
+    assert.match(missingPlanFlag.output, /--plan/u);
+
+    assert.equal(await readFile(join(root, '.pm', 'orchestrator.json'), 'utf8'), before, 'the command must not write orchestrator state');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('the DAG activation command is listed in the CLI help', async () => {
+  const result = await runCli(['help', '--all']);
+  assert.equal(result.code, 0);
+  assert.match(result.output, /ano dag activate --plan/u);
 });

@@ -208,9 +208,8 @@ test('committed ZCode evidence matches the current effective registration (no st
   assert.equal(live.duplicate, false, 'the repository must not declare ano in both scopes');
   if (live.effective !== null) {
     assert.equal(evidence.registrationScope, live.effective.scope, 'evidence scope does not match the live effective registration');
+    assert.equal(evidence.effectiveConfigPath, live.effective.configPath, 'evidence points at a different config than the live effective registration');
     assert.equal(evidence.effectiveServerSha256, live.effective.serverSha256, 'docs/evidence/zcode-mcp.json is stale; re-run node scripts/verify-zcode-mcp.ts');
-    // The public snapshot redacts the absolute home path; do not compare it
-    // against a host-specific live registration path.
   } else if (evidence.effectiveConfigPath && existsSync(evidence.effectiveConfigPath)) {
     assert.fail('docs/evidence/zcode-mcp.json is stale; the recorded effective config exists but no ano registration is resolvable');
   } else {

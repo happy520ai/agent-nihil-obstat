@@ -236,6 +236,51 @@ export const INTERFACE_CARRIERS = [
 ] as const;
 export type InterfaceCarrier = (typeof INTERFACE_CARRIERS)[number];
 
+// ---------------------------------------------------------------------------
+// UI surface metadata (M25 / T-203) — orthogonal to the nine layers
+// ---------------------------------------------------------------------------
+
+/**
+ * Host-provided UI surfaces that can host an ANO-rendered panel. This is a
+ * separate closed vocabulary: it is NOT a `CapabilityLayer`, never has an
+ * evidence code, and never participates in `coreVerdict`, `layers` or the
+ * access-plan routes.
+ *
+ * Only the ZCode Desktop local-workspace session sidepanel is currently
+ * documented. `browser-dashboard` / `mcp-only` / `none` are resolver fallbacks,
+ * not host surfaces, and therefore live in `capabilities.ts`.
+ */
+export const CLIENT_UI_SURFACES = ['zcode-session-panel'] as const;
+export type ClientUiSurface = (typeof CLIENT_UI_SURFACES)[number];
+
+/**
+ * UI documentation status. `none` = no documented host UI surface; `documented`
+ * = public host documentation exists but the surface is unmeasured at runtime.
+ * The vocabulary deliberately stops here: `validated` requires a real runtime
+ * measurement and can never be derived from product form, MCP or configuration.
+ */
+export const CLIENT_UI_SURFACE_STATUSES = ['none', 'documented'] as const;
+export type ClientUiSurfaceStatus = (typeof CLIENT_UI_SURFACE_STATUSES)[number];
+
+export interface ClientUiSurfaceDeclaration {
+  readonly kind: ClientUiSurface;
+  /** Documentation-only declaration; never a runtime measurement. */
+  readonly status: 'documented';
+  /** Public documentation pointer, not a probe result. */
+  readonly source: string;
+  readonly limitations: readonly string[];
+}
+
+/**
+ * Registry UI metadata. `status:'none'` still carries limitations so an absent
+ * surface is explicit rather than silently missing.
+ */
+export interface ClientUiSurfaceMetadata {
+  readonly status: ClientUiSurfaceStatus;
+  readonly surfaces: readonly ClientUiSurfaceDeclaration[];
+  readonly limitations: readonly string[];
+}
+
 /**
  * Client-level initial evidence label (ADR-008 §4.3). `unverified` = identity
  * or interface publicly documented but not measured locally; `unavailable` = no
@@ -258,6 +303,12 @@ export interface ClientDescriptor {
   readonly interfaceCarriers: readonly InterfaceCarrier[];
   /** ADR-008 §3 official public sources (E0/E1); empty when not enumerated. */
   readonly officialSources: readonly string[];
+  /**
+   * M25/T-203 orthogonal UI surface metadata. Optional only for source
+   * compatibility; the default registry declares it for all 24 clients.
+   * Absence is treated as `status:'none'` by the UI resolver, never as measured.
+   */
+  readonly uiSurface?: ClientUiSurfaceMetadata;
   /** ADR-008 §4.3 initial client-level evidence label; never `validated`. */
   readonly initialVerdict: ClientInitialVerdict;
 }

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ano": {
+      "type": "stdio",
+      "command": "C:/Program Files/nodejs/node.exe",
+      "args": ["F:/Agent Nihil Obstat/dist/surface/mcp.js"],
+      "cwd": "F:/Agent Nihil Obstat",
+      "env": { "ANO_ROOT": "F:/Agent Nihil Obstat" }
+    }
+  }
+}

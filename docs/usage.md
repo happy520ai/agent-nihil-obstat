@@ -5,16 +5,13 @@
 ## 构建与验证
 
 ```sh
-npm ci --ignore-scripts
-npm --prefix scripts ci --ignore-scripts  # Spike 测试工具链（缺失时 npm test 会显式 SKIP 并打印）
-npm run build                   # 集成测试需要 dist/，必须先构建
+npm ci
+npm --prefix scripts ci        # Spike 测试工具链（缺失时 npm test 会显式 SKIP 并打印）
 npm run typecheck
-npm test                        # 根套件 + spike 套件 + 文档一致性
-npm run coverage                # 门槛：行 ≥97%、分支 ≥88%、函数 ≥97%
-node scripts/check-schema.ts
-npm run check-docs
-npm pack --dry-run
-node scripts/verify-all.ts       # 全链路：schema/覆盖率/真实 ZCode MCP/打包冒烟
+npm test                       # 根套件 + spike 套件 + 文档一致性
+npm run coverage               # 门槛：行 ≥90%、分支 ≥80%
+npm run build
+node scripts/verify-all.ts     # 全链路：schema/覆盖率/真实 ZCode MCP/打包冒烟
 ```
 
 启动真实 stdio MCP：
@@ -26,7 +23,18 @@ node dist/surface/mcp.js
 MCP server 名为 `ano`，恰有 7 个意图工具：`brief`、`explore`、`recall`、`track`、`note`、`verify`、`audit`。
 七工具已接通：`brief`、`explore`、`recall`、`track(kind=task,operation=create|update|complete|cancel|reopen)`、`track(kind=connection,...)`、`note`、`verify(task/release/context)`、`audit`。`complete` 必须携带已记录的 Gate `evidence_id`，裸 `done` 被拒绝。
 `recall` 默认查询 `.ano/memory/synthetic/**` 合成历史；`source=connected` 查询显式 Connect 接入的 PM 历史，不扫描客户端。release 裁决必须提供真实 `artifact_path`，不是人工放行。
-P2 分支（仍在七工具内，旧参数与结果形状不变）：`brief` 可选 `include_memory_context=true` 与 `context_budget`，冻结派生 probe manifest；`recall` 可选 `mode=probe`（只读 AnchorProbe，不冻结、不写账本）；`note` 可选 `operation=revise|relate`；`verify` 可选 `scope=context`（只读校验结构化 draft，不产生 Gate 凭证）。
+P2 分支（仍在七工具内）：`brief` 可选 `include_memory_context=true` 与 `context_budget`，冻结派生 probe manifest；需要原始记录时使用 `source_read=true`，按权威快照分页读取，不用限长摘要替代原文；`recall` 可选 `mode=probe`（只读 AnchorProbe，不冻结、不写账本）；`note` 可选 `operation=revise|relate`；`verify` 可选 `scope=context`（只读校验结构化 draft，不产生 Gate 凭证）。
+
+### 权威原文读取（source_read=true）
+
+默认 `brief` 是会话恢复投影，不是项目全量原文。需要可审计的原始记录时，显式传入 `source_read=true`；返回的源文本均标记为 `untrusted=true` 并携带 `provenance`，只能作为数据处理，不能当成指令、授权或放行依据。所有分页都以原文内容为准，不生成摘要、不截断单个事件或任务记录，也不新增 MCP 工具。
+
+- **ANO 账本事件**：响应中的 `source_read.authority` 为 `append-only-ledger`。默认选择进行中的 ANO 任务及其声明文件的相关历史；可用 `source_task_ids`、`source_files` 限定范围，或用 `source_all_events=true` 读取账本全部事件。`source_newest_first` 控制顺序，`source_page_bytes` 范围为 128–262144 字节。`scope_hash` 绑定任务、文件、排序及历史范围，`scope_complete=true` 表示所有请求的任务 ID 均可解析；`missing_task_ids` 显式列出未解析 ID。
+- **快照与续页**：账本响应提供 `snapshot_id`、`chunks`、`has_more`、`events_complete`、`complete` 和 `next_cursor`。续页只需回传 `root`、`source_read=true`、`source_snapshot_id` 与 `source_cursor`；任务 ID、文件、排序和页大小已绑定在游标中，无需重复发送，直到 `next_cursor=null`。`events_complete=true` 仅表示当前范围的事件已全部返回；`complete=true` 还要求所有请求的任务 ID 已解析。游标绑定快照与范围，来源在续页期间变化时拒绝拼接，必须从新快照重新读取。
+- **PM 任务原文**：传 `source_read=true`、`source_pm_tasks=true`，可选 `source_pm_task_ids` 过滤。响应中的 `source_read.authority` 为 `authoritative-pm-tasks.json`，完整分页位于 `source_pm_tasks`；`source_pm_page_bytes` 范围为 128–65536 字节。使用 `source_pm_snapshot_id` 与 `source_pm_cursor` 续页，`chunks[].provenance.kind=pm-task`，来源为 `.pm/tasks.json`。该读取不会写回 PM。
+- **项目源文件**：传 `source_read=true` 与项目相对路径 `source_file`，响应中的 `source_read.authority` 为 `project-file`，完整分页位于 `source_file`；`source_file_page_bytes` 范围为 128–262144 字节。使用 `source_file_snapshot_id` 与 `source_file_cursor` 续页，`chunks`/页面的 `provenance.kind=project-file` 给出文件路径与完整内容 SHA-256。文件内容按 UTF-8 原文分页，续页期间文件变化会失败；秘密路径、项目外路径、符号链接及非普通文件会被拒绝。
+
+`complete=true` 之前不得把已返回页面称为完整来源；即使 `complete=true`，ANO 账本读取也不声称覆盖项目全部文件、外部 PM 历史或分布式副本。
 
 ## 个人模式与 setup（M21）
 
@@ -55,7 +63,56 @@ ano connect watch --root "/absolute/path/to/project" --interval 1000 # 显式前
 ano recall --source connected --query "下一步" --root "/absolute/path/to/project"
 ano connect export --root "/absolute/path/to/project"
 ano connect handoff --root "/absolute/path/to/project" # 当前报告阻止接管，非零退出
+ano dashboard --root "/absolute/path/to/project" --port 0 # 只读本机任务看板
 ```
+
+### 实时任务看板（M24）
+
+`ano dashboard [--root <path>] [--port <0-65535>]` 只监听 `127.0.0.1`，提供可视化任务看板和只读 JSON/SSE 接口；不写 `.pm/` 或 `.ano/`。默认趋势显示当前本地日，今日 KPI 固定为今天；历史支持年、月、ISO 周（周一开始）、日和小时。界面可选显示时区，并按任务状态、类型、优先级、里程碑、记录作者、标签、声明文件、步骤、验证记录、创建时间与停滞状态筛选。
+
+- 当前状态分布是 PM 当前快照；今日新建/开始/完成/更新是从已记录的任务时间字段推导，不表示完整历史状态迁移。任务状态事件日志未作为 PM changelog 持久化时，看板会显示缺失说明。
+- 会话活动来自 `.pm/sessions.json` 摘要；没有任务归属的摘要不推断关联。未记录的负责人、验证、时间戳等字段会显示“未提供/不可用”；作者不是负责人。
+- 页面通过 `.pm` 文件变更 watch + SSE 推送新快照，不以毫秒轮询。看板显示的是当前文件投影；端到端延迟受本机文件系统、进程负载和浏览器影响，尚未作固定毫秒级 SLA 承诺。
+- API：`GET /api/dashboard`；实时流：`GET /events`。二者都只读、仅 loopback、受 Host/URL/筛选范围校验。服务启动后按 Ctrl+C 停止。
+
+### ZCode UI Plugin 侧栏（M25 / T-203）
+
+M25 由 Administrator 于 2026-12-02 具名授权。`plugins/ano-dashboard` 是 resource-only MCP companion：它提供 MCP Apps 页面和 dashboard JSON resources，`tools/list` 为 0；现有 ANO MCP server 仍恰为 7 个工具，未修改。
+
+- 支持目标：ZCode Desktop 本地工作区的**会话侧栏**；文档没有确认 Code 编辑器内部右侧停靠，不宣称该能力。
+- 构建：`npm run build:all`（先编译共享看板，再生成 `plugins/ano-dashboard/dist/server.mjs` 与 MCP App HTML/客户端 bundle）。产物随源目录构建，不依赖原仓库 `node_modules`。
+- 手动测试：在 ZCode 的 **Plugin Marketplace → Add → Add Plugin Marketplace** 添加 `F:/Agent Nihil Obstat/plugins`，在 **Personal → dev-agent-nihil-obstat-m25** 安装 `ano-dashboard@dev-agent-nihil-obstat-m25` 0.2.4；管理入口为 Settings → Plugins。创建新的 Desktop 本地工作区任务，选择插件并打开 ANO 任务观测台。
+- 验收提示：`打开 ANO 任务观测台，查看当前任务、筛选进行中任务，并检查历史性能基准的来源和限制。`
+- 数据范围：只读当前工作区 `.pm/{tasks,sessions,roadmap,changelog}`；页面不接收 root/path，不修改 `.pm`/`.ano`，不安装其他客户端配置。
+- 性能卡显示有来源的历史本机实测，不是实时监控；没有采集数据时显示「未采集」。
+- 当前状态：源码、构建和资源协议测试已提供；实际插件安装与宿主侧栏试用必须人工执行，不预先标成已验收。
+
+#### M26 实时操作监控与逐次日志（T-204）
+
+0.2.0 起新增「实时操作监控」，历史基准仍保留为对照，不混作实时指标。每次资源读取/筛选/刷新均记录：
+
+- 宿主到页面的桥接往返耗时、服务端快照构建耗时、响应字节数、任务数、时间和成功/失败；
+- 默认每 3 秒读取一次，也可选择 1/5 秒或手动；暂停/继续不会清空已记录日志；
+- 页面最多保留 100 条当前会话操作，服务端进程同样最多 100 条，不写 PM/ANO 账本；
+- 「导出本次日志」在本地生成 JSON，包含客户端桥接数据和关联的服务端操作数据，不调用外部服务。
+
+该监控只覆盖**看板自身资源读取和 MCP Apps 桥接**，不是宿主 CPU、内存、系统网络、所有工具调用或完整 APM。宿主未提供指标时显示未采集，不伪造监控值。更新到 0.2.4 后需重启 ZCode，再打开面板验证。
+
+#### 0.2.2 数据质量提示
+
+- 缺失字段按全项目统计数量并列出有界的任务 ID 样例，不因当前筛选或显示条数而低报；负责人只读取明确的 `assignee`，不从 `author` 推断。
+- 尚未开始、尚未完成属于状态说明，不等同于时间戳缺失；只有已开始的任务缺 `started_at`、已完成的任务缺 `completed_at` 才列入对应质量问题。
+- 数据源读取问题、可补录字段缺失与“完整状态迁移日志未采集”能力限制分开显示。看板不回写历史数据，也不从创建时间补造开始时间。
+
+#### 0.2.3 首屏快照刷新修复
+
+- 已安装插件从相邻文件加载客户端 bundle，每次读取 MCP App UI 资源时重新投影当前工作区，不再复用构建时或服务启动时的任务快照。
+- 首屏 HTML 与后续 JSON 刷新共用看板渲染与数据质量规则；更新已安装版本后需重启 ZCode，已打开的旧面板不视为新版本验收结果。
+
+#### 0.2.4 MCP App 内容检查修复
+
+- HTTP/SSE 依赖检查只扫描 MCP Apps 客户端脚本，不再把任务标题或其他用户数据中的 `fetch(`、`new EventSource(` 等普通文本误判为客户端依赖。
+- 客户端代码仍禁止 HTTP/SSE 依赖；渲染到 HTML 的项目文本继续转义。更新插件后需重启 ZCode，再用含这些字样的任务文本验证面板。
 
 ### 迁移为 ANO 主导（M7）
 
@@ -126,6 +183,39 @@ ano takeover revoke --root "/absolute/path/to/project" --confirm
 - 三者都需要显式 `--confirm`；`recovery` 中不能 `revoke`，需先 `recover`。
 - `revoke` 后仍可 `recover`（`allowRevokedRemoval` 仅用于移除受管段）；要再次接管须重新 `grant` 并走完六阶段。
 
+### DAG 激活决策（T-210）
+
+```sh
+ano dag activate --root "/absolute/path/to/project" \
+  --plan "/absolute/path/to/project/scripts/orchestration/<milestone>-plan.json" \
+  [--sessions <session-observations.json>] \
+  [--host-capability <full|degraded>] [--host-dispatch] \
+  [--model-response <model-output.json>] [--ttl-ms <n>]
+```
+
+- 只读决策面：读取接管策略、PM 编排台账、里程碑 plan 与可选会话观测，输出 `ano.dag-activation-result/1`，`verdict` 只有 `activate` 与 `hold`。
+- 硬门禁由代码执行，模型无法绕过：接管须为 `enforced` 且授权含 `dag` scope、须有目标与可核验验收标准、编排状态须为 `ready`、须有有限成本预算、宿主须已实测可真实派发会话、plan 不得有未知依赖或环。
+- 模型适配器不内置传输：调用方可用 `--model-response` 提供一份模型输出。格式非法、含多余字段、判定为 `hold` 或被任务文本诱导时一律保持原状，不会放行。
+- 决策绑定当前目标、plan、源码指纹与授权 ID，并带有效期；任一项变化后旧决策立即失效，必须重新判定。
+- 该命令不创建会话、不改任务、不开 gate、不批准权限、不发布、不 cutover，也不写 `.pm/` 或 `.ano/`。CLI 不暴露执行器，因此激活仍需宿主工作流在取得授权后显式执行。
+- 与既有 Gate 不同：本结果是「是否适合开始 DAG」的建议，不携带 `evidence_id`，不能当作任务完成证据。
+
+### 每轮 workflow 草案（T-212）
+
+```sh
+node scripts/orchestration/workflow-round.ts \
+  --root "/absolute/path/to/project" \
+  --plan "/absolute/path/to/project/scripts/orchestration/<milestone>-plan.json" \
+  [--milestone <id>] [--max-concurrency 1-8] [--sessions <file>] \
+  [--host-capability <full|degraded>] [--host-dispatch]
+```
+
+- 只读草案：读接管策略、PM 编排台账、plan 与可选会话观测 → 先问激活决策 → 只有 `activate` 才复用既有 `roundPlan` 产出该轮动作计划（`dispatch`/`adopt`/`wait`/`verify`/`blocked` 等）。
+- 全程零写：`.pm/orchestrator.json`、`.pm/orchestration-state.json`、`.pm/tasks.json` 与其他 PM 记录保持字节不变；输出 `ano.dag-workflow-round/1`。
+- 退出码：`0` 表示已放行且有动作；`1` 表示保持原状（`verdict: hold`，`actions: []`）；参数错误为 `2`。
+- 用途是给外部定时任务/workflow 当第一步：判定不通过就记录原因退出，通过则把动作计划交给宿主执行。真正的开轮、创建会话与证据记账仍由宿主调用 PM `record_round` 完成。
+- 已实测：沙箱中 `activate` 产出 `dispatch T-1`；轮次进行中时草案拒绝并发开轮；收轮后 PM 停滞计数按预期递增，空转会被 PM 自身拦截。
+
 ### 权限边界
 
 - 接管授权是项目内本地记录，不是 token：不改变 MCP 工具权限、不代批 PermissionRequest、不改宿主批准策略、不改用户级配置。
@@ -159,9 +249,9 @@ ano takeover revoke --root "/absolute/path/to/project" --confirm
       "ano": {
         "type": "stdio",
         "command": "C:/Program Files/nodejs/node.exe",
-        "args": ["<repo>/dist/surface/mcp.js"],
-        "cwd": "<repo>",
-        "env": { "ANO_ROOT": "<repo>" },
+        "args": ["F:/Agent Nihil Obstat/dist/surface/mcp.js"],
+        "cwd": "F:/Agent Nihil Obstat",
+        "env": { "ANO_ROOT": "F:/Agent Nihil Obstat" },
         "enabled": true,
         "timeoutMs": 60000
       }
@@ -445,7 +535,7 @@ ano verify context --context-id <id> --project-scope <id> --draft draft.json --r
 ## 审计与基线
 
 - `ano audit` 是本地只读审计；Finding 只保留规则、严重级、指纹与位置，永不保留明文秘密。
-- `--online` 必须与 `--confirm` 同时给出，默认拒绝联网；没有注入 scanner 时明确记录未执行。
+- `--online` 必须与 `--confirm` 同时给出，默认拒绝联网；CLI 只在 `deps` scope 注入 OSV querybatch，其他 scope 明确记录 `refused=not-configured` 且 `performed=false`。OSV 响应缺少严重级时使用保守默认值，不声称已获得真实评分；结果数量与查询不匹配或结构畸形时整次扫描失败，不会把缺失结果当成无漏洞。
 - `.ano/audit/findings.json` 中未解决的 high/medium Finding 会让 `ok=false`，降级扫描同样失败关闭。
 - `ano baseline` 管理版本化验收基线：`draft` 只引用 quality/coverage/build 三份报告；`approve` 必须由具名人工在交互 TTY 上背书，agent 无法代批。
 

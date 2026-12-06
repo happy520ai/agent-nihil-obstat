@@ -1,5 +1,6 @@
 node_modules/
 dist/
+plugins/*/dist/
 coverage/
 .ano/
 .pm/
@@ -14,3 +15,6 @@ coverage/
 scripts/node_modules/
 scripts/fixtures/generated/
 docs/evidence/*-actual.tmp
+nul
+.zcode/patches/
+__pycache__/

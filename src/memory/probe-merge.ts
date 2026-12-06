@@ -8,8 +8,10 @@ import {
   type AnchorProbeRequest,
   type AnchorProbeResponse,
   type AnchorProbeSnapshot,
+  type ProbeEvidenceFingerprint,
 } from './probe-contract.ts';
 import type { ProbeCandidate, ProbeEdge, ProbeEntryQuery } from './probe.ts';
+import type { ProbeStore } from './probe-store.ts';
 import type {
   DistributedCandidateFingerprint,
   DistributedNodeOutcome,
@@ -138,15 +140,6 @@ function observationSortKey(observation: Observation): string {
   ].join(DEDUPE_SEPARATOR);
 }
 
-/** Dedup key required by the contract: record_ref + content_hash (+ status for fact semantics). */
-function dedupeKey(observation: Observation): string {
-  return [
-    observation.candidate.record_ref,
-    observation.candidate.content_hash,
-    observation.candidate.status,
-  ].join(DEDUPE_SEPARATOR);
-}
-
 export function gatherCandidates(successes: readonly NodeSuccess[]): GatherResult {
   const observations: Observation[] = [];
   const edges: ProbeEdge[] = [];
@@ -155,41 +148,75 @@ export function gatherCandidates(successes: readonly NodeSuccess[]): GatherResul
     edges.push(...success.edges);
   }
 
-  const requested = new Set<string>();
-  for (const observation of observations) {
-    requested.add(`${observation.candidate.record_ref}${DEDUPE_SEPARATOR}${observation.candidate.content_hash}`);
-  }
-
   // Stable order first so dedup keeps a deterministic variant regardless of
   // node completion order; exact duplicates collapse, conflicting variants stay.
-  observations.sort((left, right) => compareStrings(observationSortKey(left), observationSortKey(right)));
-  const byTriple = new Map<string, DedupedObservation>();
-  for (const observation of observations) {
-    const key = dedupeKey(observation);
-    const existing = byTriple.get(key);
+  //
+  // The sort key is computed once per observation and reused, instead of being
+  // rebuilt inside the comparator (which the engine calls O(n log n) times).
+  // The key bytes and therefore the resulting order are unchanged.
+  const keyed = observations.map((observation) => ({ observation, key: observationSortKey(observation) }));
+  keyed.sort((left, right) => compareStrings(left.key, right.key));
+
+  // Dedupe by (record_ref, content_hash, status) using nested maps instead of
+  // a joined key string.
+  //
+  // A joined string would need the separator to be unambiguous, but a remote
+  // payload's `record_ref` is only checked for being a string — it may legally
+  // contain the separator itself. Nested maps make each field its own key, so
+  // no escaping or separator assumption is needed.
+  //
+  // Insertion order is preserved, which keeps the merged order identical to
+  // the previous string-key implementation.
+  const dedupeByRef = new Map<string, Map<string, Map<string, DedupedObservation>>>();
+  for (const { observation } of keyed) {
+    const { record_ref: recordRef, content_hash: contentHash, status } = observation.candidate;
+    let byHash = dedupeByRef.get(recordRef);
+    if (byHash === undefined) {
+      byHash = new Map();
+      dedupeByRef.set(recordRef, byHash);
+    }
+    let byStatus = byHash.get(contentHash);
+    if (byStatus === undefined) {
+      byStatus = new Map();
+      byHash.set(contentHash, byStatus);
+    }
+    const existing = byStatus.get(status);
     if (existing === undefined) {
-      byTriple.set(key, { candidate: observation.candidate, sources: [observation.source] });
+      byStatus.set(status, { candidate: observation.candidate, sources: [observation.source] });
     } else if (!existing.sources.includes(observation.source)) {
       existing.sources.push(observation.source);
     }
   }
-  const deduped = [...byTriple.values()];
+  const deduped: DedupedObservation[] = [];
+  for (const byHash of dedupeByRef.values()) {
+    for (const byStatus of byHash.values()) {
+      for (const entry of byStatus.values()) deduped.push(entry);
+    }
+  }
   const merged = deduped.map((entry) => entry.candidate);
 
   const fingerprints: DistributedCandidateFingerprint[] = [];
-  const byPair = new Map<string, {
+  type PairFingerprint = {
     record_ref: string;
     content_hash: string;
     fact_key: string | null;
     status: AnchorProbeRecordStatus;
     sources: string[];
-  }>();
+  };
+  const byPair = new Map<string, Map<string, PairFingerprint>>();
   for (const entry of deduped) {
     const candidate = entry.candidate;
-    const key = `${candidate.record_ref}${DEDUPE_SEPARATOR}${candidate.content_hash}`;
-    const existing = byPair.get(key);
+    // The pair key is the record reference plus the content hash. Building a
+    // joined string for it allocates one long string per candidate; a nested
+    // map keeps each field its own key and allocates nothing.
+    let byHash = byPair.get(candidate.record_ref);
+    if (byHash === undefined) {
+      byHash = new Map();
+      byPair.set(candidate.record_ref, byHash);
+    }
+    const existing = byHash.get(candidate.content_hash);
     if (existing === undefined) {
-      byPair.set(key, {
+      byHash.set(candidate.content_hash, {
         record_ref: candidate.record_ref,
         content_hash: candidate.content_hash,
         fact_key: candidate.fact_key,
@@ -200,8 +227,10 @@ export function gatherCandidates(successes: readonly NodeSuccess[]): GatherResul
       existing.sources.push(entry.sources[0] as string);
     }
   }
-  for (const fingerprint of byPair.values()) {
-    fingerprints.push({ ...fingerprint, sources: uniqueSorted(fingerprint.sources) });
+  for (const byHash of byPair.values()) {
+    for (const fingerprint of byHash.values()) {
+      fingerprints.push({ ...fingerprint, sources: uniqueSorted(fingerprint.sources) });
+    }
   }
   fingerprints.sort((left, right) =>
     compareStrings(left.record_ref, right.record_ref) || compareStrings(left.content_hash, right.content_hash));
@@ -213,7 +242,18 @@ export function gatherCandidates(successes: readonly NodeSuccess[]): GatherResul
     if (list === undefined) byRef.set(entry.candidate.record_ref, [entry]);
     else list.push(entry);
   }
+  // The requested set is the number of distinct (record_ref, content_hash)
+  // pairs, which is exactly what `byPair` indexes. It is counted here so the
+  // nested map's size is not needed (its outer size counts references only).
+  let requestedCount = 0;
+  for (const byHash of byPair.values()) requestedCount += byHash.size;
   for (const [recordRef, variants] of [...byRef.entries()].sort((left, right) => compareStrings(left[0], right[0]))) {
+    // A single variant can never conflict: the dedupe key already made
+    // (record_ref, content_hash, status) unique, so one variant carries one
+    // content hash, one status and one fact key, and the general path below
+    // would push nothing. The common case is therefore answered without
+    // allocating the four arrays and four sets that path needs.
+    if (variants.length === 1) continue;
     const hashes = uniqueSorted(variants.map((variant) => variant.candidate.content_hash));
     const statuses = uniqueSorted(variants.map((variant) => variant.candidate.status));
     const factKeys = uniqueSorted(variants.map((variant) => variant.candidate.fact_key).filter((key): key is string => key !== null));
@@ -253,7 +293,10 @@ export function gatherCandidates(successes: readonly NodeSuccess[]): GatherResul
     merged,
     fingerprints,
     conflicts: assignConflictIds(conflicts),
-    requested: requested.size,
+    // The requested set is exactly the set of distinct (record_ref,
+    // content_hash) pairs, which is what `byPair` already indexes — no second
+    // pass is needed to count it.
+    requested: requestedCount,
     considered: deduped.length,
     edges: dedupeEdges(edges),
   };
@@ -314,14 +357,92 @@ function dedupeEdges(edges: readonly ProbeEdge[]): ProbeEdge[] {
   return result;
 }
 
+/**
+ * Evidence digest of a candidate array, memoized by array identity.
+ *
+ * This is a pure function of the array contents, so a memo is only sound if
+ * the array's contents cannot change between calls. The contract here is
+ * explicit rather than inferred:
+ *
+ *   A candidate array obtained from a ProbeStore or from the replica
+ *   transport is read-only for the lifetime of that array. It is never
+ *   mutated in place; a new state produces a new array.
+ *
+ * The merge path honours this by construction — it builds its own arrays and
+ * never edits a node's. A caller that mutates a shared candidate array in
+ * place would violate the ProbeStore contract and make any identity-keyed
+ * memo unsound; that is why the memo is keyed on the array rather than on a
+ * caller-supplied "unchanged" flag that could be asserted without being true.
+ *
+ * Why this is safe to use on the verification path: the coordinator recomputes
+ * the digest from the candidate contents to check a remote node's declared
+ * digest (ADR-011 §8.1). A cache hit can only occur for an array that was
+ * already digested once, which means the contents were validated and hashed;
+ * identical contents must produce the identical digest. Any content change
+ * produces a different array (no memo entry) and is recomputed.
+ */
+const digestByCandidateArray = new WeakMap<readonly ProbeCandidate[], string>();
+
 export function digestCandidates(candidates: readonly ProbeCandidate[]): string {
-  return computeEvidenceDigestDetailed(
+  const cached = digestByCandidateArray.get(candidates);
+  if (cached !== undefined) return cached;
+  const digest = computeEvidenceDigestDetailed(
     candidates.map((candidate) => ({
       record_ref: candidate.record_ref,
       content_hash: candidate.content_hash,
       ...(candidate.fact_key === null ? {} : { fact_key: candidate.fact_key }),
       status: candidate.status,
     })),
+    { limit: PROBE_EVIDENCE_DIGEST_MAX_RECORDS, allowTruncation: true },
+  ).digest;
+  digestByCandidateArray.set(candidates, digest);
+  return digest;
+}
+
+/**
+ * Digest memo, keyed on the identity of the fingerprint array.
+ *
+ * Only an immutable store hands out a stable array reference (see
+ * `ProjectedProbeStore.fingerprints`, which is built once and never mutated),
+ * so an identity hit means the very same tuples are being hashed again and the
+ * previously computed digest is still correct. A mutable store returns a fresh
+ * array on every call and therefore never hits; a caller that mutates an array
+ * it did not get from such a store would be breaking the ProbeStore contract.
+ *
+ * The cache is weak so a discarded store does not pin its tuples in memory.
+ */
+const digestByFingerprintArray = new WeakMap<readonly ProbeEvidenceFingerprint[], string>();
+
+/**
+ * Evidence digest of a store's whole record set.
+ *
+ * When the store can produce the identity tuples directly (see
+ * `ProbeStore.fingerprints`), the free-text body is never materialised. The
+ * hashed set is the FULL candidate set either way — this changes how the
+ * tuples are obtained, never which records are hashed (ADR-011 §18.2).
+ */
+export function digestStore(store: ProbeStore): string {
+  if (typeof store.fingerprints === 'function') {
+    const fingerprints = store.fingerprints();
+    // Identity-keyed memo: an immutable store returns the same array for the
+    // same committed state, so the digest need not be recomputed per query.
+    const cached = digestByFingerprintArray.get(fingerprints);
+    if (cached !== undefined) return cached;
+    const digest = computeEvidenceDigestDetailed(
+      fingerprints,
+      { limit: PROBE_EVIDENCE_DIGEST_MAX_RECORDS, allowTruncation: true },
+    ).digest;
+    digestByFingerprintArray.set(fingerprints, digest);
+    return digest;
+  }
+  const fingerprints = store.candidates().map((candidate) => ({
+    record_ref: candidate.record_ref,
+    content_hash: candidate.content_hash,
+    ...(candidate.fact_key === null ? {} : { fact_key: candidate.fact_key }),
+    status: candidate.status,
+  }));
+  return computeEvidenceDigestDetailed(
+    fingerprints,
     { limit: PROBE_EVIDENCE_DIGEST_MAX_RECORDS, allowTruncation: true },
   ).digest;
 }

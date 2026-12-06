@@ -889,7 +889,7 @@
       "registeredCommand": {
         "command": "C:/Program Files/nodejs/node.exe",
         "args": [
-          "<home>/.zcode/ano-mcp.mjs"
+          "C:/Users/Administrator/.zcode/ano-mcp.mjs"
         ]
       },
       "probedAt": "2026-11-23T05:52:38.951Z",

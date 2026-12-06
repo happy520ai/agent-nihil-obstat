@@ -74,7 +74,7 @@ E 级定义沿用 ADR-008 §6：E0 产品宣传；E1 公开文档/官方仓库�
 
 ## 3. 本机真实存在性探测（E2，未读配置内容）
 
-执行环境：win32 10.0.19041，Node v24.14.0，Git Bash，`HOME=/c/Users/project owner`（即 `<home>`）。仅做可执行名/目录/文件存在性核对。
+执行环境：win32 10.0.19041，Node v24.14.0，Git Bash，`HOME=/c/Users/Administrator`（即 `C:\Users\Administrator`）。仅做可执行名/目录/文件存在性核对。
 
 | 探测 | 结果 |
 |---|---|

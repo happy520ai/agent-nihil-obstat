@@ -266,10 +266,10 @@
       "type": "chore",
       "priority": "P0",
       "status": "backlog",
-      "blocked_by": ["T-173", "T-174", "具名人工确认 <example-project>"],
+      "blocked_by": ["T-173", "T-174", "具名人工确认 D:/电商表格工具"],
       "files": ["scripts/m22-metrics.ts", "docs/evidence/m22-real-project-loop.md", "docs/evidence/m22-real-project-loop.json"],
       "steps": [
-        "用户具名指定项目路径（<example-project>）并完成 takeover grant + apply --confirm",
+        "用户具名指定项目路径（D:/电商表格工具）并完成 takeover grant + apply --confirm",
         "完成 3 次真实工作会话，每次至少 1 个真实小任务，内容由用户决定",
         "采集 ADR-013 §7 全部指标；误拦由人工逐条标注",
         "按停止判据检查；触发即锁 advisory 并登记调整任务",

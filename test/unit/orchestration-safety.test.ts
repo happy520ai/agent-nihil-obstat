@@ -14,7 +14,7 @@ function plan(deps: Record<string, string[]>): OrchestrationPlan {
   return { schema_version: 1, milestone: 'test', description: '', tasks: Object.fromEntries(Object.entries(deps).map(([id, depends_on]) => [id, { depends_on }])) };
 }
 
-function actions(tasks: TaskSnapshot[], dag: OrchestrationPlan, runtime = emptyRuntime(), sessions: Parameters<typeof schedule>[0]['sessions'] = [], maxConcurrency = 4) {
+function actions(tasks: TaskSnapshot[], dag: OrchestrationPlan, runtime = emptyRuntime(), sessions: Parameters<typeof schedule>[0]['sessions'] = [], maxConcurrency: number | null = 4) {
   return schedule({ tasks, plan: dag, runtime, sessions, now: 2_000_000, maxConcurrency });
 }
 
@@ -98,6 +98,17 @@ test('Recovery obeys concurrency and integration mutex in both task orders', () 
   const mutex = plan({ A: [], B: [] });
   mutex.tasks.B!.mutex_group = 'integration';
   assert.equal(actions([task('A'), task('B')], mutex).find(a => a.task_id === 'B')?.kind, 'blocked');
+});
+
+test('null concurrency is unlimited but preserves integration mutex exclusion', () => {
+  const dag = plan({ A: [], B: [], C: [] });
+  const result = actions([task('A'), task('B'), task('C')], dag, emptyRuntime(), [], null);
+  assert.deepEqual(result.filter(action => action.kind === 'dispatch').map(action => action.task_id), ['A', 'B', 'C']);
+
+  dag.tasks.B!.mutex_group = 'integration';
+  const serialized = actions([task('A'), task('B'), task('C')], dag, emptyRuntime(), [], null);
+  assert.deepEqual(serialized.filter(action => action.kind === 'dispatch').map(action => action.task_id), ['A', 'C']);
+  assert.equal(serialized.find(action => action.task_id === 'B')?.kind, 'blocked');
 });
 
 test('Invalid numeric controls and duplicate observations fail closed', () => {

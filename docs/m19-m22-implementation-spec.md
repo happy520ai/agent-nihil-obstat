@@ -1,7 +1,7 @@
 # M19–M22 实施规格：钩子强制、收工记忆、个人模式、真实项目闭环
 
 日期：2026-11-26
-状态：**已接受（随 ADR-013，审阅人 project owner，2026-11-26）**
+状态：**已接受（随 ADR-013，审阅人 Administrator，2026-11-26）**
 语义契约：`docs/adr/ADR-013-personal-project-brain.md`（冲突时以 ADR 为准）
 前置条件：① M18 真实验收关闭（T-157～T-160 全部完成）；② ADR-013 由具名人工审阅为"已接受"
 
@@ -268,7 +268,7 @@ export function failClosedDecision(mode: HookMode, code: HookDegradedCode, detai
 ## 附录 B：交给执行 agent 的开工指令（M18 关闭、ADR 接受之后使用）
 
 ```text
-你在 <repo> 工作。先调用 ANO brief。
+你在 F:\Agent Nihil Obstat 工作。先调用 ANO brief。
 本轮目标是 M19（ADR-013 + docs/m19-m22-implementation-spec.md）。
 严格遵守 AGENTS.md 与 ADR-013 §2 的硬边界。
 从 T-162（S8 spike）开始：只在 os.tmpdir() 下的隔离 Git 项目实测 ZCode 钩子，

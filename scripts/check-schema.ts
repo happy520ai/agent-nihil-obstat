@@ -46,7 +46,9 @@ export function currentPins(): SchemaPins {
 /** Filled by `node scripts/check-schema.ts --print`; update only with a deliberate schema version change. */
 export const PINNED: SchemaPins = {
   tools: {
-    brief: 'eb334daa53a67d57e6b098b0945a3d4529940921cb01d63215dbc0c60709b506',
+    // T-202 adds opt-in raw source paging for ledger events, PM task records
+    // and project files.
+    brief: 'ec69b18ee723a8e7f1468fe8884bad36f2a7c99b30101ba32ab542e369384f0d',
     explore: 'cb3ae02fc86590300f507d6d5ada9045af904f92879c93606102b8705a418fcd',
     // Connect v1 adds opt-in source/query/limit and connection lifecycle operations.
     // The seven tool names and Gate/ledger event contracts remain unchanged.

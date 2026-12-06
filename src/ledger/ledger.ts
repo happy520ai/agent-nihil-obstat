@@ -14,7 +14,8 @@ import { hashEvent, lastHash, ledgerEventSchema, type LedgerEvent } from './even
 import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './payloads.ts';
 import { encodeBatch, encodeEvents } from './segment.ts';
 import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, truncateSegmentFile } from './append.ts';
-import { replayLedger, type ReplayResult } from './replay.ts';
+import { prepareReplaySnapshot, replayLedger, replaySnapshotMatches, type ReplayResult, type ReplaySnapshot } from './replay.ts';
+import { ledgerSourceCursorKey, readLedgerSourcePage, type LedgerSourceReadPage, type LedgerSourceReadRequest } from './source-read.ts';
 import {
   assertLeaseId,
   assertRunId,
@@ -32,8 +33,8 @@ import {
   type ReleaseLeaseOptions,
   type RunLease,
 } from './lease.ts';
-import { IdempotencyConflictError, LedgerIntegrityError, applyEventToDb, canonicalForEvent, findIdempotency, initViews, invalidateViewDigest, isTaskStatus, listEvidence as listEvidenceRows, readAuditFinding, readAuditFindings, readAuditRuns, readEvidence, readEventById, readNote, readNotes, readReadinessAttestation, readReadinessAttestations, readReadinessEvidence, readReadinessEvidenceList, readReleaseApproval, readReleaseApprovals, readReleaseVerdict, readReleaseVerdicts, readRunLease, readRunLeases, readTask, readTaskCreatedEventId, readTaskCreationCanonical, readTasks, syncViews } from './views.ts';
-import type { LedgerAuditFinding, LedgerAuditRun, LedgerNote, LedgerReadinessAttestation, LedgerReadinessEvidence, LedgerReleaseApproval, LedgerReleaseVerdict, ViewReplayEntry } from './views.ts';
+import { IdempotencyConflictError, LedgerIntegrityError, applyEventToDb, canonicalForEvent, findIdempotency, initViews, isTaskStatus, listEvidence as listEvidenceRows, prepareViewSync, readAuditFinding, readAuditFindings, readAuditRuns, readEvidence, readEventById, readNote, readNotes, readReadinessAttestation, readReadinessAttestations, readReadinessEvidence, readReadinessEvidenceList, readReleaseApproval, readReleaseApprovals, readReleaseVerdict, readReleaseVerdicts, readRunLease, readRunLeases, readTask, readTaskCreatedEventId, readTaskCreationCanonical, readTasks, recordViewAppend, syncViews } from './views.ts';
+import type { LedgerAuditFinding, LedgerAuditRun, LedgerNote, LedgerReadinessAttestation, LedgerReadinessEvidence, LedgerReleaseApproval, LedgerReleaseVerdict, ViewReplayEntry, ViewSyncPrepared } from './views.ts';
 
 export { LeaseExpiredError, LeaseHeldError, LeaseMismatchError, LeaseUnknownError } from './lease.ts';
 export { DEFAULT_LEASE_TTL_MS, MAX_LEASE_TTL_MS } from './lease.ts';
@@ -54,9 +55,19 @@ function transientLockError(error: unknown): boolean {
 async function waitForLockRetry(attempt: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, Math.min(5 + attempt * 5, 100)));
 }
-export interface LedgerTask { id: string; status: TaskStatus; declaredFiles: string[]; title?: string; verdict?: unknown; originalStatus?: string; verified?: boolean; migrationWarning?: string }
+export interface LedgerTask { id: string; status: TaskStatus; declaredFiles: string[]; title?: string; verdict?: unknown; evidenceIds?: string[]; originalStatus?: string; verified?: boolean; migrationWarning?: string }
 export interface LedgerEvidence { id: string; taskId: string; evidence: Record<string, unknown>; testFiles: string[] }
 export interface LedgerOpenOptions { actor?: string; sessionId?: string; clock?: () => number; lockTimeoutMs?: number; lockStaleAfterMs?: number }
+
+/** No write ran: the unlocked preparation lost its snapshot to another writer. */
+export class LedgerSnapshotChangedError extends Error {
+  readonly code = 'LEDGER_SNAPSHOT_CHANGED';
+  readonly retryable = true;
+  constructor() { super('Ledger changed repeatedly while preparing a verified snapshot; retry with the same idempotency key'); this.name = 'LedgerSnapshotChangedError'; }
+}
+
+// One validated project per process; the next open still hashes the actual files.
+let replayCache: { directory: string; snapshot: ReplaySnapshot; views?: ViewSyncPrepared; verified?: true } | undefined;
 export interface LedgerAppendInput { kind: LedgerEvent['kind']; payload: Record<string, unknown> }
 export interface LedgerAppendResult { event?: LedgerEvent; duplicate: boolean }
 export interface LedgerCreateTaskResult extends LedgerAppendResult { task: LedgerTask }
@@ -422,7 +433,8 @@ export class Ledger {
   #lockPath: string;
   #viewsLock: string;
   #lockOptions: LockOptions;
-  #replay: ReplayResult = { segments: [], entries: [], ignoredTailSegments: [], observedIssues: [] };
+  #replay: ReplayResult = { segments: [], entries: [], ignoredTailSegments: [], observedIssues: [], rawEventsById: new Map() };
+  #viewPreparation: ViewSyncPrepared | undefined;
   #ownEvents: LedgerEvent[] = [];
   #db: DatabaseSync | undefined;
   #closed = false;
@@ -450,45 +462,84 @@ export class Ledger {
 
   static async open(root: string, options: LedgerOpenOptions = {}): Promise<Ledger> {
     const ledger = new Ledger(root, options);
-    for (let attempt = 0; ; attempt += 1) {
-      let started = false;
-      try {
-        await withFileLock(ledger.#viewsLock, async () => { started = true; ledger.#initialize(); }, ledger.#lockOptions);
-        return ledger;
-      } catch (error) {
-        if (started || attempt >= LOCK_RETRY_ATTEMPTS || !transientLockError(error)) throw error;
-        await waitForLockRetry(attempt);
-      }
-    }
+    try {
+      await ledger.#withLocks(() => {
+        if (ledger.#replay.entries.length) ledger.#ensureViewsUnlocked();
+      });
+      return ledger;
+    } catch (error) { ledger.close(); throw error; }
   }
 
-  /** Acquire the session lock and the shared views lock in the canonical order. */
-  async #withLocks<T>(operation: () => T): Promise<T> {
+  static async readSourcePage(root: string, request: LedgerSourceReadRequest, options: LedgerOpenOptions = {}): Promise<LedgerSourceReadPage> {
+    const ledger = new Ledger(root, options);
+    try { return await ledger.readSourcePage(request); }
+    finally { ledger.close(); }
+  }
+
+  /** Parse without either lock. Only byte revalidation and the commit run locked. */
+  async #withLocks<T>(operation: (snapshot: ReplaySnapshot) => T, sourceOnly = false): Promise<T> {
+    let snapshotChanges = 0;
     for (let attempt = 0; ; attempt += 1) {
+      this.#assertOpen();
       let started = false;
+      let changed = false;
       try {
-        return await withFileLock(
+        const previous = replayCache?.directory === this.ledgerDir ? replayCache : undefined;
+        // Serving a snapshot without the writer lock is only safe when that
+        // exact snapshot was validated while the lock was held (open or a
+        // previous committed operation). New bytes fall through to the locked
+        // path so a page never exposes a batch whose fsync has not finished.
+        if (sourceOnly && previous?.verified && replaySnapshotMatches(this.ledgerDir, previous.snapshot)) {
+          started = true;
+          return operation(previous.snapshot);
+        }
+        const prepared = prepareReplaySnapshot(this.ledgerDir, {
+          ...(previous ? { previous: previous.snapshot } : {}),
+        });
+        const previousViews = previous?.views;
+        const views = previous?.snapshot === prepared && previousViews ? previousViews : undefined;
+        const preparedViews = views ?? prepareViewSync(prepared.replay.entries, previous && previousViews ? {
+          entries: previous.snapshot.replay.entries, prefixDigests: previousViews.prefixDigests,
+        } : undefined);
+        const result = await withFileLock(
           this.#lockPath,
-          async () => withFileLock(this.#viewsLock, async () => { started = true; return operation(); }, this.#lockOptions),
+          async () => withFileLock(this.#viewsLock, async () => {
+            if (!replaySnapshotMatches(this.ledgerDir, prepared)) { changed = true; return undefined; }
+            started = true;
+            replayCache = { directory: this.ledgerDir, snapshot: prepared, views: preparedViews, verified: true };
+            this.#installSnapshotUnlocked(prepared);
+            this.#viewPreparation = preparedViews;
+            return operation(prepared);
+          }, this.#lockOptions),
           this.#lockOptions,
         );
+        if (!changed) return result as T;
+        // Release both locks before reparsing. A losing contender never reruns a write.
+        if (++snapshotChanges >= LOCK_RETRY_ATTEMPTS) throw new LedgerSnapshotChangedError();
+        await waitForLockRetry(snapshotChanges);
       } catch (error) {
-        if (started || attempt >= LOCK_RETRY_ATTEMPTS || !transientLockError(error)) throw error;
+        if (started || error instanceof LedgerSnapshotChangedError || attempt >= LOCK_RETRY_ATTEMPTS || !transientLockError(error)) throw error;
         await waitForLockRetry(attempt);
       }
     }
   }
 
-  #initialize(): void {
+  #installSnapshotUnlocked(snapshot: ReplaySnapshot): void {
     const existing = findSessionSegment(this.ledgerDir, this.sessionId);
     if (existing) {
       this.#segmentName = existing;
       this.#segmentPath = join(this.ledgerDir, existing);
     }
-    this.#replay = replayLedger(this.ledgerDir, { ...(existing ? { ownSegment: existing, truncateOwn: true } : {}) });
-    this.#ownEvents = [...(this.#replay.segments.find((segment) => segment.name === this.#segmentName)?.events ?? [])];
-    for (const entry of this.#replay.entries) this.#hlc.receive(entry.event.hlc, this.#now());
-    if (this.#replay.entries.length) this.#ensureViewsUnlocked();
+    this.#replay = snapshot.replay;
+    const own = this.#replay.segments.find((segment) => segment.name === this.#segmentName);
+    if (own?.ignoredTail) {
+      // Only the owning session can repair its tail, and only after byte validation.
+      truncateSegmentFile(this.#segmentPath, own.committedBytes);
+      replayCache = undefined;
+    }
+    this.#ownEvents = [...(own?.events ?? [])];
+    const latest = this.#replay.entries.at(-1);
+    if (latest) this.#hlc.receive(latest.event.hlc, this.#now());
   }
 
   async append(input: LedgerAppendInput, idemKey?: string): Promise<LedgerAppendResult> {
@@ -568,32 +619,32 @@ export class Ledger {
       }
       const event = this.#event(kind, payload, previous, idemKey, now);
       applyEventToDb(db, event, this.#segmentName);
-      // The incremental rows above are not represented by the replay digest
-      // any more; invalidating it here (inside the transaction, so a rollback
-      // restores it) makes the next syncViews rebuild from the log.
-      invalidateViewDigest(db);
-      if (memory) {
-        // SQLite is a cache: keep its changes private until the log batch is
-        // durable. A pre-commit failure must not leave visible rows behind.
-        this.#appendMemoryBatch(header, event, now);
-        written = true;
-        db.exec('COMMIT');
-      } else {
-        db.exec('COMMIT');
-        const batch = encodeBatch(ulid(now, randomBytes(10)), [event]);
-        appendAtomically(this.#segmentPath, header ? Buffer.concat([encodeEvents([header]), batch]) : batch);
-        written = true;
-      }
+      // Bind the newly applied rows to the same prefix proof in this transaction.
+      // The next verified replay can then apply only its strict suffix.
+      recordViewAppend(db, (header ? [header, event] : [event]).map((addition) => ({ event: addition, segment: this.#segmentName })));
+      // SQLite is a cache: keep its changes private until the log batch is
+      // durable. A pre-commit failure must not leave visible rows behind.
+      this.#appendBatch(header, event, now);
+      written = true;
+      db.exec('COMMIT');
       this.#ownEvents.push(...(header ? [header, event] : [event]));
       return { event, duplicate: false };
     } catch (error) {
       try { db.exec('ROLLBACK'); } catch { /* retain original error */ }
-      if (written) this.#resyncViewsUnlocked();
+      if (written) {
+        // Exceptional recovery must read the durable log, not reinstall the
+        // pre-write snapshot after a database commit failure.
+        const durable = prepareReplaySnapshot(this.ledgerDir);
+        this.#installSnapshotUnlocked(durable);
+        this.#viewPreparation = prepareViewSync(durable.replay.entries);
+        replayCache = { directory: this.ledgerDir, snapshot: durable, views: this.#viewPreparation };
+        this.#resyncViewsUnlocked();
+      }
       throw error;
     }
   }
 
-  #appendMemoryBatch(header: LedgerEvent | undefined, event: LedgerEvent, now: number): void {
+  #appendBatch(header: LedgerEvent | undefined, event: LedgerEvent, now: number): void {
     const batch = encodeBatch(ulid(now, randomBytes(10)), [event]);
     const committedBytes = this.#replay.segments.find((segment) => segment.name === this.#segmentName)?.committedBytes ?? 0;
     try {
@@ -605,7 +656,7 @@ export class Ledger {
         const current = statSync(this.#segmentPath, { throwIfNoEntry: false });
         if (current?.isFile() && current.size > committedBytes) truncateSegmentFile(this.#segmentPath, committedBytes);
       } catch (rollbackError) {
-        throw new AggregateError([error, rollbackError], 'Memory append failed and the ledger segment could not be restored');
+        throw new AggregateError([error, rollbackError], 'Ledger append failed and the ledger segment could not be restored');
       }
       throw error;
     }
@@ -970,6 +1021,13 @@ export class Ledger {
 
   getTask(id: string): LedgerTask | undefined { this.#assertOpen(); return this.#db ? readTask(this.#db, id) : undefined; }
   getTasks(): LedgerTask[] { this.#assertOpen(); return this.#db ? readTasks(this.#db) : []; }
+  async readSourcePage(request: LedgerSourceReadRequest = {}): Promise<LedgerSourceReadPage> {
+    this.#assertOpen();
+    // Raw source uses only the byte-validated replay. Resolve the cursor key
+    // and assemble fragments after releasing the shared lock.
+    const replay = await this.#withLocks((snapshot) => snapshot.replay, true);
+    return readLedgerSourcePage(this.root, replay, { ...request, cursorKey: ledgerSourceCursorKey(this.root) });
+  }
   getEvidence(id: string): LedgerEvidence | undefined { this.#assertOpen(); return this.#db ? readEvidence(this.#db, id) : undefined; }
   listEvidence(taskId?: string): LedgerEvidence[] { this.#assertOpen(); return this.#db ? listEvidenceRows(this.#db, taskId) : []; }
   getNote(id: string): LedgerNote | undefined { this.#assertOpen(); return this.#db ? readNote(this.#db, id) : undefined; }
@@ -1012,12 +1070,9 @@ export class Ledger {
     return ledgerEventSchema.parse(event);
   }
   #resyncViewsUnlocked(): void {
-    this.#replay = replayLedger(this.ledgerDir, { ownSegment: this.#segmentName, truncateOwn: true });
-    this.#ownEvents = [...(this.#replay.segments.find((segment) => segment.name === this.#segmentName)?.events ?? [])];
-    for (const entry of this.#replay.entries) this.#hlc.receive(entry.event.hlc, this.#now());
-    // Sync even for an empty replay: when the last segment disappeared the
-    // cache must be rebuilt (and cleared), not left with ghost rows.
-    syncViews(this.#ensureViewsUnlocked(), this.#replay.entries);
+    // #withLocks installed a byte-validated snapshot before this operation.
+    // Sync even for an empty replay so vanished segments cannot leave ghost rows.
+    syncViews(this.#ensureViewsUnlocked(), this.#replay.entries, this.#viewPreparation);
   }
   #ensureViewsUnlocked(): DatabaseSync {
     if (this.#db) return this.#db;
@@ -1026,7 +1081,7 @@ export class Ledger {
     try {
       db.exec('PRAGMA busy_timeout = 5000');
       initViews(db);
-      syncViews(db, this.#replay.entries);
+      syncViews(db, this.#replay.entries, this.#viewPreparation);
       this.#db = db;
       return db;
     } catch (error) {

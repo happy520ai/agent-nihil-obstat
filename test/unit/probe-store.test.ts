@@ -461,3 +461,46 @@ test('a store without a built cache reports unavailability instead of empty fact
   fixture.disposers.push(() => projected.close());
   assert.doesNotThrow(() => projected.snapshot);
 });
+
+test('the identity-only fingerprint view covers exactly the candidate set', async (t) => {
+  const fixture = await committedFixture(t);
+  const projected = ProjectedProbeStore.create(fixture.entries, fixture.snapshot);
+  fixture.disposers.push(() => projected.close());
+
+  const candidates = projected.candidates({});
+  const fingerprints = projected.fingerprints();
+  assert.equal(fingerprints.length, candidates.length, 'the fingerprint view must cover every candidate');
+
+  const fingerprintKey = fingerprints
+    .map((f) => `${f.record_ref}|${f.content_hash}|${f.fact_key ?? ''}|${f.status}`)
+    .sort()
+    .join('\n');
+  const candidateKey = candidates
+    .map((c) => `${c.record_ref}|${c.content_hash}|${c.fact_key ?? ''}|${c.status}`)
+    .sort()
+    .join('\n');
+  assert.equal(fingerprintKey, candidateKey, 'the fingerprint set must match the candidate set exactly');
+});
+
+test('a fact_key query is pushed down without changing the answer', async (t) => {
+  const fixture = await committedFixture(t);
+  const projected = ProjectedProbeStore.create(fixture.entries, fixture.snapshot);
+  fixture.disposers.push(() => projected.close());
+
+  const all = projected.candidates({});
+  const withFact = all.find((c) => c.fact_key !== null);
+  assert.ok(withFact !== undefined, 'the fixture must contain a governed fact');
+  const factKey = withFact!.fact_key as string;
+
+  const pushed = projected.candidates({ fact_key: factKey });
+  const scanned = all.filter((c) => c.fact_key === factKey);
+  assert.equal(pushed.length, scanned.length, 'the pushed-down read must return the same rows');
+  assert.deepEqual(
+    pushed.map((c) => `${c.record_ref}|${c.content_hash}`).sort(),
+    scanned.map((c) => `${c.record_ref}|${c.content_hash}`).sort(),
+  );
+
+  // A combined query must still respect every dimension.
+  const combined = projected.candidates({ fact_key: factKey, task_id: 'no-such-task' });
+  assert.equal(combined.length, 0, 'a non-matching dimension must exclude the row');
+});

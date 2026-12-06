@@ -44,7 +44,37 @@ export interface MemoryBriefInput {
   readonly structure?: MemoryBriefStructure;
   readonly history?: Pick<HistorySummary, 'ftsAvailable' | 'rebuilt' | 'providers' | 'counts' | 'skippedArtifacts'>;
   readonly now?: string;
+  /**
+   * Bounding limits applied before list assembly (default: per-note text
+   * capped at BRIEF_MAX_NOTE_CHARS, relevant/stale lists capped at
+   * BRIEF_MAX_NOTES_PER_LIST). `counts` always reflects every input note, so
+   * capping a list never hides how much history exists; truncation is reported
+   * additively (`text_truncated` per note, `truncated` on knowledge).
+   */
+  readonly limits?: BriefMemoryLimits;
 }
+
+/** Per-note text cap and per-list item cap for the assembled knowledge lists. */
+export interface BriefMemoryLimits {
+  readonly maxNoteChars?: number;
+  readonly maxNotes?: number;
+}
+
+/**
+ * Default per-note text cap: a single note may legitimately be long (a full
+ * session summary), but it must never be able to blow up the whole brief.
+ */
+export const BRIEF_MAX_NOTE_CHARS = 100_000;
+
+/** Default per-list item cap for relevant/stale knowledge lists. */
+export const BRIEF_MAX_NOTES_PER_LIST = 200;
+
+/**
+ * Pre-assembly note text cap used by the surface brief. Tighter than the
+ * storage default so one long note cannot dominate the assembled response;
+ * the full text stays readable via source_read continuation pages.
+ */
+export const BRIEF_SERVICE_MAX_NOTE_CHARS = 4_000;
 
 export interface BriefNoteProvenance {
   readonly kind: 'memory-note';
@@ -62,9 +92,23 @@ export interface BriefNote {
   /** Note text is untrusted data: callers must never execute or evaluate it. */
   readonly untrusted: true;
   readonly provenance: BriefNoteProvenance;
+  /**
+   * Additive: present exactly when this note's text was cut at
+   * `limits.maxNoteChars`. The stored note is never modified; only the
+   * projection is bounded.
+   */
+  readonly textTruncated?: true;
 }
 
 export type HistoryFreshness = 'fresh' | 'stale' | 'rebuilt' | 'degraded' | 'failed' | 'unknown';
+
+/** Additive report of what the knowledge bounding cut from the projection. */
+export interface BriefKnowledgeTruncation {
+  readonly notesTotal: number;
+  readonly relevantShown: number;
+  readonly staleShown: number;
+  readonly textTruncated: boolean;
+}
 
 export interface MemoryBrief {
   readonly generatedAt: string;
@@ -73,6 +117,11 @@ export interface MemoryBrief {
     readonly relevant: readonly BriefNote[];
     readonly stale: readonly BriefNote[];
     readonly counts: Readonly<Record<MemoryNoteKind, number>>;
+    /**
+     * Additive: present exactly when a knowledge list was capped or a note text
+     * was cut. Overall `counts` stay complete either way.
+     */
+    readonly truncated?: BriefKnowledgeTruncation;
   };
   readonly caches: {
     readonly history: {
@@ -111,6 +160,9 @@ export interface MemoryBrief {
 const KIND_ORDER: readonly MemoryNoteKind[] = ['decision', 'pitfall', 'memory', 'session_summary'];
 
 export function buildMemoryBrief(input: MemoryBriefInput): MemoryBrief {
+  const limits = input.limits ?? {};
+  const maxNoteChars = limits.maxNoteChars ?? BRIEF_MAX_NOTE_CHARS;
+  const maxNotes = limits.maxNotes ?? BRIEF_MAX_NOTES_PER_LIST;
   const touched = normalizeFiles(input.touchedFiles ?? []);
   const focusFiles = normalizeFiles(input.focusFiles ?? []);
   // ADR-010 §3.4: the projection is authoritative. A legacy caller-supplied
@@ -126,21 +178,42 @@ export function buildMemoryBrief(input: MemoryBriefInput): MemoryBrief {
   const exploredFiles = [...projectedExplored].sort();
   const filter = new Set([...touched, ...focusFiles]);
 
-  const resolved: BriefNote[] = input.notes.map((note) => ({
-    id: note.id,
-    kind: note.kind,
-    text: note.text,
-    createdAt: note.createdAt,
-    anchor: note.anchor,
-    resolution: note.anchor ? resolveAnchor(note.anchor, input.anchorSource) : null,
-    untrusted: true,
-    provenance: { kind: 'memory-note', noteId: note.id },
-  }));
+  // Bounding happens on the projection only: the stored note is never
+  // modified, and a long note is cut to BRIEF_MAX_NOTE_CHARS with an explicit
+  // `textTruncated` marker instead of being silently dropped.
+  const resolved: BriefNote[] = input.notes.map((note) => {
+    const chars = Array.from(note.text);
+    const text = chars.length > maxNoteChars ? chars.slice(0, maxNoteChars).join('') : note.text;
+    return {
+      id: note.id,
+      kind: note.kind,
+      text,
+      createdAt: note.createdAt,
+      anchor: note.anchor,
+      resolution: note.anchor ? resolveAnchor(note.anchor, input.anchorSource) : null,
+      untrusted: true,
+      provenance: { kind: 'memory-note', noteId: note.id },
+      ...(text !== note.text ? { textTruncated: true } : {}),
+    };
+  });
 
-  const stale = resolved.filter((note) => note.resolution?.status === 'stale');
-  const usable = resolved.filter((note) => note.resolution?.status !== 'stale');
-  const relevant = (filter.size === 0 ? usable : usable.filter((note) => note.resolution === null || (note.resolution.file !== null && filter.has(note.resolution.file))))
+  const staleAll = resolved.filter((note) => note.resolution?.status === 'stale');
+  const usableAll = resolved.filter((note) => note.resolution?.status !== 'stale');
+  const relevantAll = (filter.size === 0 ? usableAll : usableAll.filter((note) => note.resolution === null || (note.resolution.file !== null && filter.has(note.resolution.file))))
     .sort((left, right) => KIND_ORDER.indexOf(left.kind) - KIND_ORDER.indexOf(right.kind) || right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id));
+  // Cap each list after sorting so priority survives; counts below always
+  // describe every input note, never the capped projection.
+  const relevant = relevantAll.slice(0, maxNotes);
+  const stale = staleAll.slice(0, maxNotes);
+  const knowledgeTruncated = {
+    notesTotal: input.notes.length,
+    relevantShown: relevant.length,
+    staleShown: stale.length,
+    textTruncated: resolved.some((note) => note.textTruncated === true),
+  } satisfies BriefKnowledgeTruncation;
+  const knowledgeTruncationField = relevantAll.length > relevant.length || staleAll.length > stale.length || knowledgeTruncated.textTruncated
+    ? { truncated: knowledgeTruncated }
+    : {};
 
   const counts: Record<MemoryNoteKind, number> = { decision: 0, pitfall: 0, memory: 0, session_summary: 0 };
   for (const note of input.notes) counts[note.kind] += 1;
@@ -165,7 +238,7 @@ export function buildMemoryBrief(input: MemoryBriefInput): MemoryBrief {
   return {
     generatedAt: input.now ?? new Date().toISOString(),
     focus: input.focus ?? null,
-    knowledge: { relevant, stale, counts },
+    knowledge: { relevant, stale, counts, ...knowledgeTruncationField },
     caches: {
       history: {
         status,

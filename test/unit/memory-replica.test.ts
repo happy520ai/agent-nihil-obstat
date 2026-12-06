@@ -620,3 +620,77 @@ test('ReplicaStore keeps its material isolated and refuses foreign scopes and pa
   assert.equal(partial.commitIndex, 0);
   assert.deepEqual(partial.entries, []);
 });
+
+/**
+ * ADR-011 §18.5: the transmitted payload must not change.
+ *
+ * The replica's query response is what the coordinator compares across
+ * nodes, so shrinking it (fewer candidates, no body text, only governed
+ * facts) would change the comparable evidence surface. Performance work may
+ * only change HOW the payload is computed, never WHAT it contains.
+ *
+ * This test pins the response to the reference projection: the replica must
+ * ship exactly what a fresh, uncached projection over the same committed
+ * entries produces.
+ */
+test('the replica query payload carries exactly the reference projection, unchanged', async (t) => {
+  const root = await tempRoot(t, 'ano-replica-wire-');
+  const events = buildChain(sampleSteps());
+  const envelopes = envelopesOf(events);
+  const entries = viewEntriesOf(events);
+
+  const store = ReplicaStore.open({
+    root,
+    replicaId: 'r-wire',
+    projectScope: 'fixture',
+    clusterEpoch: 'epoch-1',
+    snapshot: BASE_SNAPSHOT,
+  });
+  t.after(() => store.close());
+  store.rebuildFromEvents(envelopes);
+
+  // Reference: a fresh projection, read without any cache.
+  const reference = ProjectedProbeStore.create(entries, BASE_SNAPSHOT);
+  t.after(() => reference.close());
+
+  const metadata = store.clusterMetadata();
+  const response = {
+    candidates: store.candidates(),
+    edges: store.adjacency(),
+    commitIndex: store.commitIndex,
+    viewDigest: store.viewDigest,
+    evidenceDigest: metadata.evidence_digest,
+    state: metadata.partial ? 'LAGGING' : 'ACTIVE',
+    clusterEpoch: store.clusterEpoch ?? '',
+    replicaId: store.replicaId,
+    snapshot: store.snapshot,
+  };
+
+  // Full payload, byte for byte.
+  assert.equal(JSON.stringify(response.candidates), JSON.stringify(reference.candidates()));
+  assert.equal(JSON.stringify(response.edges), JSON.stringify(reference.adjacency()));
+  // The replica recomputes the ledger digest from its own committed entries;
+  // the base snapshot's placeholder digest is not what it must report.
+  assert.equal(response.viewDigest, viewDigest(entries));
+  assert.notEqual(response.viewDigest, BASE_SNAPSHOT.ledger_digest);
+  assert.equal(response.evidenceDigest, metadata.evidence_digest);
+  assert.equal(response.commitIndex, entries.length);
+
+  // The candidate set is the WHOLE set: no eligibility filtering, no
+  // truncation to a request budget, and every body field still present.
+  assert.equal(response.candidates.length, reference.candidates().length);
+  for (const candidate of response.candidates) {
+    assert.equal(typeof candidate.content, 'string', 'the evidence body must still be transmitted');
+    assert.ok(Array.isArray(candidate.qualifiers));
+    assert.ok(candidate.anchor !== undefined);
+  }
+  assert.ok(
+    response.candidates.some((candidate) => candidate.qualifiers.includes('legacy_unreviewed')),
+    'unreviewed records are evidence, not dirty data, and must not be filtered out',
+  );
+
+  // Reading again must produce the same bytes (the cache must not drift).
+  assert.equal(JSON.stringify(store.candidates()), JSON.stringify(response.candidates));
+  assert.equal(JSON.stringify(store.adjacency()), JSON.stringify(response.edges));
+  assert.equal(store.clusterMetadata().evidence_digest, response.evidenceDigest);
+});

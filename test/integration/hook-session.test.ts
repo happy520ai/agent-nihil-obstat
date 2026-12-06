@@ -36,8 +36,10 @@ async function project(t: TestContext): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'ano-hook-session-'));
   t.after(async () => { await rm(root, { recursive: true, force: true }); });
   for (const [path, content] of Object.entries({
-    '.gitignore': '.ano/\\n',
+    '.gitignore': '.ano/\n',
     'package.json': JSON.stringify({ name: 'hook-session-fixture', private: true }, null, 2),
+    '.pm/tasks.json': JSON.stringify({ seq: 0, tasks: [] }),
+    '.pm/sessions.json': JSON.stringify({ seq: 0, sessions: [] }),
     'src/existing.ts': 'export const existing = 1;\n',
   })) {
     const absolute = join(root, ...path.split('/'));
@@ -157,6 +159,15 @@ test('killed session is detected as unclosed on the next session-start', async (
   try {
     const next = await onSessionStart(input('S-NEXT', 'session-start', root), ctx(ledger2));
     assert.equal(next.previousSessionUnclosed, 'S-KILLED');
+    assert.ok(next.brief.source_read.snapshot_id);
+    assert.ok(next.brief.source_read.events_in_scope > 0);
+    assert.equal(next.brief.source_read.initial_pages_injected, true);
+    assert.equal(next.decision.kind, 'context');
+    if (next.decision.kind === 'context') {
+      assert.match(next.decision.additionalContext, /ANO 原始账本事件片段/u);
+      assert.match(next.decision.additionalContext, /不是完整项目摘要/u);
+      assert.match(next.decision.additionalContext, /续读/u);
+    }
     assert.equal((next.event.payload as Record<string, unknown>)['previous_session_unclosed'], 'S-KILLED');
     assert.equal(next.decision.kind, 'context');
     assert.match(next.decision.additionalContext, /S-KILLED/u, '最小 brief 投影置顶显示未关闭会话');
@@ -167,6 +178,30 @@ test('killed session is detected as unclosed on the next session-start', async (
     assert.equal(summary['host_session_id'], 'S-KILLED');
     assert.equal(summary['interrupted'], true);
   } finally { ledger2.close(); }
+});
+
+test('session-start source scope includes every active task and declared file', async (t) => {
+  const root = await project(t);
+  const ledger = await Ledger.open(root);
+  try {
+    for (let index = 0; index < 9; index += 1) {
+      const id = `T-BOOT-${index}`;
+      await ledger.createTask(id, [`src/task-${index}.ts`], `active task ${index}`);
+      await ledger.updateTask(id, { status: 'in_progress' });
+    }
+    const started = await onSessionStart(input('S-ALL-ACTIVE', 'session-start', root), ctx(ledger));
+    assert.deepEqual(started.brief.source_read.task_ids.filter((id) => id.startsWith('T-BOOT-')).sort(), Array.from({ length: 9 }, (_, index) => `T-BOOT-${index}`));
+    assert.equal(started.brief.source_read.tasks_total, 9);
+    assert.equal(started.brief.source_read.tasks_in_scope, 9);
+    assert.equal(started.brief.source_read.task_scope_complete, true);
+    assert.equal(started.brief.source_read.related_files_total, 9);
+    assert.equal(started.brief.source_read.related_files_in_scope, 9);
+    assert.equal(started.brief.source_read.related_file_scope_complete, true);
+    assert.ok(started.brief.source_read.events_in_scope >= 18);
+    assert.equal(started.brief.source_read.complete, false, 'the initial event page is explicitly partial');
+    assert.ok(started.brief.source_read.next_cursor);
+    assert.ok(started.brief.truncated.includes('ledger_source_events'));
+  } finally { ledger.close(); }
 });
 
 // ---------------------------------------------------------------------------
@@ -274,7 +309,10 @@ try {
   assert.equal(startOut.event, 'session.started');
   const rendered = JSON.parse(startOut.stdout.trim()) as { hookSpecificOutput?: { hookEventName?: string; additionalContext?: string } };
   assert.equal(rendered.hookSpecificOutput?.hookEventName, 'SessionStart');
-  assert.match(rendered.hookSpecificOutput?.additionalContext ?? '', /ANO brief/u, 'S8 Q5 additionalContext 格式');
+    assert.match(rendered.hookSpecificOutput?.additionalContext ?? '', /ANO brief/u, 'S8 Q5 additionalContext 格式');
+  assert.match(rendered.hookSpecificOutput?.additionalContext ?? '', /续读 ANO ledger/u, 'source continuation remains visible in injected context');
+  assert.match(rendered.hookSpecificOutput?.additionalContext ?? '', /续读 ANO ledger/u, 'startup brief carries a source continuation pointer');
+    assert.match(rendered.hookSpecificOutput?.additionalContext ?? '', /brief\(\{"source_read":true/u, 'boot context contains a recoverable source read call');
 
   await writeFile(join(root, 'src', 'rogue.ts'), 'export const rogue = 1;\n');
   const stopStdin = JSON.stringify({

@@ -21,9 +21,19 @@ import { canonicalJson } from '../ledger/event.ts';
 export const ANCHOR_PROBE_REQUEST_SCHEMA_VERSION = 'anchorprobe.request.v1';
 export const ANCHOR_PROBE_CONTEXT_SCHEMA_VERSION = 'anchorprobe.context.v1';
 
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/u, 'expected a lowercase sha256 hex digest');
-const identifier = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u, 'expected a bounded identifier');
-const factKey = z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,127}$/u, 'expected a dotted fact key');
+/**
+ * Identity vocabularies, declared once as patterns and reused by both the
+ * Zod schemas (contract surface) and the hot digest path (per-record
+ * validation). Keeping one source of truth means the fast path can never
+ * drift from the schema it mirrors.
+ */
+const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+const FACT_KEY_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,127}$/u;
+
+const sha256 = z.string().regex(SHA256_PATTERN, 'expected a lowercase sha256 hex digest');
+const identifier = z.string().regex(IDENTIFIER_PATTERN, 'expected a bounded identifier');
+const factKey = z.string().regex(FACT_KEY_PATTERN, 'expected a dotted fact key');
 const iso = z.string().datetime();
 const aliasRef = z.string().regex(/^[A-Z][0-9]{1,6}$/u, 'expected an in-request alias such as E1');
 
@@ -170,9 +180,24 @@ function projectFingerprint(record: ProbeEvidenceFingerprint): Record<string, un
   return projected;
 }
 
-function fingerprintSortKey(record: ProbeEvidenceFingerprint): string {
-  return canonicalJson(projectFingerprint(record));
+/**
+ * Total order over the four projected identity fields.
+ *
+ * This is also the equality relation for dedupe purposes: the comparator
+ * returns 0 exactly when two fingerprints project to the same object. The
+ * `?? ''` fallbacks are safe because `fact_key` and `status` are validated
+ * against non-empty vocabularies, so an absent field can never collide with a
+ * present one.
+ */
+function compareFingerprints(left: ProbeEvidenceFingerprint, right: ProbeEvidenceFingerprint): number {
+  return compareText(left.record_ref, right.record_ref)
+    || compareText(left.content_hash, right.content_hash)
+    || compareText(left.fact_key ?? '', right.fact_key ?? '')
+    || compareText(left.status ?? '', right.status ?? '');
 }
+
+/** Record status vocabulary, built once: the digest runs on every probe. */
+const recordStatusSchema = z.enum(anchorProbeRecordStatuses);
 
 /**
  * Recompute the bounded evidence digest:
@@ -200,35 +225,43 @@ export function computeEvidenceDigestDetailed(
     );
   }
 
-  const seen = new Set<string>();
-  const fingerprints: ProbeEvidenceFingerprint[] = [];
+  const validated: ProbeEvidenceFingerprint[] = [];
   for (const entry of records) {
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new ProbeContractError('EVIDENCE_DIGEST_INPUT_INVALID', 'each evidence fingerprint must be an object');
     }
     const record = entry as ProbeEvidenceFingerprint;
-    if (typeof record.record_ref !== 'string' || !identifier.safeParse(record.record_ref).success) {
+    // The hot path validates against the same patterns the Zod schemas use
+    // (see SHA256_PATTERN / IDENTIFIER_PATTERN / FACT_KEY_PATTERN above), but
+    // without building a Zod parse result per field. The accepted set is
+    // identical; only the failure reporting differs, and this path reports
+    // failures with its own explicit codes anyway.
+    if (typeof record.record_ref !== 'string' || !IDENTIFIER_PATTERN.test(record.record_ref)) {
       throw new ProbeContractError('EVIDENCE_DIGEST_INPUT_INVALID', `invalid record_ref fingerprint: ${JSON.stringify(record.record_ref)}`);
     }
-    if (typeof record.content_hash !== 'string' || !sha256.safeParse(record.content_hash).success) {
+    if (typeof record.content_hash !== 'string' || !SHA256_PATTERN.test(record.content_hash)) {
       throw new ProbeContractError('EVIDENCE_DIGEST_INPUT_INVALID', `invalid content_hash fingerprint: ${JSON.stringify(record.content_hash)}`);
     }
-    if (record.fact_key !== undefined && (typeof record.fact_key !== 'string' || !factKey.safeParse(record.fact_key).success)) {
+    if (record.fact_key !== undefined && (typeof record.fact_key !== 'string' || !FACT_KEY_PATTERN.test(record.fact_key))) {
       throw new ProbeContractError('EVIDENCE_DIGEST_INPUT_INVALID', `invalid fact_key fingerprint: ${JSON.stringify(record.fact_key)}`);
     }
-    if (record.status !== undefined && !z.enum(anchorProbeRecordStatuses).safeParse(record.status).success) {
+    if (record.status !== undefined && !recordStatusSchema.safeParse(record.status).success) {
       throw new ProbeContractError('EVIDENCE_DIGEST_INPUT_INVALID', `invalid status fingerprint: ${JSON.stringify(record.status)}`);
     }
-    const key = fingerprintSortKey(record);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    fingerprints.push(record);
+    validated.push(record);
   }
 
-  fingerprints.sort((a, b) => compareText(a.record_ref, b.record_ref)
-    || compareText(a.content_hash, b.content_hash)
-    || compareText(a.fact_key ?? '', b.fact_key ?? '')
-    || compareText(a.status ?? '', b.status ?? ''));
+  // Sort first, then collapse adjacent duplicates. Sorting is by the same four
+  // projected fields the digest hashes, so duplicates become adjacent and one
+  // pass over the sorted list removes them. This avoids building a canonical
+  // JSON string per record just to use it as a dedupe key.
+  validated.sort(compareFingerprints);
+  const fingerprints: ProbeEvidenceFingerprint[] = [];
+  for (const record of validated) {
+    const previous = fingerprints[fingerprints.length - 1];
+    if (previous !== undefined && compareFingerprints(previous, record) === 0) continue;
+    fingerprints.push(record);
+  }
 
   const total = fingerprints.length;
   if (total > limit && options.allowTruncation !== true) {
