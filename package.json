@@ -46,7 +46,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.24.3",
     "tree-sitter-wasms": "^0.1.13",
-    "web-tree-sitter": "^0.25.10",
+    "web-tree-sitter": "^0.27.2",
     "zod": "^4.1.12"
   },
   "devDependencies": {
