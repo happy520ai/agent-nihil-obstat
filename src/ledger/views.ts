@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { canonicalJson, hashEvent, ledgerEventSchema, timestampString, type LedgerEvent } from './event.ts';
 import { isMemoryEventKind, normalizeLedgerPayload, ledgerPayloadIssues } from './payloads.ts';
-import type { LedgerEvidence, LedgerTask, TaskStatus } from './ledger.ts';
+import type { LedgerEvidence, LedgerOwnedFile, LedgerTask, TaskStatus } from './ledger.ts';
 import { isRunLeaseStatus, type RunLease } from './lease.ts';
+import { assertProjectPath } from '../core/paths.ts';
 
 /**
  * Bumped from 3 to 4 for the cross-domain event views (notes, audit findings
@@ -26,7 +27,7 @@ import { isRunLeaseStatus, type RunLease } from './lease.ts';
  * filters by the current graph revision, so a revision change makes older
  * evidence stale without deleting history. Same full reset + replay upgrade.
  */
-export const VIEW_SCHEMA_VERSION = 6;
+export const VIEW_SCHEMA_VERSION = 7;
 export interface ViewReplayEntry { event: LedgerEvent; segment: string }
 export interface IdempotencyView { canonical: string; event: LedgerEvent }
 export interface ViewApplyResult { applied: boolean; duplicate: boolean }
@@ -178,7 +179,7 @@ export function viewDigest(entries: readonly ViewReplayEntry[]): string {
 export function initViews(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS events (event_id TEXT PRIMARY KEY, segment TEXT NOT NULL, kind TEXT NOT NULL, actor TEXT NOT NULL, physical INTEGER NOT NULL, logical INTEGER NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL, idem_key TEXT, payload TEXT NOT NULL, event_json TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS events_idem_key ON events(idem_key);
-  CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, declared_files TEXT NOT NULL, title TEXT, verdict TEXT, created_event TEXT NOT NULL, creation_canonical TEXT NOT NULL, updated_event TEXT NOT NULL, original_status TEXT, verified INTEGER, migration_warning TEXT);
+  CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, declared_files TEXT NOT NULL, owned_files TEXT, title TEXT, verdict TEXT, created_event TEXT NOT NULL, creation_canonical TEXT NOT NULL, updated_event TEXT NOT NULL, original_status TEXT, verified INTEGER, migration_warning TEXT);
   CREATE TABLE IF NOT EXISTS evidence (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, payload TEXT NOT NULL, test_files TEXT NOT NULL, event_id TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS idempotency (idem_key TEXT PRIMARY KEY, canonical TEXT NOT NULL, event_id TEXT NOT NULL, event TEXT NOT NULL, segment TEXT NOT NULL, kind TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS run_leases (run_id TEXT PRIMARY KEY, lease_id TEXT NOT NULL, owner TEXT NOT NULL, acquired_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, status TEXT NOT NULL, reclaimed_from TEXT, produced_evidence INTEGER NOT NULL DEFAULT 0, event_id TEXT NOT NULL);
@@ -205,6 +206,13 @@ export function initViews(db: DatabaseSync): void {
   CREATE INDEX IF NOT EXISTS structure_queries_revision ON structure_queries(graph_revision);
   CREATE TABLE IF NOT EXISTS explored_files (file TEXT PRIMARY KEY, graph_revision TEXT NOT NULL, event_id TEXT NOT NULL, recorded_at TEXT NOT NULL, hlc_physical INTEGER NOT NULL, hlc_logical INTEGER NOT NULL, hlc_actor TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS view_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+  // A pre-upgrade cache keeps its `tasks` table, and `CREATE TABLE IF NOT
+  // EXISTS` never adds a column to an existing table. The ownership column is
+  // added here so an old view cache stays usable instead of failing closed on
+  // every task write. Old rows keep `owned_files=NULL`, which means "no
+  // ownership claim".
+  const taskColumns = new Set((db.prepare('PRAGMA table_info(tasks)').all() as Array<{ name: string }>).map((column) => column.name));
+  if (!taskColumns.has('owned_files')) db.exec('ALTER TABLE tasks ADD COLUMN owned_files TEXT');
   const version = Number((db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined)?.user_version ?? 0);
   if (version !== VIEW_SCHEMA_VERSION) {
     resetViews(db);
@@ -285,8 +293,9 @@ function readPrefixProof(db: DatabaseSync): ViewPrefixProof | undefined {
 
 /**
  * Streaming digests computed outside the views lock; O(entries), no table
- * access. When `previous` covers a strict prefix of `entries` by event identity
- * and segment, its chain is reused and only the suffix is hashed.
+ * access. Each canonical entry feeds both digests. When `previous` covers a
+ * prefix of `entries` by event identity and segment, its chain is reused and
+ * only the suffix needs new chain hashes; the full digest still covers all entries.
  */
 export function prepareViewSync(entries: readonly ViewReplayEntry[], previous?: ViewSyncPrevious): ViewSyncPrepared {
   const reusable = previous && previous.prefixDigests.length > 0 && previous.entries.length <= entries.length
@@ -295,11 +304,18 @@ export function prepareViewSync(entries: readonly ViewReplayEntry[], previous?: 
     : undefined;
   const prefixDigests: string[] = reusable ? [...reusable] : [];
   let head = reusable ? reusable[reusable.length - 1]! : chainDigestSeed();
-  for (let index = reusable ? reusable.length : 0; index < entries.length; index += 1) {
-    head = chainEntry(head, entries[index]!);
-    prefixDigests[index] = head;
+  const digest = createHash('sha256').update('[');
+  for (let index = 0; index < entries.length; index += 1) {
+    const { event, segment } = entries[index]!;
+    const canonical = canonicalJson({ event, segment });
+    if (index > 0) digest.update(',');
+    digest.update(canonical);
+    if (index >= (reusable?.length ?? 0)) {
+      head = createHash('sha256').update(head).update(canonical).digest('hex');
+      prefixDigests[index] = head;
+    }
   }
-  return { digest: viewDigest(entries), prefixDigests };
+  return { digest: digest.update(']').digest('hex'), prefixDigests };
 }
 
 /**
@@ -430,13 +446,14 @@ function applyViewEvent(db: DatabaseSync, event: LedgerEvent): void {
   if (event.kind === 'task.created') {
     if (db.prepare('SELECT id FROM tasks WHERE id = ?').get(id)) throw new LedgerIntegrityError(`Duplicate task.created for ${id}`);
     const declared = requiredArray(payload, 'declared_files', event);
+    const owned = ownedFilesFromPayload(payload, event);
     const status = payload.status ?? 'todo';
     if (!isTaskStatus(status)) throw new LedgerIntegrityError('Invalid task status');
-    db.prepare('INSERT INTO tasks (id, status, declared_files, title, verdict, created_event, creation_canonical, updated_event) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)')
-      .run(id, status, JSON.stringify(declared), typeof payload.title === 'string' ? payload.title : null, event.id, canonicalForEvent(event.kind, payload), event.id);
+    db.prepare('INSERT INTO tasks (id, status, declared_files, owned_files, title, verdict, created_event, creation_canonical, updated_event) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)')
+      .run(id, status, JSON.stringify(declared), owned === undefined ? null : JSON.stringify(owned), typeof payload.title === 'string' ? payload.title : null, event.id, canonicalForEvent(event.kind, payload), event.id);
   } else if (event.kind === 'task.updated') {
-    const taskQuery = 'SELECT status, verdict, original_status, verified, migration_warning FROM tasks WHERE id = ?';
-    const existing = db.prepare(taskQuery).get(id) as { status: string; verdict: string | null; original_status: string | null; verified: number | null; migration_warning: string | null } | undefined;
+    const taskQuery = 'SELECT status, verdict, original_status, verified, migration_warning, owned_files FROM tasks WHERE id = ?';
+    const existing = db.prepare(taskQuery).get(id) as { status: string; verdict: string | null; original_status: string | null; verified: number | null; migration_warning: string | null; owned_files: string | null } | undefined;
     if (!existing) throw new LedgerIntegrityError('Update for unknown task: ' + id);
     const status = payload.status ?? existing.status;
     if (!isTaskStatus(status)) throw new LedgerIntegrityError('Invalid task status');
@@ -450,8 +467,10 @@ function applyViewEvent(db: DatabaseSync, event: LedgerEvent): void {
     const originalStatus = typeof payload.original_status === 'string' ? payload.original_status : existing.original_status;
     const verified = typeof payload.verified === 'boolean' ? (payload.verified ? 1 : 0) : existing.verified;
     const migrationWarning = typeof payload.migration_warning === 'string' ? payload.migration_warning : existing.migration_warning;
-    db.prepare('UPDATE tasks SET status = ?, verdict = ?, updated_event = ?, original_status = ?, verified = ?, migration_warning = ? WHERE id = ?')
-      .run(status, verdict, event.id, originalStatus, verified, migrationWarning, id);
+    const owned = ownedFilesFromPayload(payload, event);
+    const ownedJson = owned === undefined ? existing.owned_files : JSON.stringify(owned);
+    db.prepare('UPDATE tasks SET status = ?, verdict = ?, updated_event = ?, original_status = ?, verified = ?, migration_warning = ?, owned_files = ? WHERE id = ?')
+      .run(status, verdict, event.id, originalStatus, verified, migrationWarning, ownedJson, id);
   } else if (event.kind === 'evidence.recorded') {
     if (!db.prepare('SELECT id FROM tasks WHERE id = ?').get(id)) throw new LedgerIntegrityError(`Evidence for unknown task ${id}`);
     const evidence = requiredRecord(payload, 'evidence', event);
@@ -1062,6 +1081,37 @@ function requiredArray(payload: Record<string, unknown>, key: string, event: Led
   if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw new LedgerIntegrityError(`${event.kind} requires ${key} array`);
   return value as string[];
 }
+
+/**
+ * Reads the optional `owned_files` claim of a task event.
+ *
+ * Every entry names a project-relative path and the SHA-256 the file had when
+ * the task claimed it. The claim is only useful if it is checkable, so a
+ * malformed path, a malformed digest, or a duplicate path is refused instead
+ * of being silently dropped.
+ */
+function ownedFilesFromPayload(payload: Record<string, unknown>, event: LedgerEvent): LedgerOwnedFile[] | undefined {
+  const value = payload.owned_files;
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new LedgerIntegrityError(`${event.kind} requires owned_files array`);
+  const owned: LedgerOwnedFile[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new LedgerIntegrityError(`${event.kind} requires owned_files entries to be objects`);
+    const row = item as { path?: unknown; sha256?: unknown };
+    if (typeof row.path !== 'string' || row.path.length === 0) throw new LedgerIntegrityError(`${event.kind} requires owned_files path`);
+    try {
+      assertProjectPath(row.path);
+    } catch {
+      throw new LedgerIntegrityError(`${event.kind} requires owned_files path to be project-relative`);
+    }
+    if (typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(row.sha256)) throw new LedgerIntegrityError(`${event.kind} requires owned_files sha256`);
+    if (seen.has(row.path)) throw new LedgerIntegrityError(`${event.kind} requires owned_files paths to be unique`);
+    seen.add(row.path);
+    owned.push({ path: row.path, sha256: row.sha256 });
+  }
+  return owned;
+}
 function requiredRecord(payload: Record<string, unknown>, key: string, event: LedgerEvent): Record<string, unknown> {
   const value = payload[key];
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LedgerIntegrityError(`${event.kind} requires ${key} object`);
@@ -1076,6 +1126,10 @@ function rowToTask(row: Record<string, unknown>): LedgerTask {
   const status = String(row.status);
   if (!isTaskStatus(status)) throw new LedgerIntegrityError('Invalid cached task status');
   const task: LedgerTask = { id: String(row.id), status, declaredFiles: JSON.parse(String(row.declared_files)) as string[] };
+  if (row.owned_files !== null && row.owned_files !== undefined) {
+    const owned = JSON.parse(String(row.owned_files)) as LedgerOwnedFile[];
+    task.ownedFiles = owned;
+  }
   if (row.title !== null && row.title !== undefined) task.title = String(row.title);
   if (row.verdict !== null && row.verdict !== undefined) task.verdict = JSON.parse(String(row.verdict));
   if (row.original_status !== null && row.original_status !== undefined) task.originalStatus = String(row.original_status);

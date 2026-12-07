@@ -10,6 +10,7 @@ import type { ResolvedProjectScan } from '../core/project-scan.ts';
 import { withFileLock, type LockOptions } from '../core/lock.ts';
 import { assertProjectPath } from '../core/paths.ts';
 import { ulid } from '../core/ulid.ts';
+import { resolveOwnedFiles } from '../gate/owned-files.ts';
 import { hashEvent, lastHash, ledgerEventSchema, type LedgerEvent } from './event.ts';
 import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './payloads.ts';
 import { encodeBatch, encodeEvents } from './segment.ts';
@@ -55,7 +56,16 @@ function transientLockError(error: unknown): boolean {
 async function waitForLockRetry(attempt: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, Math.min(5 + attempt * 5, 100)));
 }
-export interface LedgerTask { id: string; status: TaskStatus; declaredFiles: string[]; title?: string; verdict?: unknown; evidenceIds?: string[]; originalStatus?: string; verified?: boolean; migrationWarning?: string }
+/**
+ * A file the task owns, with the content hash it had when the task claimed it.
+ *
+ * The Gate uses the owned set instead of the whole work tree's dirty files, so
+ * one task's verdict is not polluted by another session's changes. The hash is
+ * what makes the claim checkable: an owned file whose bytes changed since the
+ * claim is no longer owned.
+ */
+export interface LedgerOwnedFile { path: string; sha256: string }
+export interface LedgerTask { id: string; status: TaskStatus; declaredFiles: string[]; ownedFiles?: LedgerOwnedFile[]; title?: string; verdict?: unknown; evidenceIds?: string[]; originalStatus?: string; verified?: boolean; migrationWarning?: string }
 export interface LedgerEvidence { id: string; taskId: string; evidence: Record<string, unknown>; testFiles: string[] }
 export interface LedgerOpenOptions { actor?: string; sessionId?: string; clock?: () => number; lockTimeoutMs?: number; lockStaleAfterMs?: number }
 
@@ -71,7 +81,7 @@ let replayCache: { directory: string; snapshot: ReplaySnapshot; views?: ViewSync
 export interface LedgerAppendInput { kind: LedgerEvent['kind']; payload: Record<string, unknown> }
 export interface LedgerAppendResult { event?: LedgerEvent; duplicate: boolean }
 export interface LedgerCreateTaskResult extends LedgerAppendResult { task: LedgerTask }
-export interface LedgerUpdatePatch { status?: TaskStatus; verdict?: unknown }
+export interface LedgerUpdatePatch { status?: TaskStatus; verdict?: unknown; ownedFiles?: LedgerOwnedFile[] }
 export { IdempotencyConflictError, LedgerIntegrityError } from './views.ts';
 export type { LedgerAuditFinding, LedgerAuditRun, LedgerNote, LedgerReadinessAttestation, LedgerReadinessEvidence, LedgerReleaseApproval, LedgerReleaseVerdict } from './views.ts';
 
@@ -700,8 +710,18 @@ export class Ledger {
 
   async updateTask(id: string, patch: LedgerUpdatePatch, idemKey?: string): Promise<LedgerTask> {
     if (patch.status !== undefined && !isTaskStatus(patch.status)) throw new Error('Invalid task status');
-    if (patch.status === undefined && patch.verdict === undefined) throw new Error('updateTask requires status or verdict');
-    await this.append({ kind: 'task.updated', payload: { task_id: id, ...(patch.status === undefined ? {} : { status: patch.status }), ...(patch.verdict === undefined ? {} : { verdict: patch.verdict }) } }, idemKey);
+    if (patch.status === undefined && patch.verdict === undefined && patch.ownedFiles === undefined) {
+      throw new Error('updateTask requires status, verdict or ownedFiles');
+    }
+    await this.append({
+      kind: 'task.updated',
+      payload: {
+        task_id: id,
+        ...(patch.status === undefined ? {} : { status: patch.status }),
+        ...(patch.verdict === undefined ? {} : { verdict: patch.verdict }),
+        ...(patch.ownedFiles === undefined ? {} : { owned_files: patch.ownedFiles.map((file) => ({ path: file.path, sha256: file.sha256 })) }),
+      },
+    }, idemKey);
     const task = this.getTask(id);
     if (!task) throw new Error(`Unknown task: ${id}`);
     return task;
@@ -730,6 +750,21 @@ export class Ledger {
       throw new GateEvidenceError(`Gate evidence ${evidenceId} has no stored Gate verdict`);
     }
     if (task.status === 'done') return task;
+    // Reuse of a prior evidence id must not complete a task whose owned
+    // files no longer match their claims: the stored verdict was computed
+    // against the claimed bytes, and a changed, missing or escaping claim
+    // makes that verdict stale. The source fingerprint proof alone cannot
+    // see files outside the scan (build output, ignored material), so the
+    // claims are rechecked here against the current work tree.
+    if (task.ownedFiles !== undefined && task.ownedFiles.length > 0) {
+      const ownership = await resolveOwnedFiles(this.root, task.ownedFiles);
+      const stale = [...ownership.changed.map((file) => `owned file changed since it was claimed: ${file}`),
+        ...ownership.missing.map((file) => `owned file is missing: ${file}`),
+        ...ownership.outside.map((file) => `owned file is outside the project: ${file}`)];
+      if (stale.length > 0) {
+        throw new GateEvidenceError(`Gate evidence ${evidenceId} is stale: ${stale.join('; ')}; reopen and verify again`);
+      }
+    }
     return this.updateTask(id, { status: 'done', verdict }, idemKey);
   }
 

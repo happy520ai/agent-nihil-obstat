@@ -43,6 +43,13 @@ export interface ParsedImport {
   specifier?: string; importedNames: string[]; localNames: string[]; typeOnlyNames: string[];
   typeOnly: boolean; sideEffect: boolean; namespace: boolean; dynamic: boolean;
   require: boolean; literal: boolean; line: number;
+  /**
+   * Project-relative path rebuilt from a literal-only expression such as
+   * `path.join(ROOT, 'services', 'x.js')`. The Gate still has to confirm the
+   * candidate against the real project file set before it becomes a
+   * dependency fact.
+   */
+  candidate?: string;
 }
 /**
  * Semantic patterns that nested-scope extraction could not resolve statically.
@@ -98,9 +105,29 @@ export interface ParsedBlindSpot {
   target?: string;
 }
 
+export interface ParsedAssetRead {
+  /** Literal project-relative path supplied to a supported file read. */
+  path: string;
+  /** Expected SHA-256 literal checked by the executed test. */
+  sha256: string;
+  /** One-based line of the hash assertion call. */
+  line: number;
+}
+
+export interface ParsedAssetManifestRead {
+  /** Literal project-relative path of the asset digest manifest. */
+  manifest: string;
+  /** One-based line of the manifest assertion call. */
+  line: number;
+}
+
 export interface ParsedFile {
   file: string; definitions: LocalDefinition[]; namedExports: NamedExport[];
   imports: ParsedImport[]; dynamicLoads: number; unresolvedDynamicLoads: number;
+  /** Literal asset reads found in test files; never inferred from computed paths. */
+  assetReads?: ParsedAssetRead[];
+  /** Manifest-driven asset assertions found in test files. */
+  assetManifests?: ParsedAssetManifestRead[];
   /** Optional so hand-built fixtures from earlier phases remain valid. */
   members?: LocalMember[]; calls?: LocalCall[]; instances?: LocalInstance[];
   /** CommonJS export targets extracted from `module.exports` / `exports.x` assignments. */
@@ -153,6 +180,112 @@ function hasToken(node: Node, type: string): boolean {
 function literal(node: Node | null | undefined): string | undefined {
   if (node?.type !== 'string') return undefined;
   return child(node, 'string_fragment')?.text ?? node.text.slice(1, -1);
+}
+
+function callFunctionName(node: Node): string | undefined {
+  const fn = node.childForFieldName('function') ?? child(node, 'function');
+  if (fn?.type === 'identifier') return fn.text;
+  if (fn?.type === 'member_expression') {
+    const property = fn.childForFieldName('property') ?? child(fn, 'property');
+    return property?.type === 'property_identifier' ? property.text : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Only assertion-style calls count as an asset verification. The name must
+ * start with `assert`, so a same-named helper that never checks anything
+ * cannot manufacture coverage for a file.
+ */
+function assetReadPath(node: Node): string | undefined {
+  const fn = callFunctionName(node);
+  if (fn === undefined || !/^assert[A-Z]/.test(fn)) return undefined;
+  const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
+  const values = args ? children(args) : [];
+  return literal(values[0]);
+}
+
+function assetReadHash(node: Node): string | undefined {
+  const fn = callFunctionName(node);
+  if (fn === undefined || !/^assert[A-Z]/.test(fn)) return undefined;
+  const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
+  const values = args ? children(args) : [];
+  const hash = literal(values[1]);
+  return hash !== undefined && /^[a-f0-9]{64}$/u.test(hash) ? hash : undefined;
+}
+
+/**
+ * Recognizes a manifest-driven asset assertion:
+ * `assertAssetSha256Manifest('<project-relative manifest.json>')`.
+ *
+ * The manifest lists the assets and their expected digests, so one call can
+ * cover many artifacts. The manifest itself is expanded by the graph builder,
+ * which reads it from the project and keeps only entries whose path and
+ * digest are literal and whose file really exists.
+ */
+function assetManifestPath(node: Node): string | undefined {
+  const fn = callFunctionName(node);
+  if (fn !== 'assertAssetSha256Manifest') return undefined;
+  const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
+  const values = args ? children(args) : [];
+  return literal(values[0]);
+}
+
+function isTestRegistration(node: Node): boolean {
+  const name = callFunctionName(node);
+  return name === 'test' || name === 'it';
+}
+
+function collectAssetReads(root: Node, file: string, ctx: NestedContext): { reads: ParsedAssetRead[]; manifests: ParsedAssetManifestRead[] } {
+  if (!/(^|\/)tests?\//u.test(file)) return { reads: [], manifests: [] };
+  const reads: ParsedAssetRead[] = [];
+  const manifests: ParsedAssetManifestRead[] = [];
+  const seen = new Set<string>();
+  let budget = MAX_ASSET_READ_NODES;
+
+  const collect = (node: Node): void => {
+    if (budget <= 0) {
+      recordGap(ctx, node.startPosition.row + 1, 'depth-limit', budgetReason('asset read walk node budget exhausted'));
+      return;
+    }
+    budget -= 1;
+    if (node.type === 'call_expression') {
+      const manifest = assetManifestPath(node);
+      if (manifest !== undefined) {
+        const key = `manifest\0${manifest}`;
+        if (!seen.has(key)) { seen.add(key); manifests.push({ manifest, line: node.startPosition.row + 1 }); }
+      } else {
+        const path = assetReadPath(node);
+        const hash = assetReadHash(node);
+        if (path !== undefined && hash !== undefined) {
+          const key = `read\0${path}\0${hash}`;
+          if (!seen.has(key)) { seen.add(key); reads.push({ path, sha256: hash, line: node.startPosition.row + 1 }); }
+        }
+      }
+    }
+    for (const childNode of children(node)) collect(childNode);
+  };
+
+  // Only assertions inside a registered test body count: a helper that is
+  // never called must not be able to claim coverage for a file.
+  const walk = (node: Node, depth: number): void => {
+    if (depth > MAX_AST_WALK_DEPTH) {
+      recordAstBudgetGap(ctx, node, `AST walk deeper than ${MAX_AST_WALK_DEPTH}`);
+      return;
+    }
+    if (node.type === 'call_expression' && isTestRegistration(node)) {
+      const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
+      const callback = args ? children(args)[1] : undefined;
+      const body = callback === undefined ? undefined : callback.childForFieldName('body') ?? child(callback, 'statement_block');
+      if (body !== undefined) collect(body);
+    }
+    for (const childNode of children(node)) walk(childNode, depth + 1);
+  };
+  walk(root, 0);
+  return {
+    reads: reads.sort((a, b) => a.line - b.line || a.path.localeCompare(b.path)),
+    manifests: manifests.sort((a, b) => a.line - b.line || a.manifest.localeCompare(b.manifest)),
+  };
 }
 function grammarFor(file: string): string | undefined {
   const extension = SUPPORTED_EXTENSIONS.find((candidate) => file.toLowerCase().endsWith(candidate));
@@ -602,6 +735,139 @@ function literalFragments(node: Node): string[] {
   };
   visit(node);
   return parts;
+}
+
+/**
+ * A literal-only path expression evaluator for the common project pattern
+ * `const ROOT = path.resolve(__dirname, '..')` followed by
+ * `require(path.join(ROOT, 'services', 'x.js'))`.
+ *
+ * Only string literals, `__dirname`, `path.resolve`/`path.join` calls and
+ * already-known local constants are understood. Any other expression yields
+ * `undefined`, so a dynamic path stays unknown instead of being guessed into a
+ * dependency fact.
+ */
+function literalPathExpression(
+  node: Node | null | undefined,
+  constants: Map<string, string>,
+  dir: string,
+  depth = 0,
+): string | undefined {
+  if (depth > MAX_LITERAL_PATH_DEPTH) return undefined;
+  const target = unwrapParentheses(node);
+  if (target === undefined) return undefined;
+  if (target.type === 'string') return literal(target);
+  if (target.type === 'identifier') {
+    if (target.text === '__dirname') return dir;
+    return constants.get(target.text);
+  }
+  if (target.type === 'member_expression') {
+    const property = target.childForFieldName('property') ?? child(target, 'property');
+    const object = target.childForFieldName('object') ?? child(target, 'object');
+    if (property?.type !== 'property_identifier') return undefined;
+    if (object?.type !== 'identifier') return undefined;
+    // `path.sep` and friends are not path values.
+    if (property.text !== 'sep' && property.text !== 'delimiter') return undefined;
+    return undefined;
+  }
+  if (target.type === 'binary_expression') {
+    const operator = target.childForFieldName('operator')?.text ?? children(target).find((item) => item.type === '+')?.text;
+    if (operator !== '+') return undefined;
+    const left = literalPathExpression(children(target)[0], constants, dir, depth + 1);
+    const right = literalPathExpression(children(target)[1], constants, dir, depth + 1);
+    if (left === undefined || right === undefined) return undefined;
+    return `${left}${right}`;
+  }
+  if (target.type === 'call_expression') {
+    const name = callFunctionName(target);
+    if (name !== 'join' && name !== 'resolve') return undefined;
+    const args = target.childForFieldName('arguments') ?? child(target, 'arguments');
+    const values = args ? children(args) : [];
+    const parts: string[] = [];
+    for (const value of values) {
+      const part = literalPathExpression(value, constants, dir, depth + 1);
+      if (part === undefined) return undefined;
+      parts.push(part);
+    }
+    if (parts.length === 0) return undefined;
+    if (name === 'resolve') {
+      const first = parts[0]!;
+      const rest = parts.slice(1);
+      if (rest.length === 0) return undefined;
+      return posixJoin(first === '.' ? '' : first, ...rest);
+    }
+    return posixJoin(parts[0]!, ...parts.slice(1));
+  }
+  return undefined;
+}
+
+function posixJoin(first: string, ...rest: string[]): string {
+  const segments = [first, ...rest].flatMap((part) => part.split(/[\\/]/u)).filter((segment) => segment !== '' && segment !== '.');
+  const stack: string[] = [];
+  for (const segment of segments) {
+    if (segment === '..') {
+      if (stack.length > 0) stack.pop();
+      continue;
+    }
+    stack.push(segment);
+  }
+  return stack.join('/');
+}
+
+/**
+ * Depth bound for the literal path evaluator. A concatenation chain deeper
+ * than this is treated as dynamic instead of being walked further.
+ */
+const MAX_LITERAL_PATH_DEPTH = 64;
+
+/**
+ * Independent node budget for the literal-path walker. It must not consume the
+ * shared scope budget, or a large file would lose its symbol extraction; the
+ * walker only needs to see top-level declarations.
+ */
+const MAX_PATH_CONSTANT_NODES = 50_000;
+
+/**
+ * Independent node budget for the asset-assertion walker.
+ */
+const MAX_ASSET_READ_NODES = 50_000;
+
+/**
+ * Collects the literal path constants declared by a file, so a later
+ * `path.join(ROOT, ...)` call can be resolved against them.
+ *
+ * The walk has its own depth and node budgets: an adversarial file must
+ * degrade through the explicit budget gate instead of overflowing the JS
+ * stack, and it must not starve the other extractors' shared budget.
+ */
+function collectPathConstants(root: Node, file: string, ctx: NestedContext): Map<string, string> {
+  const constants = new Map<string, string>();
+  const dir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.';
+  let budget = MAX_PATH_CONSTANT_NODES;
+  const visit = (node: Node, depth: number): void => {
+    if (depth > MAX_AST_WALK_DEPTH) {
+      recordAstBudgetGap(ctx, node, `AST walk deeper than ${MAX_AST_WALK_DEPTH}`);
+      return;
+    }
+    if (budget <= 0) {
+      recordGap(ctx, node.startPosition.row + 1, 'depth-limit', budgetReason('path constant walk node budget exhausted'));
+      return;
+    }
+    budget -= 1;
+    if (node.type === 'lexical_declaration' || node.type === 'variable_declaration') {
+      for (const declarator of children(node)) {
+        if (declarator.type !== 'variable_declarator') continue;
+        const name = declarator.childForFieldName('name');
+        const value = declarator.childForFieldName('value');
+        if (name?.type !== 'identifier' || value === undefined) continue;
+        const resolved = literalPathExpression(value, constants, dir);
+        if (resolved !== undefined) constants.set(name.text, resolved);
+      }
+    }
+    for (const childNode of children(node)) visit(childNode, depth + 1);
+  };
+  visit(root, 0);
+  return constants;
 }
 
 /**
@@ -1308,6 +1574,8 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
     // still recognised as module exports.
     const commonjsContext: CommonjsContext = { file, definitions, items: [] };
     extractCommonjsExports(commonjsContext, tree.rootNode, nestedContext);
+    const pathConstants = collectPathConstants(tree.rootNode, file, nestedContext);
+    const importDir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.';
     for (const call of calls(tree.rootNode, nestedContext)) {
       const fn = call.childForFieldName('function');
       if (!fn || (fn.type !== 'import' && !(fn.type === 'identifier' && fn.text === 'require'))) continue;
@@ -1316,7 +1584,16 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
       const specifier = literal(argChildren[0]);
       dynamicLoads += 1;
       if (specifier === undefined) unresolvedDynamicLoads += 1;
-      imports.push({ ...(specifier === undefined ? {} : { specifier }), importedNames: [], localNames: [], typeOnlyNames: [], typeOnly: false, sideEffect: false, namespace: false, line: call.startPosition.row + 1, dynamic: fn.type === 'import', require: fn.type === 'identifier', literal: specifier !== undefined });
+      const candidate = specifier === undefined
+        ? literalPathExpression(argChildren[0], pathConstants, importDir)
+        : undefined;
+      imports.push({
+        ...(specifier === undefined ? {} : { specifier }),
+        ...(candidate === undefined ? {} : { candidate }),
+        importedNames: [], localNames: [], typeOnlyNames: [], typeOnly: false, sideEffect: false, namespace: false,
+        line: call.startPosition.row + 1, dynamic: fn.type === 'import', require: fn.type === 'identifier',
+        literal: specifier !== undefined,
+      });
     }
     // Pass 4: IIFE / nested-scope descent (ADR-010 §7.2). Local declarations and
     // object members get scope-qualified names; they never become exports.
@@ -1327,6 +1604,7 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
       extractNestedNode(nestedContext, scopeEntry.body, scopeEntry.prefix, 0);
     }
     analyzeAst(tree.rootNode, {}, { members, callSites, instances, iifePrefixes }, nestedContext, 0);
+    const assetEvidence = collectAssetReads(tree.rootNode, file, nestedContext);
 
     // Explicit unknown evidence: identifier calls/receivers that no static
     // definition or import binding can explain are recorded, never resolved.
@@ -1362,6 +1640,8 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
       imports,
       dynamicLoads,
       unresolvedDynamicLoads,
+      assetReads: assetEvidence.reads,
+      assetManifests: assetEvidence.manifests,
       members: members.sort((a, b) => a.startLine - b.startLine || a.qualifiedName.localeCompare(b.qualifiedName)),
       calls: callSites.sort((a, b) => a.line - b.line || a.callee.localeCompare(b.callee)),
       instances: instances.sort((a, b) => a.line - b.line || a.name.localeCompare(b.name)),

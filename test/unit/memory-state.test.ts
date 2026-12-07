@@ -421,8 +421,9 @@ test('view schema version rebuilds and fails closed on projection violations', (
   initViews(db);
   const version = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
   assert.equal(version, VIEW_SCHEMA_VERSION);
-  // ADR-010 §3.3 bumped the views schema to 6 for structure_queries/explored_files.
-  assert.equal(version, 6);
+  // ADR-010 §3.3 bumped the views schema to 6 for structure_queries/explored_files;
+  // task ownership claims (owned_files) bumped it to 7.
+  assert.equal(version, 7);
   for (const table of ['memory_records', 'memory_heads', 'memory_edges', 'memory_conflicts']) {
     assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n, 0, table);
   }

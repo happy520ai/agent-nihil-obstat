@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFile as readFileFromDisk } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstatSync, readFileSync, realpathSync, type Dirent } from 'node:fs';
+import { readdir as readdirFromDisk, readFile as readFileFromDisk } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { SourceFingerprint } from '../core/fingerprint.ts';
 import { emptyCaveats, STRUCTURE_UNSUPPORTED_INPUT, type CallEdge, type CallLabel, type CallProvenance, type CaveatSemanticGap, type EdgeKind, type EdgeProvenance, type GraphCaveats, type GraphEdge, type GraphSnapshot, type SourceFile, type SymbolNode } from './types.ts';
 import { caveatEvidenceFromParsed, createTsExtractor, SUPPORTED_EXTENSIONS, type LocalCall, type LocalDefinition, type LocalMember, type ParsedFile, type TsExtractor } from './extractors/ts.ts';
@@ -8,7 +9,7 @@ import { createPythonExtractor, PYTHON_EXTENSIONS, type PythonExtractor, type Py
 
 /** Consumed by structure analysis (T-113/T-115/T-116) to classify CJS export symbols. */
 export type { CommonjsExportItem } from './extractors/ts.ts';
-import { createResolutionContext, resolveSpecifier, type ResolutionContext } from './imports.ts';
+import { createResolutionContext, resolveProjectCandidate, resolveSpecifier, type ResolutionContext } from './imports.ts';
 import { buildPythonImportEdges, createPythonResolutionContext, pythonModuleName } from './imports-python.ts';
 import { resolveExportedName, wildcardTargets } from './barrel.ts';
 
@@ -21,7 +22,7 @@ export type EdgeLabel = NonNullable<GraphEdge['label']>;
  * the parse cache by the structure flag, so a TS-only build never reuses a
  * Python-enabled parse (and vice versa).
  */
-export const EXTRACTOR_VERSION = 'p5-python-l1-v1';
+export const EXTRACTOR_VERSION = 'p6-test-asset-hash-v1';
 
 /** Parse-cache version suffix for builds that opted into Python structure. */
 export const EXTRACTOR_VERSION_PYTHON = `${EXTRACTOR_VERSION}+python`;
@@ -115,6 +116,7 @@ interface EdgeAccumulator {
   provenance: EdgeProvenance;
   label?: EdgeLabel;
   names: Set<string>;
+  assetSha256?: string;
 }
 
 function sha256(...parts: string[]): string {
@@ -150,7 +152,7 @@ function edgeKey(edge: Pick<GraphEdge, 'from' | 'to' | 'kind' | 'provenance' | '
 class EdgeSet {
   private readonly map = new Map<string, EdgeAccumulator>();
 
-  add(from: string, to: string, kind: EdgeKind, provenance: EdgeProvenance, names: Iterable<string> = [], label?: EdgeLabel): void {
+  add(from: string, to: string, kind: EdgeKind, provenance: EdgeProvenance, names: Iterable<string> = [], label?: EdgeLabel, assetSha256?: string): void {
     const key = edgeKey({ from, to, kind, provenance, ...(label !== undefined ? { label } : {}) });
     let entry = this.map.get(key);
     if (!entry) {
@@ -158,6 +160,7 @@ class EdgeSet {
       this.map.set(key, entry);
     }
     for (const name of names) entry.names.add(name);
+    if (assetSha256 !== undefined) entry.assetSha256 = assetSha256;
   }
 
   values(): GraphEdge[] {
@@ -169,6 +172,7 @@ class EdgeSet {
         provenance: entry.provenance,
         importedNames: [...entry.names].sort(),
         ...(entry.label !== undefined ? { label: entry.label } : {}),
+        ...(entry.assetSha256 !== undefined ? { assetSha256: entry.assetSha256 } : {}),
       }))
       .sort((a, b) => Buffer.from(`${a.from}\0${a.to}\0${a.kind}\0${a.provenance}\0${a.label ?? ''}`)
         .compare(Buffer.from(`${b.from}\0${b.to}\0${b.kind}\0${b.provenance}\0${b.label ?? ''}`)));
@@ -202,6 +206,146 @@ class CallEdgeSet {
   }
 }
 
+/**
+ * Adds the asset-verification edges of a test file.
+ *
+ * A test that asserts the SHA-256 of a project file proves it verified those
+ * exact bytes. The edge is only created when the file really exists in the
+ * project, so an assertion about a missing or foreign file can never create
+ * coverage for it.
+ *
+ * A manifest-driven assertion expands into one edge per listed asset. The
+ * manifest must be a project file with literal paths and digests, and every
+ * listed file must exist; anything else is ignored rather than guessed.
+ */
+function addAssetEdges(
+  edges: EdgeSet,
+  parsed: ParsedFile,
+  projectFiles: ReadonlySet<string>,
+  root: string,
+  manifests: ReadonlyMap<string, readonly AssetManifestEntry[]>,
+  existingAssets: ReadonlySet<string>,
+): void {
+  for (const read of parsed.assetReads ?? []) {
+    const target = normalizeProjectPath(root, read.path);
+    if (target === undefined) continue;
+    if (!existingAssets.has(target)) continue;
+    edges.add(parsed.file, target, 'value-confirmed', 'resolved', [], 'asset_read', read.sha256);
+  }
+  for (const entry of parsed.assetManifests ?? []) {
+    const manifestPath = normalizeProjectPath(root, entry.manifest);
+    if (manifestPath === undefined) continue;
+    const listed = manifests.get(manifestPath);
+    if (listed === undefined) continue;
+    for (const asset of listed) {
+      const target = normalizeProjectPath(root, asset.path);
+      if (target === undefined) continue;
+      if (!existingAssets.has(target)) continue;
+      edges.add(parsed.file, target, 'value-confirmed', 'resolved', [], 'asset_read', asset.sha256);
+    }
+  }
+}
+
+function normalizeProjectPath(root: string, candidate: string): string | undefined {
+  if (candidate.includes('\0')) return undefined;
+  const absolute = resolve(root, candidate);
+  const projectRelative = relative(root, absolute).replaceAll('\\', '/');
+  if (!projectRelative || projectRelative === '..' || projectRelative.startsWith('../') || isAbsolute(projectRelative)) return undefined;
+  return projectRelative;
+}
+
+/** One listed asset inside an asset digest manifest. */
+export interface AssetManifestEntry {
+  readonly path: string;
+  readonly sha256: string;
+}
+
+const ASSET_MANIFEST_LIMIT = 20_000;
+
+/**
+ * Reads the asset digest manifests referenced by the parsed test files.
+ *
+ * A manifest is a project file whose `assets` array lists `path` and `sha256`.
+ * Only literal project-relative paths and 64-hex digests are accepted, and the
+ * manifest itself must exist, so a broken or foreign manifest can never add
+ * coverage.
+ */
+async function readAssetManifests(
+  root: string,
+  parsedFiles: Readonly<Record<string, ParsedCacheEntry>>,
+  existingAssets: ReadonlySet<string>,
+): Promise<Map<string, readonly AssetManifestEntry[]>> {
+  const wanted = new Set<string>();
+  for (const entry of Object.values(parsedFiles)) {
+    for (const reference of entry.parsed.assetManifests ?? []) {
+      const normalized = normalizeProjectPath(root, reference.manifest);
+      // The manifest is usually a JSON file, so it is not part of the
+      // structure graph; it only has to be a real file inside the project.
+      if (normalized !== undefined && existingAssets.has(normalized)) wanted.add(normalized);
+    }
+  }
+  const manifests = new Map<string, readonly AssetManifestEntry[]>();
+  for (const relative of [...wanted].sort()) {
+    try {
+      const raw = await readFileFromDisk(join(root, relative), 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue;
+      const assets = (parsed as { assets?: unknown }).assets;
+      if (!Array.isArray(assets)) continue;
+      const entries: AssetManifestEntry[] = [];
+      for (const item of assets) {
+        if (entries.length >= ASSET_MANIFEST_LIMIT) break;
+        if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+        const row = item as { path?: unknown; sha256?: unknown };
+        if (typeof row.path !== 'string' || typeof row.sha256 !== 'string') continue;
+        if (!/^[a-f0-9]{64}$/u.test(row.sha256)) continue;
+        const normalized = normalizeProjectPath(root, row.path);
+        if (normalized === undefined) continue;
+        entries.push({ path: normalized, sha256: row.sha256 });
+      }
+      manifests.set(relative, entries);
+    } catch {
+      // A missing or malformed manifest grants no coverage at all.
+    }
+  }
+  return manifests;
+}
+
+/**
+ * Collects the project files that really exist on disk.
+ *
+ * The structure scan only covers the configured source roots, but a Gate task
+ * can touch delivery material, docs or CI configuration outside them. An asset
+ * edge may therefore only point at a file the project really contains.
+ *
+ * The walk is a plain directory read: analyzing a project must never execute
+ * a process, so no `git` invocation is used here.
+ */
+async function collectExistingProjectFiles(root: string, scanned: ReadonlySet<string>): Promise<Set<string>> {
+  const existing = new Set<string>(scanned);
+  const skipDirectories = new Set(['.git', 'node_modules', 'dist', 'coverage', '.ano', '.pm']);
+  const walk = async (directory: string, prefix: string): Promise<void> => {
+    let entries: Dirent[];
+    try {
+      entries = await readdirFromDisk(directory, { withFileTypes: true }) as Dirent[];
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (skipDirectories.has(entry.name)) continue;
+        await walk(join(directory, entry.name), relativePath);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      existing.add(relativePath);
+    }
+  };
+  await walk(root, '');
+  return existing;
+}
+
 function addImportEdges(
   edges: EdgeSet,
   parsed: ParsedFile,
@@ -213,6 +357,16 @@ function addImportEdges(
   for (const entry of parsed.imports) {
     if (entry.dynamic || entry.require) {
       if (!entry.literal || entry.specifier === undefined) {
+        // A literal-only `path.join(ROOT, ...)` argument rebuilds a candidate
+        // path. It is only a dependency fact when the project really contains
+        // that file; anything else stays unknown.
+        if (entry.candidate !== undefined) {
+          const candidate = resolveProjectCandidate(context, entry.candidate);
+          if (candidate.status === 'resolved' && candidate.path) {
+            edges.add(from, candidate.path, 'value-confirmed', 'resolved', [], 'require');
+            continue;
+          }
+        }
         unresolvedDynamicByFile.set(from, (unresolvedDynamicByFile.get(from) ?? 0) + 1);
         edges.add(from, '<dynamic>', 'unknown', 'parsed', [], entry.dynamic ? 'dynamic_import' : 'unresolved');
         continue;
@@ -836,6 +990,9 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
   const edges = new EdgeSet();
   const callEdges = new CallEdgeSet();
   const callStats: CallStats = { typeOnly: 0, unresolved: 0 };
+  const projectFiles = new Set(input.fingerprint.files.map((file) => file.path));
+  const existingAssets = await collectExistingProjectFiles(input.root, projectFiles);
+  const assetManifests = await readAssetManifests(input.root, parsedFiles, existingAssets);
   const indexes = new Map<string, ModuleIndex>();
   for (const [path, parsed] of parsedModules) indexes.set(path, indexModule(parsed));
   for (const parsed of parsedModules.values()) {
@@ -845,6 +1002,7 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
     addImportEdges(edges, parsed, context, parsedModules, unresolvedDynamicByFile);
     addReexportEdges(edges, parsed, context, parsedModules);
     addCallEdges(callEdges, parsed, context, parsedModules, indexes, callStats);
+    addAssetEdges(edges, parsed, projectFiles, input.root, assetManifests, existingAssets);
   }
 
   // Python opt-in: module naming and L0/L1 edges come from the Python resolver,

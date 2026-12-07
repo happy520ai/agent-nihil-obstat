@@ -152,6 +152,22 @@ export function resolveRelativeSpecifier(context: ResolutionContext, importer: s
   return { status: 'unresolved', reason: `No source file for relative specifier ${specifier}` };
 }
 
+/**
+ * Resolves a project-relative candidate that a caller built with a literal
+ * `path.join(...)`. The candidate must exist in the project's source file set;
+ * anything else stays unresolved so a computed path is never guessed into a
+ * dependency fact.
+ */
+export function resolveProjectCandidate(context: ResolutionContext, candidate: string): Resolution {
+  const normalized = normalizePath(candidate);
+  if (normalized.startsWith('..') || normalized.startsWith('/')) {
+    return { status: 'unresolved', reason: `Candidate ${candidate} is outside the project graph` };
+  }
+  const found = findFile(context.files, normalized);
+  if (found) return { status: 'resolved', path: found };
+  return { status: 'unresolved', reason: `No source file for candidate ${candidate}` };
+}
+
 function matchAlias(pattern: string, specifier: string): string | undefined {
   const star = pattern.indexOf('*');
   if (star < 0) return pattern === specifier ? '' : undefined;

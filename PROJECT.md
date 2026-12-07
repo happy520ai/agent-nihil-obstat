@@ -1,7 +1,7 @@
 # Agent Nihil Obstat — 项目仪表盘
 
 > ⚠️ 本文件由 pm-mcp 自动生成（勿手改）。状态账本写入后自动刷新；手动刷新用 regenerate_dashboard。
-> 生成时间: 2026-12-04T12:05:45.469Z
+> 生成时间: 2026-12-07T12:34:58.853Z
 > 以追加式账本、代码图、历史检索和机器证据实现任务与发布裁决的 TypeScript 工具。
 
 ## 🗺️ 路线图
@@ -55,25 +55,31 @@ flowchart LR
 ✅ [██████████] 100% M24 M24 ANO 实时任务全维度看板（4/4）
 ✅ [██████████] 100% M25 M25 ZCode UI Plugin 与跨宿主 UI surface 适配（1/1）
 ✅ [██████████] 100% M26 M26 插件操作实时性能监控与逐次日志（1/1）
+▶ [██████████] 100% M27 M27 无上限并发与轮次调度（1/1）
+▶ [░░░░░░░░░░] 0% M28 M28 证据记忆、上下文编译与版本化 DAG 计划（0/3）
+▶ [█████░░░░░] 50% M29 M29 受限宿主执行与并发收益评测（1/2）
 
 ## 🎯 当前焦点
 - 🔄 T-197 修复 PID 复用导致孤儿锁误判存活及安全恢复缺口（步骤 3/4） → 下一步: 若继续完成 T-197，需由用户明确原始历史记录来源（路径、会话ID/标题或文件位置），按任务原有要求核对后接入 ANO；宿主60秒超时则需保留一次失败调用的 host/server 阶段耗时日志，再根据证据定位，不调大锁等待。
 - 🔄 T-207 发布并安装 ANO 看板插件 0.2.4（步骤 4/4） → 下一步: 用户下次重启 ZCode 后，打开设置确认 ano-dashboard 0.2.4 并重新打开任务观测台；在任务标题包含 fetch( 或 new EventSource( 的工作区验证显示正常后，将 T-207 置 done。
-- 🔄 T-213 修复大账本多会话锁阻塞与 Brief 无界响应（步骤 0/4） → 下一步: 集成 replay snapshot、syncViews prefix proof、Brief bounds，运行隔离多进程与篡改回归。
+- 🔄 T-216 M28：证据绑定的记忆候选与晋级契约（步骤 0/4） → 下一步: 完成证据边界、摘要绑定与测试，然后由主控在源码冻结后统一验收
+- 🔄 T-217 M28：任务最小上下文编译包（步骤 0/4） → 下一步: 完成最小包、来源新鲜度与测试，之后统一重建质量证据
+- 🔄 T-218 M28：版本化 DAG 计划契约与变更审查（步骤 0/4） → 下一步: 完成计划 schema、差异/版本校验与红队测试，评估集成入口
+- 🚫 T-219 M29：宿主执行能力适配器与故障安全门（步骤 0/4） → 下一步: 等待宿主公开、正式且有权调用的 API 文档/能力证据；届时重新审查命名授权范围，再实现适配器与故障测试
 
 ## 🩺 健康摘要
 | 账本 | 状态 |
 |---|---|
 | 漂移（防幻觉） | ✅ 无 |
-| 债务（反挤出） | ⚠️ 1 条，最老 1 天 |
-| churn（变更率） | ⚠️ 热点 src/surface/service.ts(33), src/surface/cli.ts(29), docs/usage.md(20) |
+| 债务（反挤出） | ⚠️ 2 条，最老 4 天 |
+| churn（变更率） | ⚠️ 热点 src/surface/service.ts(34), src/surface/cli.ts(29), docs/usage.md(20) |
 | 安全 | ✅ 无未处理发现 |
 | 调试知识 | 33 条记录 |
-| 测试背书 | 51/53 个功能带测试 |
+| 测试背书 | 54/56 个功能带测试 |
 | 语义治理 | 8 模块 / 0 接口 / 0 仓库 |
-| 质量矩阵 | ✅ 2026-12-03 03:43（命令 3/3；证据 coverage_observed） |
+| 质量矩阵 | ✅ 2026-12-07 12:33（命令 8/8；证据 tests_observed） |
 | 标准化验收 | ⚠️ 尚无正式评价报告 |
-| 自动编排 | ✅ completed（目标已完成并验收（2026-12-02T01:18:23.171Z）：M24 T-198–T-201 全部完成并由 DAG 控制器验收；当前源码质量报告 .pm/quality-runs/quality-20261202-011224-156-0000.json ok=true、source.stable=true，source SHA-256 7721fab2dc039e69365f419b5f85fa7535b959f7317ce304462d13611210fa12，报告 SHA-256 df492b62f4747d6358b0c5dd03cbcdc308d53b30042211b32e531024ea7dd37c；test/build/typecheck/check-docs 通过。）· 并发 8 · 轮次 34/120 |
+| 自动编排 | ✅ completed（目标已完成并验收（2026-12-02T01:18:23.171Z）：M24 T-198–T-201 全部完成并由 DAG 控制器验收；当前源码质量报告 .pm/quality-runs/quality-20261202-011224-156-0000.json ok=true、source.stable=true，source SHA-256 7721fab2dc039e69365f419b5f85fa7535b959f7317ce304462d13611210fa12，报告 SHA-256 df492b62f4747d6358b0c5dd03cbcdc308d53b30042211b32e531024ea7dd37c；test/build/typecheck/check-docs 通过。）· 并发 null · 轮次 34/不限 |
 
 ## 🧭 模块与语言治理
 - core [library] TypeScript · owner ZCode · roots src/core
@@ -88,10 +94,12 @@ flowchart LR
 - 实时语义结果：pm://architecture / audit_governance；跨仓：pm://portfolio。
 
 ## 📋 任务
-- 总览: done 209 · in_progress 3 · backlog 1
+- 总览: done 212 · in_progress 5 · backlog 2 · blocked 1
 - [in_progress] T-197 修复 PID 复用导致孤儿锁误判存活及安全恢复缺口 (fix)
 - [in_progress] T-207 发布并安装 ANO 看板插件 0.2.4 (fix)
-- [in_progress] T-213 修复大账本多会话锁阻塞与 Brief 无界响应 (fix)
+- [in_progress] T-216 M28：证据绑定的记忆候选与晋级契约 (feature, M28)
+- [in_progress] T-217 M28：任务最小上下文编译包 (feature, M28)
+- [in_progress] T-218 M28：版本化 DAG 计划契约与变更审查 (feature, M28)
 
 ## 🧩 功能清单
 ### surface
@@ -139,6 +147,8 @@ flowchart LR
 ### orchestration
 - ✅ F-015 PM 多会话 DAG 调度与断点恢复 — 机器可读 M8 任务依赖、原子本地租约、现有会话接管、验收后放行、互斥集成与 ZCode 主控适配协议。宿主会话由主控创建，不把 dry-run 当作后台执行。
 - ✅ F-050 接管后 DAG 激活决策 — 只读判断当前已接管项目是否适合启动既有 PM DAG：严格 activate/hold 输出、机器硬门禁、目标/计划/源码/授权绑定与失效、可选不可信模型适配器
+- ✅ F-055 DAG 无上限并发与轮次预算 — ANO DAG 支持 maxConcurrency=null 的无并发上限和 PM max_rounds=null 的无限轮次；保留有限成本预算、人工准入、依赖
+- ✅ F-056 M29 本地编排规模评测器（确定性模拟 + observed-host 边界校验） — 固定代表性任务集与预算下，对比 N=1/2/4/resource_cap 的确定性虚拟时钟评测；输出验收产出、关键路径、单位成本、冲突/返工/恢复/权限指标与分
 ### surface-memory
 - ✅ F-018 版本化记忆 Surface 写入与事实读取（note revise/relate + fact/probe） — AP-09：Surface note 显式修订（memory.revised）与有类型关联（memory.related），及 ADR-005 §9 版本化事实
 ### ledger/memory
@@ -174,6 +184,8 @@ flowchart LR
 - ✅ F-048 插件操作实时监控与逐次性能日志（M26） — dashboard 每次资源读取的服务端/宿主桥接耗时、字节数、任务数、状态与错误日志；支持自动刷新、暂停、100条有界会话日志和本地导出；不冒充宿主完整 AP
 ### dashboard
 - ○ 无锚点 F-049 MCP App 看板资源的数据隔离与安全渲染 — 每次读取只读工作区当前快照；MCP Apps 依赖限制只审查客户端脚本，避免任务文本误触发；所有项目文本在进入 HTML 前转义。
+### ledger/source-read
+- ✅ F-054 大账本锁外原文分页与快速范围匹配 — 对已验证账本快照进行无视图锁原文分页；分页范围筛选复用 task/path lookup set 与 segment manifest，保留快照游标、字节复核及
 
 ## 🏛️ 架构决策（最近）
 - [ADR-009-M22-按-Administrator-具名判定闭环，指标缺口不回填](.pm/decisions/ADR-009-M22-按-Administrator-具名判定闭环，指标缺口不回填.md)
@@ -183,15 +195,13 @@ flowchart LR
 - [ADR-005-ADR-005-AnchorProbe-多模型分阶段任务池与门禁](.pm/decisions/ADR-005-ADR-005-AnchorProbe-多模型分阶段任务池与门禁.md)
 
 ## 📜 最近会话
-- 2026-12-04 [Administrator] 第三轮优化，专攻协调者侧。用 in-process A/B 排除跨进程噪声，测得单节点往返 10.05->5.52ms、协调者自身工作 13.99->10.65ms。三项改动：(1) replica-transport 按载荷字节记忆化解码——副本的查询载荷是提交点的纯函数，同一提交点字节完全相同；用父进程自生成的请求 id 拼出 worker 写入的 envelope 前缀定位载荷区域逐字节比对，相同才复用解码结果；只记忆化解码，路由、响应类型检查、validateQueryPayload 每次照跑，差一个字节就 miss 并重新解码校验，伪造载荷不可能靠命中混入。(2) digestStore 与 digestCandidates 按数组身份记忆化摘要，契约显式：ProbeStore/transport 的候选数组只读、新状态给新数组、合并路径自建数组从不改写节点数组；命中只可能发生在已摘要过一次的数组上，内容变化必换数组必重算，安全校验路径不受影响。(3) MergedProbeStore 增加惰性 fact_key 索引，复用的 probe() 核心对每个 entry query 都要一份路由候选集，无索引时每次全扫合并集（N 个 required_facts 就是 N 倍 |candidates| 次比较），纯 fact_key 查询走索引、其余维度仍走 matchesEntryQuery，返回行与顺序不变。验证：全量 2696/2696、同语义门通过、chaos/redteam 通过（RB-10 伪造摘要仍被判 VIEW_DIGEST_MISMATCH）；memo 经独立测试确认命中且永不返回过期值（可变存储改集后摘要必变），索引经逐行比对与 filter 完全一致。Gate：ANO 任务 ANO-PROBE-COORD-PERF-20261204 已 done，evidenceId 1e69f160-69ab-4a58-91fa-48487b52776e，T0，uncovered=0；PM 功能 F-053 已登记。
-  - 改动: src/memory/replica-transport.ts, src/memory/probe-merge.ts, src/memory/distributed-probe.ts
-- 2026-12-04 [Administrator] 第二轮性能优化：用 CPU profile 推翻上一轮「瓶颈是 JSON 编解码」的判断，定位到真正的 O(n^2) 拷贝。profile 显示 scale L 分布式臂 54% 是 idle，热点在传输搬运方式：replica-transport 的 #onStdout 每收到一块就 Buffer.concat([buffer, tail])，把已累积前缀整体再拷一遍——2.4MB 响应约 150 块，单节点 60.33ms，而收集块加一次 concat 只要 0.84ms（差 72 倍；8KB 块时 100.4ms vs 0.95ms，块越小越糟）。改为块列表加一次性拼接，拼接结果字节相同。worker stdin 侧同款 O(n^2) 一并修。child 侧 query 响应的 payload 是提交点的纯函数，同一提交点序列化字节完全相同，缓存其序列化字符串（只缓存 payload，envelope 的 id 每次不同——缓存整个 envelope 会把不同 id 混进去），44.23->41.10ms。gatherCandidates 三处冗余：冲突检测对每个 record_ref 都分配 4 个数组加 4 个 Set 加 4 次排序，但单变体（去重键已保证 record_ref+content_hash+status 唯一）不可能冲突，改走快速路径；byPair 用拼接字符串做键改嵌套 Map；requested 原本单独建 Set 统计，改复用 byPair 计数。10.09->5.12ms。实测 distributed-committed p50 scale M 14.13->8.55ms、scale L 78.47->29.87ms；local-projected p50 scale M 1.45->0.63ms。载荷 488275 字节逐字节未变，摘要覆盖范围未变，冲突检测经 7 用例与原实现逐字段比对一致。全量 2696/2696 通过，同语义门通过，chaos/redteam 58/58 通过。Gate：ANO 任务 ANO-PROBE-TRANSPORT-PERF-20261204 已 done，evidenceId 0762e0ec-f5da-48cd-9e54-f8738e2af1a1，T0，uncovered=0；PM 功能 F-052 已登记。教训：传输大载荷慢时要先分清是搬运方式（平方拷贝）还是编解码常数，前者差两个数量级且修起来简单，不要在没 profile 前断言瓶颈是 JSON。
-  - 改动: src/memory/replica-transport.ts, src/memory/replica-worker.ts, src/memory/probe-merge.ts
-- 2026-12-04 [Administrator] 完成分布式探针读路径性能优化，并按具名裁决锁定两条治理不变式。ADR-011 新增 §18（摘要覆盖范围勘误：正文 K=min(1024, budget.max_candidates) 是笔误，实现的固定 1024 全覆盖才正确；budget.max_candidates 管的是答案返回条数而非摘要覆盖范围）与 §18.5（传输载荷不变式：副本 query 响应必须与优化前逐字节相同，不得只传答案需要的记录或只传指纹，不得按 eligibility 过滤——legacy_unreviewed 是未审阅的受治理事实不是脏数据；若将来确需改变载荷只能在既有清洗流程 redact/hash-only/deny 之后进行）。实现侧六项优化全部在不改摘要覆盖与载荷的前提下消除重复计算。证据：摘要字节 120/120 随机用例一致、拒绝行为 21/21 一致、worker 载荷 488275 字节逐字节全等、缓存不变量全通过、gatherCandidates 嵌套 Map 去重 8/8 一致（含分隔符注入对抗用例）、mutation-check 6/6 killed（锚点 M3 已重指到新的嵌套 Map 去重）。性能：distributed-committed p50 scale M 65.53->~14-21ms、scale L ~159->~73-80ms；worker warm query 40.52->3.77ms；local-projected probe() 26.80->1.45ms。Gate：ANO 任务 ANO-PROBE-READPATH-OPT-20261204 已 done，evidenceId 2b5ae451-7963-462f-964b-ab2a1955e424，T0 policy（unknown 仍 strict），uncovered=0；PM 功能 F-051 已登记。过程中修复两处环境/他人遗留问题：仓库零 commit 导致 Gate 把 1075 个文件全算成 touched（已做初始 commit 并加 .gitattributes LF）；test/unit/surface-memory.test.ts 断言 .ano/ledger 目录不存在，但 Ledger.open 现必建该目录（改为断言目录内无 .jsonl 段文件，已用 mutation 验证该断言非空）。
-  - 改动: src/memory/probe-contract.ts, src/memory/probe-store.ts, src/memory/probe-merge.ts, src/memory/replica.ts, src/memory/distributed-probe.ts, docs/adr/ADR-011-distributed-probe.md, test/unit/memory-probe-contract.test.ts, test/unit/probe-store.test.ts 等 14 个
-- 2026-12-04 [?] T-213 修复大账本多会话锁阻塞与 Brief 无界响应：方案已定：锁外按实际内容准备重放，锁内复核快照；严格前缀增量同步与 Brief 有界响应并行实现。不删活锁、不重启服务、不写业务项目。
-- 2026-12-03 [?] T-212 实现每轮 DAG workflow 只读草案：实现每轮 DAG workflow 只读草案 scripts/orchestration/workflow-round.ts：读接管策略、PM 编排台账、plan 与可选会话观测，先经激活决策闸门判定，仅在 activate 时复用既有 roundPlan 产出该轮动作计划；hold 时不产出任何动作。全程零写，不开轮、不创建会话、不记账、不改 PM 任务。沙箱 D:/Temp/ano-dag-activation-demo 实测：activate 产出 dispatch T-1；真实 record_round(begin) 后草案正确拒绝并发开轮并给出 orchestrator-not-ready；record_round(end) 记账后 PM 停滞计数按预期递增到 1，空转被 PM 自身拦截。当前项目 round_count 仍为 34、租约 0、revision 348，未被波及。
-  - 改动: scripts/orchestration/workflow-round.ts, test/integration/workflow-round.test.ts, docs/usage.md
+- 2026-12-07 [?] T-220 M29：单代理与并发规模对照评测：M29 单代理与并发规模对照评测完成：scripts/orchestration/benchmark.ts 提供固定 10 任务 fixture、5 轮重复、N=1/2/4/resource_cap 四档的确定性虚拟时钟模拟（预算硬约束、单次有界重试、mutex/冲突/返工/恢复计数、分位数聚合与 digest），并支持 caller-supplied observed_host ladder 的证据校验（无宿主证据或结构不匹配即 fail-closed），quality_criterion 在缺基线、单轮重复或零有效产出时判定不支持扩展。默认配置实跑（simulation，非真实宿主）：四档 accepted_outputs median 均 10、pass_rate median 1；critical_path_ms median single 40500 vs 并发档 24000；cost_per_accepted median single 112 vs 并发档 111.5；supported=true。本次边界修复补齐：入口 taskSet/config/mode 校验、config seed 与预算整数校验、observed 数值/计数/交叉不变量与 evidence id 校验、repetition 范围与 fixture 产出数校验、空 observed 输入拒绝、aggregate digest 绑定 evidence ids。验证：run_quality_matrix 8/8 单元 passed，报告 .pm/quality-runs/quality-20261207-123344-120-0000.json（SHA-256 6d3ead8a52e23019233731e20935e0ac224dc2f6a7e94a0453736eab22c01611），源码指纹 d59d2dfb948c142f8c75d6dea4293d608976cc4c355ed42d8079b162359c2c34 前后一致，coverage 2873 测试 0 失败，行/分支/函数 97.80/88.60/97.20；M29 专项 25/25。限制：全部为合成模拟，不是真实宿主评测；T-219 宿主执行适配器仍缺少公开受支持 API 证据。
+  - 改动: scripts/orchestration/benchmark.ts, test/m29/orchestration-benchmark.test.ts, test/m29/benchmark-boundaries.test.ts, test/fixtures/orchestration/representative-tasks.json
+- 2026-12-07 [?] T-220 M29：单代理与并发规模对照评测：M29 边界修复完成：benchmark 入口校验 taskSet/config/mode；validateConfig 拒绝非整数 seed 与非整数 max_tokens/max_dispatches；observed 记录校验有限非负、整数计数、accepted/conflict/rework/recovery 与 dispatches 的不变量、evidence id 去重与去空白；观察 ladder 校验 repetition 范围覆盖与 fixture 终止产出数；空 observedHostSeries 显式拒绝；quality_criterion 无基线/单轮/零产出均不支持扩展；aggregate digest 绑定 host evidence ids。验证：node --test test/m29/benchmark-boundaries.test.ts test/m29/orchestration-benchmark.test.ts => 25/25 pass；邻接 test/m28 三个 orchestration 文件 77/77 pass；npm run typecheck 无错误；benchmark CLI 端到端 exit 0，simulation 四档 acc=10/pass=1、supported=true。未运行全仓矩阵，未宣称真实宿主评测。
+  - 改动: scripts/orchestration/benchmark.ts, test/m29/orchestration-benchmark.test.ts, test/m29/benchmark-boundaries.test.ts, test/fixtures/orchestration/representative-tasks.json
+- 2026-12-06 [?] T-219 M29：宿主执行能力适配器与故障安全门：只读核对未找到项目可调用的受支持宿主 session 创建/分派或预授权 API；dag activation 的 hostDispatchAvailable 声明和可注入 DagActivationRunner 不是实际适配器。按 fail-closed 不包装会话控制工具，不实现生产执行器。
+- 2026-12-06 [?] T-220 M29：单代理与并发规模对照评测：基准器只做受预算约束的可复现模拟/聚合，不调用真实代理；真实宿主数据仍缺执行适配器证据。
+- 2026-12-06 [?] T-218 M28：版本化 DAG 计划契约与变更审查：计划契约只增加独立模块，不改现有 DAG 调度入口；集成需在 T1 关闭后主控复核。
 
 ---
 stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, memory, gate, audit, readiness, surface · exposure: local · license: MIT

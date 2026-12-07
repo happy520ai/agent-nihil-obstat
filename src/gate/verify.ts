@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { basename, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { basename, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import type { SourceFingerprint } from '../core/fingerprint.ts';
 import { fingerprintProject, resolveProjectSourceScan } from '../core/source-scan.ts';
@@ -11,9 +12,10 @@ import { nodeEvidenceAdapter, SHELL_EXECUTABLES, validateNodeTestCommand } from 
 import { pytestEvidenceAdapter } from './adapters/pytest.ts';
 import type { EvidenceAdapter } from './adapters/types.ts';
 import { executeEvidence, redactArgv } from './evidence.ts';
+import { resolveOwnedFiles } from './owned-files.ts';
 import { policySchema } from './policy.ts';
 import { verdictForTask } from './verdict.ts';
-import { blastRadiusSchema, evidenceSchema, structureEvidenceSchema, type Evidence, type EvidenceCommand, type EvidenceEnvironment, type TaskVerdict } from './types.ts';
+import { blastRadiusSchema, evidenceSchema, ownershipSchema, structureEvidenceSchema, type Evidence, type EvidenceCommand, type EvidenceEnvironment, type TaskVerdict } from './types.ts';
 import type { CoveragePolicy } from './blast.ts';
 import type { RiskThresholdOptions, RiskWeightOptions } from '../structure/risk.ts';
 
@@ -67,6 +69,32 @@ export function selectEvidenceAdapter(argv: readonly string[]): EvidenceAdapter 
   const adapter = EVIDENCE_ADAPTERS.find((candidate) => candidate.detect(argv));
   if (!adapter) throw new Error(`Verification must use the supported Node test runner (node/node.exe); refusing executable: ${rawExecutable}`);
   return adapter;
+}
+
+/**
+ * Reads the current content hash of every asset an executed test asserted.
+ *
+ * Only assets that exist inside the project are read, and a file that cannot
+ * be read is simply absent from the map: an unreadable asset can never count
+ * as covered.
+ */
+async function currentAssetHashes(root: string, snapshot: GraphSnapshot): Promise<Map<string, string>> {
+  const hashes = new Map<string, string>();
+  for (const edge of snapshot.edges) {
+    if (edge.label !== 'asset_read') continue;
+    if (edge.assetSha256 === undefined) continue;
+    if (hashes.has(edge.to)) continue;
+    const absolute = resolve(root, edge.to);
+    const relativePath = relative(root, absolute).replaceAll('\\', '/');
+    if (!relativePath || relativePath.startsWith('..')) continue;
+    try {
+      const bytes = await readFile(absolute);
+      hashes.set(edge.to, createHash('sha256').update(bytes).digest('hex'));
+    } catch {
+      // Missing or unreadable assets stay uncovered.
+    }
+  }
+  return hashes;
 }
 
 function samePath(left: string, right: string): boolean {
@@ -199,6 +227,7 @@ const taskVerdictSchema = z.object({
   policy: policySchema,
   caveats: graphCaveatsSchema,
   reasons: z.array(z.string()),
+  ownership: ownershipSchema.optional(),
   structure: structureEvidenceSchema.optional(),
   warnings: z.array(z.string()).optional(),
 }).strict() as unknown as z.ZodType<TaskVerdict>;
@@ -319,14 +348,29 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
     if (after.degraded.length || after.status !== 'ok') throw new Error('Source fingerprint is degraded');
     if (after.hash !== before.hash) throw new Error('Source changed while reusing evidence; verification rejected');
     const freshness = sourceFreshness(snapshot, after, services.graph.supportedExtensions);
+    // A prior run narrowed `touched` through its ownership claim; recompute the
+    // same resolution so the retry reproduces the first run's verdict instead
+    // of drifting to the uncurated declared-file set.
+    const ownership = task.ownedFiles === undefined ? undefined : await resolveOwnedFiles(root, task.ownedFiles);
+    const effectiveTouched = ownership === undefined
+      ? prior.verification.touched
+      : [...new Set([...task.declaredFiles, ...ownership.owned])].sort();
+    const ownershipIssues = ownership === undefined
+      ? undefined
+      : [...ownership.changed.map((file) => `owned file changed since it was claimed: ${file}`),
+        ...ownership.missing.map((file) => `owned file is missing: ${file}`),
+        ...ownership.outside.map((file) => `owned file is outside the project: ${file}`)];
     const recomputed = verdictForTask({
       task,
-      touched: prior.verification.touched,
+      touched: effectiveTouched,
       executedTests: prior.verification.test_files,
       evidence: prior.evidence,
       graph: snapshot,
       freshness,
       policy,
+      assetHashes: new Map(after.files.map((file) => [file.path, file.hash])),
+      ...(ownership !== undefined ? { ownership } : {}),
+      ...(ownershipIssues !== undefined && ownershipIssues.length > 0 ? { ownershipIssues } : {}),
       ...(structureRequest !== undefined ? { structure: structureRequest } : {}),
       ...(request.reviewItems !== undefined ? { untrustedReviewItems: request.reviewItems } : {}),
     });
@@ -373,14 +417,36 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
       : executed;
     evidence = evidenceSchema.parse(evidence);
     const freshness = sourceFreshness(snapshot, after, services.graph.supportedExtensions);
+    // Asset coverage is only valid for the bytes the executed test actually
+    // verified, so the current content hashes decide it. The assets are read
+    // directly: a project artifact outside the structure scan roots (delivery
+    // material, docs, CI config) still has to be verifiable.
+    const assetHashes = await currentAssetHashes(root, snapshot);
+    // A task may own an explicit file set. When it does, the blast radius is
+    // that set (plus the declared files), not every dirty path in the work
+    // tree: another session's changes are not this task's impact. The claim is
+    // only honored while the owned bytes still match, and a stale claim blocks
+    // the verdict instead of silently shrinking the scope.
+    const ownership = task.ownedFiles === undefined ? undefined : await resolveOwnedFiles(root, task.ownedFiles);
+    const effectiveTouched = ownership === undefined
+      ? touched
+      : [...new Set([...task.declaredFiles, ...ownership.owned])].sort();
+    const ownershipIssues = ownership === undefined
+      ? undefined
+      : [...ownership.changed.map((file) => `owned file changed since it was claimed: ${file}`),
+        ...ownership.missing.map((file) => `owned file is missing: ${file}`),
+        ...ownership.outside.map((file) => `owned file is outside the project: ${file}`)];
     const verdict = verdictForTask({
       task,
-      touched,
+      touched: effectiveTouched,
       executedTests: tests,
       evidence,
       graph: snapshot,
       freshness,
       policy,
+      assetHashes,
+      ...(ownership !== undefined ? { ownership } : {}),
+      ...(ownershipIssues !== undefined && ownershipIssues.length > 0 ? { ownershipIssues } : {}),
       ...(structureRequest !== undefined ? { structure: structureRequest } : {}),
       ...(request.reviewItems !== undefined ? { untrustedReviewItems: request.reviewItems } : {}),
     });

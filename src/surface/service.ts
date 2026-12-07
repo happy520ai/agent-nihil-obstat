@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { Ledger } from '../ledger/ledger.ts';
+import { assertProjectPath } from '../core/paths.ts';
 import { FileLockTimeoutError } from '../core/lock.ts';
 import { replayLedger } from '../ledger/replay.ts';
 import { exploredState, initViews, readLatestStructureQueryRevision, readStructureQueries } from '../ledger/views.ts';
@@ -951,12 +952,46 @@ export async function trackTaskUpdate(root: string, input: Record<string, unknow
       throw new Error(`Invalid task status: ${status}`);
     }
     if (status === 'done') throw new Error('task update cannot set done; use complete with a recorded Gate evidence_id');
-    const patch: { status?: 'todo' | 'in_progress' | 'cancelled' } = {};
+    const ownedFiles = readOwnedFilesClaim(input);
+    const patch: { status?: 'todo' | 'in_progress' | 'cancelled'; ownedFiles?: { path: string; sha256: string }[] } = {};
     if (status !== undefined) patch.status = status as 'todo' | 'in_progress' | 'cancelled';
-    if (Object.keys(patch).length === 0) throw new Error('task update requires a non-done status');
+    if (ownedFiles !== undefined) patch.ownedFiles = ownedFiles;
+    if (Object.keys(patch).length === 0) throw new Error('task update requires a non-done status or owned_files');
     const updated = await ledger.updateTask(id, patch, idemKey);
     return { duplicate: false, task: updated, ...takeoverField, ...(await structureField()) };
   } finally { ledger.close(); }
+}
+
+/**
+ * Reads the optional `owned_files` claim of a task update.
+ *
+ * A claim names a project-relative path and the SHA-256 the file had at claim
+ * time. The Gate re-checks those bytes, so a claim that no longer matches
+ * blocks completion instead of quietly shrinking the scope.
+ */
+function readOwnedFilesClaim(input: Record<string, unknown>): { path: string; sha256: string }[] | undefined {
+  const value = input.owned_files;
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('owned_files must be an array');
+  const owned: { path: string; sha256: string }[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('owned_files entries must be objects');
+    const row = item as { path?: unknown; sha256?: unknown };
+    if (typeof row.path !== 'string' || row.path.length === 0) throw new Error('owned_files entries need a path');
+    try {
+      assertProjectPath(row.path);
+    } catch {
+      throw new Error(`owned_files path must be project-relative: ${row.path}`);
+    }
+    if (typeof row.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(row.sha256)) {
+      throw new Error(`owned_files entry needs a 64-hex sha256: ${row.path}`);
+    }
+    if (seen.has(row.path)) throw new Error(`owned_files paths must be unique: ${row.path}`);
+    seen.add(row.path);
+    owned.push({ path: row.path, sha256: row.sha256 });
+  }
+  return owned;
 }
 
 /**
