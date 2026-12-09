@@ -1,6 +1,6 @@
 {
   "schema": "ano.zcode-integration.v1",
-  "generatedAt": "2026-12-06T16:32:22.283Z",
+  "generatedAt": "2026-12-09T01:39:33.878Z",
   "configPath": "F:\\Agent Nihil Obstat\\.zcode\\config.json",
   "configSha256": "a377fcf65dd2922cf018dfcde50392aa2b8dc029189701bef145d1977bf50601",
   "workspaceAnoDeclared": false,
@@ -8,7 +8,7 @@
   "anoRegistrationCount": 1,
   "effectiveConfigPath": "C:\\Users\\Administrator\\.zcode\\cli\\config.json",
   "effectiveServerSha256": "ccabd184c660af742a15b93d31d943b7235f176a7c87874a070136fa5dd725ec",
-  "serverPid": 47224,
+  "serverPid": 58396,
   "node": "v24.14.0",
   "platform": "win32",
   "arch": "x64",

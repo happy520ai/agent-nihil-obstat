@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { roundPlan } from './cli.ts';
 import { runDagActivation, type DagActivationRunner } from '../../src/orchestration/pm-adapter.ts';
 import type { DagActivationModelAdapter } from '../../src/orchestration/dag-activation.ts';
-import type { SessionObservation } from './dag.ts';
+import type { OrchestrationPlan, SessionObservation, TaskSnapshot } from './dag.ts';
+import { validateSchedulerContractInput } from './m28-integration.ts';
 
 /**
  * Read-only workflow draft for one scheduled DAG round.
@@ -18,6 +20,8 @@ import type { SessionObservation } from './dag.ts';
 export interface WorkflowRoundRequest {
   readonly root: string;
   readonly planPath: string;
+  /** Optional M28 versioned-plan contract; when supplied it is bound before activation. */
+  readonly planContractPath?: string;
   readonly milestone?: string;
   readonly maxConcurrency: number | null;
   readonly sessions?: SessionObservation[];
@@ -32,7 +36,7 @@ export interface WorkflowRoundReport {
   readonly verdict: 'activate' | 'hold';
   readonly decisionId: string | null;
   readonly blockers: { code: string; detail: string }[];
-  readonly actions: { kind: string; task_id: string; reason?: string }[];
+  readonly actions: { kind: string; task_id: string; reason?: string; prompt?: string }[];
   readonly limitations: readonly string[];
 }
 
@@ -46,6 +50,18 @@ export async function planWorkflowRound(request: WorkflowRoundRequest): Promise<
   const planPath = resolve(request.planPath);
   const now = request.now ?? Date.now();
   const sessions = request.sessions ?? [];
+  const planBytes = readFileSync(planPath);
+  const planSha256 = createHash('sha256').update(planBytes).digest('hex');
+  let contractBytesDigest: string | undefined;
+  if (request.planContractPath !== undefined) {
+    const contractBytes = readFileSync(resolve(request.planContractPath));
+    contractBytesDigest = createHash('sha256').update(contractBytes).digest('hex');
+    const rawPlan = JSON.parse(planBytes.toString('utf8')) as OrchestrationPlan;
+    const planTasksFile = JSON.parse(readFileSync(resolve(root, '.pm', 'tasks.json'), 'utf8')) as { tasks: Array<TaskSnapshot & { milestone?: string }> };
+    const plannedIds = new Set(Object.keys(rawPlan.tasks));
+    const tasks = planTasksFile.tasks.filter((task) => plannedIds.has(task.id));
+    validateSchedulerContractInput({ contractPath: resolve(request.planContractPath), plan: rawPlan, tasks });
+  }
   const activation = await runDagActivation({
     root,
     planPath,
@@ -54,6 +70,13 @@ export async function planWorkflowRound(request: WorkflowRoundRequest): Promise<
     hostDispatchAvailable: request.hostDispatchAvailable ?? false,
     now: new Date(now).toISOString(),
   }, request.model === undefined ? {} : { model: request.model, now: new Date(now).toISOString() });
+  if (request.planContractPath !== undefined && contractBytesDigest !== undefined) {
+    // The activation decision binds the scheduler plan and source but has no
+    // contract slot. Re-read the contract bytes immediately before producing
+    // actions; roundPlan then re-checks the same digest before dispatch.
+    const currentBytesDigest = createHash('sha256').update(readFileSync(resolve(request.planContractPath))).digest('hex');
+    if (contractBytesDigest !== currentBytesDigest) throw new Error('Plan contract changed during activation; request a fresh workflow-round decision');
+  }
   if (activation.verdict !== 'activate') {
     return {
       schema: 'ano.dag-workflow-round/1',
@@ -73,6 +96,9 @@ export async function planWorkflowRound(request: WorkflowRoundRequest): Promise<
     root,
     planPath,
     ...(request.milestone === undefined ? {} : { milestone: request.milestone }),
+    ...(request.planContractPath === undefined ? {} : { planContractPath: resolve(request.planContractPath) }),
+    ...(contractBytesDigest === undefined ? {} : { expectedPlanContractSha256: contractBytesDigest }),
+    expectedPlanSha256: planSha256,
     maxConcurrency: request.maxConcurrency,
     sessions,
     now,
@@ -86,6 +112,7 @@ export async function planWorkflowRound(request: WorkflowRoundRequest): Promise<
       kind: action.kind,
       task_id: action.task_id,
       ...('reason' in action ? { reason: action.reason } : {}),
+      ...('prompt' in action && typeof action.prompt === 'string' ? { prompt: action.prompt } : {}),
     })),
     limitations: [
       ...activation.limitations,
@@ -98,10 +125,22 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const value = (flag: string): string | undefined => {
     const index = argv.indexOf(flag);
-    return index < 0 ? undefined : argv[index + 1];
+    if (index < 0) return undefined;
+    if (argv.indexOf(flag, index + 1) !== -1) throw new Error(`Duplicate option ${flag}`);
+    const entry = argv[index + 1];
+    if (entry === undefined || entry.startsWith('--')) throw new Error(`Missing value for ${flag}`);
+    return entry;
   };
+  const allowed = new Set(['--plan', '--plan-contract', '--root', '--milestone', '--max-concurrency', '--sessions', '--host-capability', '--host-dispatch']);
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]!;
+    if (!allowed.has(arg)) throw new Error(`Unknown option ${arg}`);
+    if (arg === '--host-dispatch') continue;
+    if (argv[index + 1] === undefined || argv[index + 1]!.startsWith('--')) throw new Error(`Missing value for ${arg}`);
+    index += 1;
+  }
   const plan = value('--plan');
-  if (!plan) throw new Error('Usage: node scripts/orchestration/workflow-round.ts --plan <plan.json> [--root <path>] [--milestone <id>] [--max-concurrency <positive-integer|unlimited>] [--sessions <file>] [--host-capability <full|degraded>] [--host-dispatch]');
+  if (!plan) throw new Error('Usage: node scripts/orchestration/workflow-round.ts --plan <plan.json> [--plan-contract <contract.json>] [--root <path>] [--milestone <id>] [--max-concurrency <positive-integer|unlimited>] [--sessions <file>] [--host-capability <full|degraded>] [--host-dispatch]');
   const root = value('--root') ?? process.cwd();
   const milestone = value('--milestone');
   const sessionsPath = value('--sessions');
@@ -114,6 +153,7 @@ async function main(): Promise<void> {
   const report = await planWorkflowRound({
     root,
     planPath: plan,
+    ...(value('--plan-contract') === undefined ? {} : { planContractPath: resolve(value('--plan-contract')!) }),
     ...(milestone === undefined ? {} : { milestone }),
     maxConcurrency,
     sessions,

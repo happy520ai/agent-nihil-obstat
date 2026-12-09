@@ -20,6 +20,18 @@ import { GraphStore } from '../../src/structure/store.ts';
 const T0: CoveragePolicy = { minimum: 'T0', unknown: 'strict' };
 
 function locatePython(): string | undefined {
+  // CI fail-fast: when ANO_TEST_PYTHON_REQUIRED=1 the interpreter is mandatory —
+  // an explicit absolute path that exists and can import pytest. No PATH lookup,
+  // no host default, no skip: a missing interpreter must fail the file loudly.
+  if (process.env.ANO_TEST_PYTHON_REQUIRED === '1') {
+    const required = process.env.ANO_TEST_PYTHON;
+    if (required === undefined) throw new Error('ANO_TEST_PYTHON_REQUIRED=1 but ANO_TEST_PYTHON is not set');
+    if (!isAbsolute(required)) throw new Error(`ANO_TEST_PYTHON must be an absolute path: ${required}`);
+    if (!existsSync(required)) throw new Error(`ANO_TEST_PYTHON does not exist: ${required}`);
+    const probe = spawnSync(required, ['-m', 'pytest', '--version'], { encoding: 'utf8' });
+    if (probe.status !== 0) throw new Error(`ANO_TEST_PYTHON cannot import pytest: ${required}`);
+    return resolve(required);
+  }
   const candidates: string[] = [];
   if (process.env.ANO_TEST_PYTHON) candidates.push(process.env.ANO_TEST_PYTHON);
   if (process.platform === 'win32') candidates.push('C:/Python314/python.exe');

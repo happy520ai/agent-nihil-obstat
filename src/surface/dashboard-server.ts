@@ -8,6 +8,8 @@ import { buildDashboardSnapshot, type DashboardFilters, type DashboardSnapshot }
 import { parseDashboardFilters } from './dashboard-filters.ts';
 import { DASHBOARD_CSP, renderDashboard } from './dashboard-ui.ts';
 import { DASHBOARD_CLIENT_SCRIPT } from './dashboard-client.ts';
+import { DashboardOperationStore } from './dashboard-operation-store.ts';
+import { DashboardObservability } from './dashboard-observability.ts';
 import { UI_HOST, isLoopbackHostHeader } from './ui.ts';
 
 const PM_FILES = new Set(['tasks.json', 'sessions.json', 'roadmap.json', 'changelog.md']);
@@ -16,7 +18,7 @@ const MAX_URL_LENGTH = 4096;
 const CLIENT_HEARTBEAT_MS = 25_000;
 const FILE_DEBOUNCE_MS = 120;
 
-export interface DashboardServerOptions { root: string; port?: number; host?: string }
+export interface DashboardServerOptions { root: string; port?: number; host?: string; operationStore?: DashboardOperationStore }
 export interface DashboardServerHandle { server: Server; port: number; url: string; close: () => Promise<void> }
 interface DashboardClient { response: ServerResponse; filters: DashboardFilters; lastDigest: string }
 
@@ -51,12 +53,14 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   if (options.host !== undefined && options.host !== UI_HOST) throw new Error(`Dashboard must bind ${UI_HOST}; refusing ${options.host}`);
   const root = resolveRoot(options.root);
   const pmDirectory = join(root, '.pm');
+  const operationStore = options.operationStore ?? new DashboardOperationStore(root);
+  const observability = new DashboardObservability(() => performance.now(), () => new Date().toISOString(), operationStore);
   const clients = new Set<DashboardClient>();
   let watcher: FSWatcher | undefined;
   let debounce: NodeJS.Timeout | undefined;
   let closed = false;
   const server = createServer((request, response) => {
-    void handleRequest(root, request, response, clients).catch(() => {
+    void handleRequest(root, observability, request, response, clients).catch(() => {
       if (!response.headersSent) headers(response);
       send(response, 500, 'text/plain', 'Dashboard request failed\n');
     });
@@ -121,11 +125,12 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
         server.close((error) => error ? reject(error) : resolve());
         server.closeAllConnections();
       });
+      await operationStore.settled();
     },
   };
 }
 
-async function handleRequest(root: string, request: IncomingMessage, response: ServerResponse, clients: Set<DashboardClient>): Promise<void> {
+async function handleRequest(root: string, observability: DashboardObservability, request: IncomingMessage, response: ServerResponse, clients: Set<DashboardClient>): Promise<void> {
   headers(response);
   if (!isLoopbackHostHeader(request.headers.host)) { send(response, 403, 'text/plain', 'Forbidden host\n'); return; }
   if (request.method !== 'GET') { response.setHeader('Allow', 'GET'); send(response, 405, 'text/plain', 'Method not allowed\n'); return; }
@@ -136,6 +141,21 @@ async function handleRequest(root: string, request: IncomingMessage, response: S
   catch { send(response, 400, 'text/plain', 'Bad request\n'); return; }
   const isSse = url.pathname === '/events';
   const isApi = url.pathname === '/api/dashboard';
+  if (url.pathname === '/api/dashboard/operations') {
+    const limits = url.searchParams.getAll('limit');
+    const rawLimit = limits[0];
+    const limit = rawLimit === undefined ? 100 : Number(rawLimit);
+    if (limits.length > 1 || (rawLimit !== undefined && !/^\d+$/u.test(rawLimit))
+      || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000
+      || [...url.searchParams.keys()].some((key) => key !== 'limit')) {
+      send(response, 400, 'application/json', '{"error":"invalid operations options"}\n');
+      return;
+    }
+    const payload = observability.measure('dashboard-operations', () => observability.snapshotV2(limit, { activeSseClients: clients.size }));
+    const body = JSON.stringify(payload).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
+    send(response, 200, 'application/json', body);
+    return;
+  }
   if (url.pathname === '/dashboard-client.js') {
     try { send(response, 200, 'text/javascript', await dashboardClientAsset()); }
     catch { send(response, 404, 'text/plain', 'Dashboard client asset unavailable\n'); }
@@ -147,7 +167,7 @@ async function handleRequest(root: string, request: IncomingMessage, response: S
   catch (error) { send(response, 400, 'text/plain', `${error instanceof Error ? error.message : 'Invalid query'}\n`); return; }
   if (isSse) {
     if (clients.size >= MAX_CLIENTS) { send(response, 503, 'text/plain', 'Too many dashboard streams\n'); return; }
-    const data = snapshot(root, filters);
+    const data = observability.measure('dashboard-snapshot', () => snapshot(root, filters));
     response.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-cache, no-store, no-transform',
@@ -161,8 +181,8 @@ async function handleRequest(root: string, request: IncomingMessage, response: S
     return;
   }
   let data: DashboardSnapshot;
-  try { data = snapshot(root, filters); }
-  catch (error) { send(response, 400, 'text/plain', `${error instanceof Error ? error.message : 'Invalid dashboard query'}\n`); return; }
+  try { data = observability.measure(isApi ? 'dashboard-current' : 'ui-resource', () => snapshot(root, filters)); }
+  catch { send(response, 400, 'text/plain', 'Invalid dashboard query\n'); return; }
   if (isApi || url.searchParams.get('format') === 'json') {
     const body = JSON.stringify(data).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e').replaceAll('&', '\\u0026');
     send(response, 200, 'application/json', body);

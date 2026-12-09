@@ -85,7 +85,14 @@ const SECRET_RULES: ScanRule[] = [
 const DANGEROUS_RULES: ScanRule[] = [
   { id: 'danger/eval', severity: 'medium', description: 'Dynamic code evaluation is used', pattern: /\beval\s*\(/g },
   { id: 'danger/new-function', severity: 'medium', description: 'Runtime code construction is used', pattern: /\bnew\s+Function\s*\(/g },
-  { id: 'danger/shell-exec', severity: 'low', description: 'Shell/process execution helper is used', pattern: /\b(?:exec|execSync|execFile|execFileSync|spawnSync)\s*\(/g },
+  {
+    id: 'danger/shell-exec',
+    severity: 'low',
+    description: 'Shell/process execution helper is used',
+    // Match imported/bare process helpers and conventional child-process namespace calls.
+    // Do not confuse SQLite/RegExp/String.prototype.exec members or quoted examples with process execution.
+    pattern: /(?<![.$\w'"`])(?:exec|execSync|execFile|execFileSync|spawnSync)\s*\(|\b(?:child_process|childProcess)\s*\.\s*(?:exec|execSync|execFile|execFileSync|spawnSync)\s*\(/g,
+  },
   { id: 'danger/tls-verification-disabled', severity: 'high', description: 'TLS certificate verification is disabled', pattern: /rejectUnauthorized\s*:\s*false/g },
   { id: 'danger/tls-env-disabled', severity: 'high', description: 'TLS verification is disabled through the environment', pattern: /NODE_TLS_REJECT_UNAUTHORIZED\s*[:=]\s*['"]?0/g },
   { id: 'danger/rm-rf-root', severity: 'high', description: 'Recursive deletion targets a root or home path', pattern: /\brm\s+-rf\s+(?:\/|~|\$HOME)(?:\s|$)/g },

@@ -32,12 +32,27 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             scripts/package-lock.json
+      # M30/T-223: required Python evidence lane — CPython 3.14 + pytest 9.1.1.
+      # Only test/integration/verify-pytest.test.ts consumes ANO_TEST_PYTHON; the
+      # other python-* suites are pure Node and ignore it, so passing the env to
+      # npm test adds Python coverage to the pytest group without touching the rest.
+      - uses: actions/setup-python@v6
+        id: setup-python
+        with:
+          python-version: '3.14'
+      - run: ${{ steps.setup-python.outputs.python-path }} -m pip install pytest==9.1.1
       - run: npm ci --ignore-scripts
       - run: npm --prefix scripts ci --ignore-scripts
       - run: npm run typecheck
-      - run: npm run build
-      - run: npm test
+      # M30/T-221: build the dashboard plugin from current source so CI never smokes a stale dist.
+      - run: npm run build:all
+      - name: npm test (required pytest lane)
+        env:
+          ANO_TEST_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+          ANO_TEST_PYTHON_REQUIRED: '1'
+        run: npm test
       - run: npm run coverage
       - run: node scripts/check-schema.ts
       - run: npm run check-docs
+      - run: node scripts/smoke-dashboard-plugin.ts
       - run: npm pack --dry-run

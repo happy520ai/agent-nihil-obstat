@@ -80,6 +80,24 @@ test('security scan stops at the finding cap instead of growing without bound', 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('shell-exec rule ignores SQLite/RegExp members and quoted examples but keeps process calls', async () => {
+  const root = await temp('ano security exec classification ');
+  try {
+    await write(root, 'src/operations.ts', [
+      "import { execFileSync } from 'node:child_process';",
+      "db.exec('BEGIN IMMEDIATE');",
+      'const match = /value/.exec(source);',
+      "execFileSync('git', ['status'], { shell: false });",
+      "child_process.spawnSync('git', ['status'], { shell: false });",
+      "const example = 'execFileSync(';",
+    ].join('\n'));
+    const result = await scanSecurity(root);
+    const shellFindings = result.findings.filter(finding => finding.rule === 'danger/shell-exec');
+    assert.equal(shellFindings.length, 2);
+    assert.deepEqual(shellFindings.map(finding => finding.line), [4, 5]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('security scan hashes values and keeps only locations for dangerous patterns', async () => {
   const root = await temp('ano security danger ');
   try {

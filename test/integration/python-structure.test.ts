@@ -1,7 +1,7 @@
 /**
  * PY-10 / M23b: Python structure gold standard and T1 coverage.
  *
- * The four on-disk fixtures under `test/fixtures/python/` are parsed with the
+ * The five on-disk fixtures under `test/fixtures/python/` are parsed with the
  * real tree-sitter-python WASM and the real Python resolver. Every project-file
  * edge is compared byte-for-byte with the hand-authored
  * `test/fixtures/python/expected-edges.json`: tri-state, provenance, label and
@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { fingerprintProject } from '../../src/core/source-scan.ts';
 import { blastRadius, testCoverage } from '../../src/gate/blast.ts';
 import { buildSnapshot, ENABLE_PYTHON_STRUCTURE } from '../../src/structure/extractor.ts';
+import { createPythonExtractor } from '../../src/structure/extractors/python.ts';
 import { createPythonResolutionContext, pythonModuleName } from '../../src/structure/imports-python.ts';
 import { exploreImpact, exploreOutline, exploreSymbol } from '../../src/structure/explore.ts';
 import type { Freshness, GraphEdge, GraphSnapshot } from '../../src/structure/types.ts';
@@ -129,6 +130,51 @@ for (const [name, gold] of Object.entries(GOLD.fixtures)) {
     assert.deepEqual(projectPythonEdges(repeated.snapshot), projectPythonEdges(snapshot));
   });
 }
+
+test('degraded-edges: syntax errors and budget exhaustion stay unknown end to end', async () => {
+  const { root, snapshot } = await buildFixture('degraded-edges');
+
+  // A syntax-error module is parsed, surfaced with an explicit caveat, and its
+  // named bindings are never confirmed.
+  const syntaxGap = (snapshot.caveats.semanticGaps ?? []).find((gap) => gap.pattern === 'python-syntax-error');
+  assert.equal(syntaxGap?.file, 'broken.py');
+  assert.ok(syntaxGap?.reason.includes('syntax'), 'the caveat must name the reason');
+
+  const brokenEdges = snapshot.edges.filter((edge) => edge.from === 'broken.py' || edge.to === 'broken.py');
+  assert.ok(brokenEdges.length > 0, 'the syntax-error module still produces edges');
+  for (const edge of brokenEdges) {
+    assert.notEqual(edge.kind, 'value-confirmed', `${edge.from} -> ${edge.to} must not be confirmed from broken syntax`);
+    assert.notEqual(edge.provenance, 'resolved', `${edge.from} -> ${edge.to} must not claim resolved provenance`);
+  }
+
+  // An importer whose own scope budget is exhausted degrades every edge it
+  // produces, including one to an otherwise cleanly resolvable module.
+  const deepEdges = snapshot.edges.filter((edge) => edge.from === 'deep.py');
+  assert.deepEqual(
+    deepEdges.map((edge) => [edge.to, edge.kind, edge.provenance, edge.label]),
+    [['core.py', 'unknown', 'heuristic', 'unresolved']],
+    'the budget-exhausted importer keeps the load edge but never confirms it',
+  );
+
+  // Degraded importers never bridge T1 coverage: executing the consumer test
+  // covers consumer.py and core.py, but neither broken.py (syntax error) nor
+  // deep.py (budget exhaustion) becomes covered.
+  const covered = [...testCoverage(snapshot, ['tests/test_degraded.py'])].sort();
+  assert.deepEqual(covered, ['consumer.py', 'core.py', 'tests/test_degraded.py']);
+  assert.ok(!covered.includes('broken.py'), 'a syntax-error target is never covered');
+  assert.ok(!covered.includes('deep.py'), 'a budget-degraded importer is never covered');
+
+  // The budget flag is a parser fact, not a guess: deep.py exceeds the scope
+  // limit while broken.py is flagged by the grammar.
+  const extractor = await createPythonExtractor();
+  const deep = extractor.parse(join(root, 'deep.py'), await readFile(join(root, 'deep.py'), 'utf8'));
+  assert.equal(deep.budgets.scopeLimitExceeded, true, 'deep.py exhausts PYTHON_SCOPE_DEPTH_LIMIT');
+  assert.equal(deep.budgets.depthLimitExceeded, false);
+  assert.equal(deep.syntax.hasError, false);
+  const broken = extractor.parse(join(root, 'broken.py'), await readFile(join(root, 'broken.py'), 'utf8'));
+  assert.equal(broken.syntax.hasError, true, 'broken.py is flagged by tree-sitter');
+  extractor.close();
+});
 
 for (const [name, gold] of Object.entries(GOLD.fixtures)) {
   test(`T1 coverage: ${name} only follows value-confirmed resolved edges`, async () => {

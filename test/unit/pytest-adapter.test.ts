@@ -277,6 +277,73 @@ test('parse rejects an unsupported pytest exit code even with valid XML', async 
   assert.equal(existsSync(artifact), false);
 });
 
+test('parse fails closed on pytest internal error (exit 3) and usage error (exit 4)', async (t) => {
+  const { root, artifactDir } = await fixture();
+  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  for (const [runId, exitCode, reason] of [['exit-3', 3, 'pytest internal error (exit 3)'], ['exit-4', 4, 'pytest usage error (exit 4)']] as const) {
+    const artifact = join(artifactDir, `verify-${runId}.xml`);
+    await writeFile(artifact, passXml());
+    const parsed = await pytestEvidenceAdapter.parse(context(root, runId, { exitCode }));
+    assert.equal(parsed.ok, false, runId);
+    assert.equal(parsed.error, reason, runId);
+    // Counts are still recounted from the owned XML (same semantics as exit 1);
+    // only the verdict is fail-closed.
+    assert.deepEqual(parsed.counts, { tests: 1, pass: 1, fail: 0, skipped: 0, todo: 0, cancelled: 0 }, runId);
+    assert.equal(existsSync(artifact), false, `${runId}: the artifact must still be removed`);
+  }
+});
+
+test('parse fails closed on malformed XML and on an exit-0 run that collected nothing', async (t) => {
+  const { root, artifactDir } = await fixture();
+  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  const writeXml = async (runId: string, xml: string) => writeFile(join(artifactDir, `verify-${runId}.xml`), xml);
+
+  await writeXml('malformed', '<testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1">');
+  const malformed = await pytestEvidenceAdapter.parse(context(root, 'malformed', { exitCode: 0 }));
+  assert.equal(malformed.ok, false);
+  assert.match(malformed.error ?? '', /pytest JUnit XML was rejected: invalid_xml/);
+  assert.deepEqual(malformed.counts, {});
+  assert.equal(existsSync(join(artifactDir, 'verify-malformed.xml')), false);
+
+  await writeXml('invalid-count', '<testsuite name="pytest" errors="0" failures="0" skipped="0" tests="one"><testcase name="a" /></testsuite>');
+  const invalidCount = await pytestEvidenceAdapter.parse(context(root, 'invalid-count', { exitCode: 0 }));
+  assert.equal(invalidCount.ok, false);
+  assert.match(invalidCount.error ?? '', /pytest JUnit XML was rejected/);
+
+  // A zero-test document is already rejected by the parser (no_tests anomaly),
+  // so the adapter's exit-0/tests===0 branch is defensive and unreachable.
+  await writeXml('zero-tests', '<?xml version="1.0"?><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="0"></testsuite>');
+  const zeroTests = await pytestEvidenceAdapter.parse(context(root, 'zero-tests', { exitCode: 0 }));
+  assert.equal(zeroTests.ok, false);
+  assert.match(zeroTests.error ?? '', /pytest JUnit XML was rejected: no_tests/);
+});
+
+test('prepare excludes every PYTHON*/PYTEST* variable so environment injection cannot bypass the adapter', async (t) => {
+  const { root, python } = await fixture();
+  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  const previous = {
+    pythonpath: process.env.PYTHONPATH,
+    pytestPlugins: process.env.PYTEST_PLUGINS,
+    pythonhome: process.env.PYTHONHOME,
+  };
+  process.env.PYTHONPATH = join(root, 'hostile-modules');
+  process.env.PYTEST_PLUGINS = 'does_not_exist';
+  process.env.PYTHONHOME = join(root, 'hostile-home');
+  try {
+    const prepared = pytestEvidenceAdapter.prepare(prepareArgs(root, python));
+    assert.deepEqual(prepared.env, { PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1' });
+    for (const key of ['PYTHONPATH', 'PYTHONHOME', 'PYTEST_PLUGINS']) {
+      assert.ok(prepared.envExclude?.includes(key), `${key} must be excluded from the child environment`);
+    }
+    assert.ok(prepared.envExclude?.every((key) => /^PYTHON|^PYTEST/.test(key)), 'only PYTHON*/PYTEST* variables may be excluded');
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test('prepare clears a pre-existing artifact path before the run', async (t) => {
   const { root, python, artifactDir } = await fixture();
   t.after(async () => { await rm(root, { recursive: true, force: true }); });

@@ -186,6 +186,31 @@
         ]
       }
     },
+    "degraded-edges": {
+      "roots": [""],
+      "pythonFiles": [
+        "broken.py",
+        "consumer.py",
+        "core.py",
+        "deep.py",
+        "tests/test_degraded.py"
+      ],
+      "edges": [
+        { "from": "consumer.py", "to": "broken.py", "kind": "unknown", "provenance": "parsed", "label": "unresolved", "importedNames": ["thing"] },
+        { "from": "deep.py", "to": "core.py", "kind": "unknown", "provenance": "heuristic", "label": "unresolved", "importedNames": ["value"] },
+        { "from": "tests/test_degraded.py", "to": "consumer.py", "kind": "value-confirmed", "provenance": "resolved", "label": null, "importedNames": ["VALUE"] },
+        { "from": "tests/test_degraded.py", "to": "core.py", "kind": "value-confirmed", "provenance": "resolved", "label": null, "importedNames": ["value"] }
+      ],
+      "caveats": {
+        "patterns": ["python-reexport", "python-syntax-error"],
+        "dynamicLoadSites": []
+      },
+      "t1": {
+        "executed": ["tests/test_degraded.py"],
+        "covered": ["consumer.py", "core.py", "tests/test_degraded.py"],
+        "notCovered": ["broken.py", "deep.py"]
+      }
+    },
     "mixed-ts-py": {
       "roots": ["src"],
       "pythonFiles": [
