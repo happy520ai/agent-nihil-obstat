@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,12 +19,6 @@ import {
 import { createPilotRuntime, type PilotDraftResponse, type PilotRuntime } from '../../src/capabilities/pilot-runtime.ts';
 import { createToolRuntime } from '../../src/capabilities/tool-runtime.ts';
 import { canonicalJson } from '../../src/core/canonical.ts';
-
-function projectIdOf(root: string): string {
-  // The catalog hashes realpath(root); CI temp paths can be 8.3 short names on
-  // Windows, so hash the same canonical root instead of the lexical temp path.
-  return createHash('sha256').update(realpathSync(root).toLowerCase()).digest('hex');
-}
 
 async function writeAsset(root: string, asset: CapabilityAsset): Promise<void> {
   const dir = join(root, 'capabilities', 'assets', asset.kind, asset.id);
@@ -52,7 +44,6 @@ const FACTS: Record<string, SourceFactPayload> = {
 async function setupEvalHarness(t: test.TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'ano-pilot-eval-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const projectId = projectIdOf(root);
   const now = '2026-12-11T00:00:00.000Z';
 
   const knowledgeAsset = createCapabilityAsset({
@@ -149,6 +140,9 @@ async function setupEvalHarness(t: test.TestContext) {
   await writeAsset(root, writeTool);
 
   const built = await buildCapabilityAssetCatalog(root, now);
+  // The catalog is the authority for the project id; reuse it instead of
+  // recomputing a canonical hash that may differ by platform spelling.
+  const projectId = built.catalog.project_id;
   let conflictMode = false;
   const port: KnowledgeSourceReadPort = {
     isAvailable: () => true,

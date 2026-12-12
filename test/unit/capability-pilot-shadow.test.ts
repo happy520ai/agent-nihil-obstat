@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,12 +14,6 @@ import {
 import { runControlledPilotSession, type ControlledPilotApproval } from '../../src/capabilities/pilot-shadow.ts';
 import { createToolRuntime } from '../../src/capabilities/tool-runtime.ts';
 import { canonicalJson } from '../../src/core/canonical.ts';
-
-function projectIdOf(root: string): string {
-  // The catalog hashes realpath(root); macOS /var and Windows 8.3 temp paths
-  // differ lexically, so hash the same canonical root.
-  return createHash('sha256').update(realpathSync(root).toLowerCase()).digest('hex');
-}
 
 async function writeAsset(root: string, asset: CapabilityAsset): Promise<void> {
   const dir = join(root, 'capabilities', 'assets', asset.kind, asset.id);
@@ -86,13 +78,15 @@ function makeKnowledgeAsset(version: string) {
 async function setupShadowFixture(t: test.TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'ano-pilot-shadow-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const projectId = projectIdOf(root);
   const now = '2026-12-11T00:00:00.000Z';
 
   const v1 = makeKnowledgeAsset('1.0.0');
   const v2 = makeKnowledgeAsset('1.1.0');
   await writeAsset(root, v1);
   const catalogStable = (await buildCapabilityAssetCatalog(root, now)).catalog;
+  // The catalog is the authority for the project id; reuse it instead of
+  // recomputing a canonical hash that may differ by platform spelling.
+  const projectId = catalogStable.project_id;
   await writeAsset(root, v2);
   const catalogWithNew = (await buildCapabilityAssetCatalog(root, now)).catalog;
 
