@@ -293,8 +293,8 @@ export async function runSelfHost(options: SelfHostOptions = {}): Promise<SelfHo
     await mkdir(installDir, { recursive: true });
     await writeFile(join(installDir, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
     const installStarted = performance.now();
-    const installed = spawnSync(process.execPath, [npmCli, 'install', '--ignore-scripts', '--no-audit', '--no-fund', tarball], {
-      cwd: installDir, encoding: 'utf8', timeout: 180_000, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    const installed = spawnSync(process.execPath, [npmCli, 'install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--no-progress', tarball], {
+      cwd: installDir, encoding: 'utf8', timeout: 240_000, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
     report.checks.install = installed.status === 0
       ? statusOf('passed', performance.now() - installStarted, { installDir: basename(installDir) })

@@ -729,13 +729,21 @@ class StdioRpc {
     this.timeoutMs = timeoutMs;
     this.signal = signal ?? null;
 
+    const stdin = this.process.stdin;
+    if (stdin !== null) {
+      stdin.on('error', (error) => this.failAll(error));
+    }
     const stdout = this.process.stdout;
     if (stdout !== null) {
       stdout.setEncoding('utf8');
       stdout.on('data', (chunk: string) => this.onData(chunk));
+      stdout.on('error', (error) => this.failAll(error));
     }
     const stderr = this.process.stderr;
-    if (stderr !== null) stderr.resume();
+    if (stderr !== null) {
+      stderr.resume();
+      stderr.on('error', () => {});
+    }
     this.process.on('error', (error) => this.failAll(error));
     this.process.on('exit', (code, killSignal) => {
       this.failAll(new Error(`stdio server exited before the exchange completed (code=${code ?? 'null'}, signal=${killSignal ?? 'null'})`));
@@ -811,7 +819,7 @@ class StdioRpc {
       this.pending.set(id, { resolve, reject, timer });
       const payload = `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`;
       const stdin = this.process.stdin;
-      if (stdin === null) {
+      if (stdin === null || stdin.destroyed || stdin.writableEnded) {
         this.pending.delete(id);
         clearTimeout(timer);
         reject(new Error('MCP stdio server has no stdin'));
@@ -831,8 +839,8 @@ class StdioRpc {
   notify(method: string, params: Record<string, unknown>): void {
     if (this.closed) return;
     const stdin = this.process.stdin;
-    if (stdin === null) return;
-    stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
+    if (stdin === null || stdin.destroyed || stdin.writableEnded) return;
+    stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`, () => {});
   }
 
   close(): void {
