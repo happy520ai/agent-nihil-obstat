@@ -1,7 +1,7 @@
 # Agent Nihil Obstat — 项目仪表盘
 
 > ⚠️ 本文件由 pm-mcp 自动生成（勿手改）。状态账本写入后自动刷新；手动刷新用 regenerate_dashboard。
-> 生成时间: 2026-12-12T03:22:37.572Z
+> 生成时间: 2026-12-12T04:23:01.720Z
 > 以追加式账本、代码图、历史检索和机器证据实现任务与发布裁决的 TypeScript 工具。
 
 ## 🗺️ 路线图
@@ -59,14 +59,13 @@ flowchart LR
 ✅ [██████████] 100% M28 M28 证据记忆、上下文编译与版本化 DAG 计划（3/3）
 ✅ [██████████] 100% M29 M29 受限宿主执行与并发收益评测（2/2）
 ✅ [██████████] 100% M30 M30 Dashboard 可观测性与 Python 生产加固（4/4）
-▶ [██████░░░░] 64% M31 全面问题改进与质量升级（7/11）
+▶ [███████░░░] 73% M31 全面问题改进与质量升级（8/11）
 ✅ [██████████] 100% M32 能力资产治理与只读运行时试点（13/13）
 
 ## 🎯 当前焦点
-- 🚫 T-197 修复 PID 复用导致孤儿锁误判存活及安全恢复缺口（步骤 3/4） → 下一步: 管理员提供原始记录路径/会话ID/文件来源，及需追宿主超时情况下的 host/server 阶段耗时日志后，再核验并登记。
 - 🚫 T-207 发布并安装 ANO 看板插件 0.2.4（步骤 4/4） → 下一步: 管理员重启 ZCode；核对设置页版本 0.2.4，并在含 fetch( / new EventSource( 任务标题的工作区打开观测台验证，再登记实测证据。
 - 🚫 T-229 M31：跨平台 CI、锁并发故障注入与长期稳定性验证（步骤 4/5） → 下一步: 管理员执行 HTTPS_PROXY=http://127.0.0.1:7897 gh auth refresh -h github.com -s workflow（或使用有 workflow 权限凭据）推送 feat/m28-m29-orchestration，待 GitHub Actions 六腿 CI 实测通过后关闭 T-229。
-- 🔄 T-231 M31：汇总验收证据与关闭可完成改进项（步骤 5/5） → 下一步: When Administrator supplies T-197 original lock/PID record and host timeout phase logs, completes T-207 ZCode restart/version/UI verification, and provides T-229 six-leg hosted CI results plus named ADR-015 O3 approval, re-enable the M31 DAG, rerun dry-run, then update task evidence and evaluate T-231. Do not start T-231 before its three plan dependencies are accepted.
+- 🔄 T-231 M31：汇总验收证据与关闭可完成改进项（步骤 5/5） → 下一步: 管理员完成 T-207（重启 ZCode 核对 0.2.4 与含 fetch(/EventSource( 工作区 UI）并执行 gh auth refresh -s workflow + git push 跑通 T-229 远端 6 腿 CI 后，刷新矩阵并关闭 T-207、T-229、T-231 与 M31。
 
 ## 🩺 健康摘要
 | 账本 | 状态 |
@@ -99,7 +98,7 @@ flowchart LR
 - 实时语义结果：pm://architecture / audit_governance；跨仓：pm://portfolio。
 
 ## 📋 任务
-- 总览: done 240 · blocked 3 · in_progress 1
+- 总览: done 241 · blocked 2 · in_progress 1
 - [in_progress] T-231 M31：汇总验收证据与关闭可完成改进项 (chore, M31)
 
 ## 🧩 功能清单
@@ -215,6 +214,8 @@ flowchart LR
 - [ADR-007-ADR-014-Python-语言包具名接受](.pm/decisions/ADR-007-ADR-014-Python-语言包具名接受.md)
 
 ## 📜 最近会话
+- 2026-12-12 [?] T-197 修复 PID 复用导致孤儿锁误判存活及安全恢复缺口：已闭环（仅在原始锁/PID 证据范围内验收，宿主 60s 超时日志边界明确留空）：1) 代码修复与回归：v2 租约保存 OS 进程实例身份，旧格式仅在租约时间与 mtime 均早于当前进程启动至少2秒时安全回收；活锁、未知身份、探测失败、损坏元数据均不误抢，释放保留 token 校验。2) 2026-11-29 15:22:20 原始现场溯源已核验：物理文件 D:/电商表格工具/.ano/cache/.views.lock.4a4364b7-6ca2-491d-92a3-0d32a2acc20a.reclaimed (sha256=d6c877e650f504e4903faab9e0ac8c1c3153348cdcead86477d9cab9a4a0edaa, 86B, pid=17072, startedAt=1795936940736 / 2026-11-29T07:22:20.736Z)，于 2026-11-29T09:16:54.517Z 被 .views.lock.94408ebb-1da0-4154-ab80-01a1ba8d1ad5.reclaimed (v2, pid=31788, sha256=7e5bccd834f6df70f0610eb225135d33406d810d027c24e2cf0c15cec18374a1) 隔离回收；来源会话 sess_025bf9bd-f9f8-4e78-b605-46a2e4a84fb6 (D:/电商表格工具) 与 sess_a5d770b4-9b11-40ad-8dbc-396640844870 (F:/Agent Nihil Obstat)。3) ANO 登记与验收：pitfall note 8e0e285b0e24c04dc501e4373b798fb684d3504c13b262f24554896388789c17 (eventId=01M9M7K9TSD74NPMMB812SD144)，ANO task T-197 status=done (T0 evidenceId=9f25fbae-e7b8-4a19-a9b8-afa6fba816a1)，连续两次真实 mcp__ano__brief 正常响应 (2026-12-12T04:21:28.033Z / 04:21:33.458Z)。4) 未验证边界：2026-11-30 宿主约 60s timeout 的阶段耗时日志经排查 v2/logs/2026-11-29.log、2026-11-30.log、cli/log、.ano/runtime 及 .ano/ledger 均 0 命中，诚实标为 [数据缺失] / 未验证，未予补造或跨事件归因；Linux/macOS 未现场实测。
+  - 改动: src/core/lock.ts, src/core/process-identity.ts, test/lock-process-identity.test.ts, test/integration/lock-process-contention.test.ts
 - 2026-12-12 [?] T-229 M31：跨平台 CI、锁并发故障注入与长期稳定性验证：ADR-015 O3 长时 soak 已按 Administrator 2026-12-12 具名批准（ADR-010）实测通过：605,009ms 完成，4318 次请求 0 错误，.pm SHA-256 不变，cleanup=done（报告 D:/Temp/ano-o3-soak-20261212-v2.json，SHA-256=1061bc1250805b372ee10b47d6d32223d34bc331c99a36e120ff03574e98a92e）。本地改动已提交 feat/m28-m29-orchestration (a5dfa8b)，但 gh OAuth token 缺 workflow scope 无法推送 .github/workflows/ci.yml。
   - 改动: .github/workflows/ci.yml, scripts/soak-dashboard.ts, test/unit/dashboard-soak-runner.test.ts, test/integration/lock-process-contention.test.ts, test/fixtures/lock-process-worker.ts
 - 2026-12-12 [?] T-241 M32-10 执行影子运行与受控只读试点：依据 Administrator 2026-12-12 具名批准（ADR-011），完成 NE 只读影子运行与受控只读试点（pilot-shadow.ts）：真实 NE 只读快照（query_only=ON）执行 67 条用例（32 shadow + 35 controlled-readonly），64/64 命中且引用全绑定、0 无证据回答、0 副作用、写/外发/冲突/过期全拦截（另独立冲突探针 1/1 拦截），并完成新版本停用（ASSET_LIFECYCLE_BLOCKED）与稳定版本原子回退演练；快照与 fixture SHA-256 运行前后不变，脱敏证据归档于 docs/evidence/m32-t241-shadow-pilot.json。ANO Gate T0 evidence_id=7d5bdd07-dfa5-4c85-83c1-e4170143b16a，8/8 全量质量矩阵通过。
@@ -223,8 +224,6 @@ flowchart LR
   - 改动: src/core/canonical.ts, src/core/owned-files.ts, src/surface/setup.ts, src/gate/owned-files.ts, src/connect/canonical.ts, src/ledger/ledger.ts, src/memory/anchor.ts, src/memory/cluster-policy.ts 等 19 个
 - 2026-12-12 [?] T-244 补齐 PM 治理模块声明与安全扫描排除基线（清除171治理误配与17安全积压）：补全 .pm/governance.json 16 模块小写语言及合法依赖声明，.ano/** 纳入 scan_ignore 并分诊清理 SEC-087~103，capabilities 统一切换至 core/canonical；audit_security 零未处理，audit_governance 模块环 0、语言漂移 0、未归属文件 0。
   - 改动: src/capabilities/tool-runtime.ts, src/capabilities/asset-contract.ts, src/capabilities/asset-catalog.ts, src/capabilities/knowledge-source.ts
-- 2026-12-12 [?] T-243 拆分超500行 capability 生命周期模块为 schema 与 ledger 实现：将 src/capabilities/asset-lifecycle.ts（532行）拆分为 asset-lifecycle-schema.ts（252行）与 asset-lifecycle.ts（334行），均低于 500 LOC 预算且保持公开导出不变。
-  - 改动: src/capabilities/asset-lifecycle-schema.ts, src/capabilities/asset-lifecycle.ts, test/unit/capability-asset-lifecycle.test.ts
 
 ---
 stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, connect, clients, context, orchestration, capabilities, memory, gate, audit, readiness, surface, index, plugins, scripts · exposure: local · license: MIT
