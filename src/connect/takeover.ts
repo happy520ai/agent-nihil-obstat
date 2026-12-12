@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { withFileLock } from '../core/lock.ts';
 import { ProjectScanError, resolveProjectScan } from '../core/project-scan.ts';
 import { DEFAULT_MIGRATION_SOURCES, migrateProject, planMigration, readMigrationSummary, reconcileMigration, resolveMigrationPmRoot } from '../ledger/migrate.ts';
@@ -17,7 +17,7 @@ import {
 import { ensureSafeDirectory, resolveRoot, safeChild } from './paths.ts';
 import {
   TAKEOVER_ACTIVE_PHASES,
-  assertRootBinding,
+  TakeoverPolicyError,
   createPolicy,
   type TakeoverAuthorization,
   type TakeoverPhase,
@@ -497,7 +497,7 @@ function ensureDisabledPolicy(
         throw new TakeoverError('stored takeover policy belongs to a different authorization');
       }
       return store.savePolicy(createPolicy({
-        root: store.root,
+        root: authorization.root,
         projectId: authorization.projectId,
         projectKey: authorization.projectKey,
         authorization,
@@ -513,7 +513,7 @@ function ensureDisabledPolicy(
     return existing;
   }
   return store.savePolicy(createPolicy({
-    root: store.root,
+    root: authorization.root,
     projectId: authorization.projectId,
     projectKey: authorization.projectKey,
     authorization,
@@ -1010,6 +1010,20 @@ async function executeTakeover(
 // ---- public API ---------------------------------------------------------
 
 /**
+ * Compare project identity across lexical aliases. macOS names the temp tree
+ * through `/var` and `/private/var`; a grant stored under one spelling must
+ * still authorize the same real directory. Resolving both sides keeps
+ * different real roots failing closed.
+ */
+function sameRootIdentity(left: string, right: string): boolean {
+  const a = resolve(left);
+  const b = resolve(right);
+  if (a === b) return true;
+  try { return realpathSync(a) === realpathSync(b); }
+  catch { return false; }
+}
+
+/**
  * Run the six-phase enforced-takeover transaction. Idempotent: the same
  * `(authorizationId, sourceDigest, backupHash)` replays the stored journal
  * without new backups or new main-write effects. Requires explicit `confirm`.
@@ -1030,7 +1044,11 @@ export async function runTakeover(rootInput: string, input: TakeoverRunOptions):
   if (authorization.authorizationId !== input.authorizationId) {
     throw new TakeoverError('authorizationId does not match the stored authorization');
   }
-  assertRootBinding(authorization, root);
+  // Same real directory may be spelled lexically (`/var`) or canonically
+  // (`/private/var`) on macOS; the grant spelling is the policy root.
+  if (!sameRootIdentity(authorization.root, root)) {
+    throw new TakeoverPolicyError(`document is bound to root ${authorization.root}, not ${root}`);
+  }
   if (authorization.revokedAt !== null) {
     throw new TakeoverError('takeover authorization has been revoked');
   }

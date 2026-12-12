@@ -342,5 +342,5 @@ export async function createAssetLifecycleLedger(options: AssetLifecycleLedgerOp
 
 /** Read and re-verify a persisted ledger; rebuild is deterministic for identical bytes. */
 export async function readAssetLifecycleLedger(root: string): Promise<AssetLifecycleRecord[]> {
-  return loadFromDisk(resolve(root));
+  return loadFromDisk(await canonicalRoot(root));
 }

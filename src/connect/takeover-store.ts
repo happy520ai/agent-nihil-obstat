@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { withFileLockSync } from '../core/lock.ts';
 import { ConnectSourceError, ConnectStoreError, ConnectTamperError } from './errors.ts';
 import { assertSafeExistingDirectory, ensureSafeDirectory, resolveRoot, safeChild } from './paths.ts';
@@ -44,6 +44,16 @@ import { canonicalJson, sha256Hex, stableJson } from './canonical.ts';
  */
 
 export const TAKEOVER_DIR_REL = '.ano/takeover';
+
+/**
+ * Canonical directory identity. macOS exposes the temp tree through the
+ * `/var` -> `/private/var` system link, so the same project can be named
+ * lexically or canonically; compare the resolved identity, not the spelling.
+ */
+function canonicalIdentity(path: string): string {
+  try { return realpathSync(path); }
+  catch { return resolve(path); }
+}
 
 /** The phase idempotency key triple (docs/takeover.md §9.4). */
 export interface TakeoverIdempotencyKey {
@@ -225,7 +235,7 @@ export class TakeoverStore {
 
   /** Structural root binding: a document may only be consumed by its own root. */
   private assertSameRoot(document: { root: string }, label: string): void {
-    if (document.root !== this.root) {
+    if (canonicalIdentity(document.root) !== canonicalIdentity(this.root)) {
       throw new ConnectSourceError(`${label} is bound to ${document.root}, not ${this.root}`);
     }
   }
@@ -261,7 +271,7 @@ export class TakeoverStore {
       return parsed;
     });
     this.assertSameRoot(policy, 'takeover policy');
-    if (policy.authorization.root !== this.root) {
+    if (canonicalIdentity(policy.authorization.root) !== canonicalIdentity(this.root)) {
       throw new ConnectSourceError(`takeover authorization is bound to ${policy.authorization.root}, not ${this.root}`);
     }
     return policy;
@@ -281,7 +291,7 @@ export class TakeoverStore {
     const parsed = parsePolicy(policy);
     this.assertSameRoot(parsed, 'takeover policy');
     assertAuthorizationIntegrity(parsed.authorization);
-    if (parsed.authorization.root !== this.root) {
+    if (canonicalIdentity(parsed.authorization.root) !== canonicalIdentity(this.root)) {
       throw new ConnectSourceError(`takeover authorization is bound to ${parsed.authorization.root}, not ${this.root}`);
     }
     // Writes always recompute the state integrity hash; a caller-supplied or
