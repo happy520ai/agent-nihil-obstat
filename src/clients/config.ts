@@ -2,6 +2,7 @@ import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readF
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalJson, sha256Hex } from '../connect/canonical.ts';
+import { anchoredPath } from '../core/paths.ts';
 
 /**
  * Client configuration read/write adapter (ADR-007 §5.4 `config`, M11/T-081).
@@ -304,14 +305,27 @@ export function resolveClientConfigRoot(root: string | undefined): string {
   return requireProjectRoot(root);
 }
 
-/** Walk existing directory components, refusing symlinks/junctions. */
-function assertSafeDirectoryChain(dir: string): void {
-  const resolved = resolve(dir);
-  const parts = resolved.split(sep).filter((part) => part.length > 0);
-  let current = resolved.startsWith(sep) ? sep : '';
-  if (parts.length > 0 && /^[A-Za-z]:$/.test(parts[0] ?? '')) {
-    current = `${parts[0] ?? ''}${sep}`;
-    parts.shift();
+/**
+ * Walk existing directory components, refusing symlinks/junctions. When the
+ * declared scope root is known, platform-level links above it (macOS
+ * `/var` -> `/private/var`) are canonicalized; components at or below the
+ * scope root are still checked and refused.
+ */
+function assertSafeDirectoryChain(dir: string, allowedRoot?: string): void {
+  const anchored = allowedRoot === undefined ? undefined : anchoredPath(allowedRoot, dir);
+  let current: string;
+  let parts: readonly string[];
+  if (anchored !== undefined) {
+    current = anchored.base;
+    parts = anchored.parts;
+  } else {
+    const resolved = resolve(dir);
+    parts = resolved.split(sep).filter((part) => part.length > 0);
+    current = resolved.startsWith(sep) ? sep : '';
+    if (parts.length > 0 && /^[A-Za-z]:$/.test(parts[0] ?? '')) {
+      current = `${parts[0] ?? ''}${sep}`;
+      parts = parts.slice(1);
+    }
   }
   for (const part of parts) {
     current = join(current, part);
@@ -380,7 +394,7 @@ export function assertSafeTargetPath(target: ClientConfigTarget): string {
   if (!isWithin(allowedRoot, file)) {
     throw new ClientConfigError('CLIENT_CONFIG_PATH', `Config path escapes the declared scope: ${file}`);
   }
-  assertSafeDirectoryChain(dirname(file));
+  assertSafeDirectoryChain(dirname(file), allowedRoot);
 
   let stats;
   try {
@@ -409,7 +423,7 @@ export function assertSafeTargetPath(target: ClientConfigTarget): string {
       throw new ClientConfigError('CLIENT_CONFIG_PATH', `Config real path escapes the declared scope: ${realFile}`);
     }
   } else {
-    assertSafeDirectoryChain(dirname(file));
+    assertSafeDirectoryChain(dirname(file), allowedRoot);
     let parent;
     try {
       parent = lstatSync(dirname(file));
@@ -1484,7 +1498,7 @@ function assertSafeHooksPlanPath(target: ClientHooksTarget): string {
   if (existsSync(file)) {
     return assertSafeTargetPath(adapted); // existing file: full validation including realpath
   }
-  assertSafeDirectoryChain(dirname(file));
+  assertSafeDirectoryChain(dirname(file), allowedRoot);
   return file;
 }
 

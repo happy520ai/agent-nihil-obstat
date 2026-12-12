@@ -26,7 +26,7 @@ async function tempOutput(parent: string, name: string): Promise<string> {
 }
 
 test('parseSoakArgs accepts bounded flags and applies documented defaults', () => {
-  const output = resolve('C:/tmp/report.json');
+  const output = join(tmpdir(), 'ano-soak-report.json');
   const parsed = parseSoakArgs(['--duration-ms', '1000', '--interval-ms', '100', '--output', output]);
   assert.equal(parsed.durationMs, 1000);
   assert.equal(parsed.intervalMs, 100);
@@ -44,7 +44,7 @@ test('parseSoakArgs accepts bounded flags and applies documented defaults', () =
 });
 
 test('parseSoakArgs rejects unknown flags, duplicates and out-of-bounds values', () => {
-  const output = resolve('C:/tmp/report.json');
+  const output = join(tmpdir(), 'ano-soak-report.json');
   for (const argv of [
     ['--output', output, '--bogus', '1'],
     ['--output', output, '--duration-ms', '1', '--duration-ms', '2'],

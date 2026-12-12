@@ -179,7 +179,7 @@ export class TakeoverStore {
   }
 
   private ensureDirectory(): void {
-    ensureSafeDirectory(this.directory);
+    ensureSafeDirectory(this.directory, this.root);
   }
 
   private display(path: string): string {
@@ -188,7 +188,7 @@ export class TakeoverStore {
 
   /** Atomic replace: temp file + fsync + rename; temp removed on failure. */
   private writeDocument(path: string, data: string): void {
-    assertSafeExistingDirectory(dirname(path));
+    assertSafeExistingDirectory(dirname(path), this.root);
     const temp = this.io.writeTemp(path, data);
     try {
       this.io.rename(temp, path);
@@ -200,7 +200,7 @@ export class TakeoverStore {
 
   /** Missing is absence; unreadable/invalid is corruption and throws. */
   private readDocument(path: string): unknown {
-    assertSafeExistingDirectory(dirname(path));
+    assertSafeExistingDirectory(dirname(path), this.root);
     let stats;
     try {
       stats = lstatSync(path);

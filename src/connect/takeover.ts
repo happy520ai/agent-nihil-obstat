@@ -296,7 +296,7 @@ function displayPath(root: string, path: string): string {
 
 function writeArtifact(root: string, name: string, value: unknown): string {
   const directory = takeoverDir(root);
-  ensureSafeDirectory(directory);
+  ensureSafeDirectory(directory, root);
   const path = safeChild(directory, name);
   const temp = defaultTakeoverIo.writeTemp(path, stableJson(value));
   try {

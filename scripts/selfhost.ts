@@ -14,6 +14,7 @@
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -22,8 +23,24 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { resolveAnoRegistrations, validateAnoStdioServer } from './zcode-mcp-config.ts';
 
+/**
+ * Locate npm's JS entry point next to the running Node binary. Windows keeps it
+ * in `node_modules/npm/bin`, POSIX installs keep it in `../lib/node_modules/npm/bin`
+ * (GitHub-hosted toolcache and nvm both use that layout). `npm_execpath` wins
+ * when the caller already runs under npm.
+ */
+function resolveNpmCli(): string {
+  const fromEnv = process.env['npm_execpath'];
+  if (fromEnv !== undefined && basename(fromEnv).toLowerCase().startsWith('npm-cli') && existsSync(fromEnv)) return fromEnv;
+  const candidates = [
+    join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0]!;
+}
+
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
-const npmCli = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+const npmCli = resolveNpmCli();
 const expectedTools = ['brief', 'explore', 'recall', 'track', 'note', 'verify', 'audit'] as const;
 
 export type CheckStatus = 'passed' | 'failed' | 'unimplemented' | 'not-configured' | 'missing' | 'skipped';

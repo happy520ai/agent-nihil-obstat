@@ -370,7 +370,7 @@ export function detectLegacyDrift(rootInput: string, options: DetectLegacyDriftO
 export function writeDriftReport(rootInput: string, report: ConnectDriftReport): string {
   const root = resolveRoot(rootInput);
   const directory = safeChild(takeoverDir(root), 'drift');
-  ensureSafeDirectory(directory);
+  ensureSafeDirectory(directory, root);
   const stamp = report.detectedAt.replace(/[^0-9A-Za-z._-]+/gu, '-').replace(/^-+|-+$/gu, '') || 'drift';
   const path = safeChild(directory, `${stamp}.json`);
   const temp = defaultTakeoverIo.writeTemp(path, stableJson(report));

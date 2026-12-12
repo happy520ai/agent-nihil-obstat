@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { globSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { globSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 
 /**
@@ -47,8 +47,18 @@ const KNOWN_ABSENCES = new Map([
   }],
 ]);
 
+/** Canonicalize when the path exists; macOS /var -> /private/var would otherwise split the root. */
+function canonicalPath(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
 function toPosixRelative(path) {
-  return relative(process.cwd(), resolve(process.cwd(), path)).replaceAll('\\', '/');
+  const base = canonicalPath(process.cwd());
+  return relative(base, canonicalPath(resolve(base, path))).replaceAll('\\', '/');
 }
 
 function snapshot(directory) {

@@ -1,5 +1,6 @@
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { anchoredPath } from '../core/paths.ts';
 import { ConnectSourceError, ConnectStoreError } from './errors.ts';
 
 /**
@@ -43,8 +44,25 @@ export function assertRealDirectory(dir: string, label: string): void {
   }
 }
 
-/** Create a directory chain component by component, refusing to traverse a link. */
-export function ensureSafeDirectory(dir: string): void {
+interface ChainStart {
+  /** Directory the walk starts from; canonical with respect to platform-level links when anchored. */
+  readonly current: string;
+  /** Components below `current`; each is lstat-checked by the walkers. */
+  readonly parts: readonly string[];
+}
+
+/**
+ * Components to check for one target. With an anchor (the trusted project or
+ * store root), platform-level symlinks above that root such as macOS
+ * `/var` -> `/private/var` are canonicalized; every component at or below the
+ * root is still walked and refused if it is a link. Without an anchor the whole
+ * lexical path is walked, which is the original strict behavior.
+ */
+function chainStart(dir: string, anchor: string | undefined): ChainStart {
+  if (anchor !== undefined) {
+    const anchored = anchoredPath(anchor, dir);
+    if (anchored !== undefined) return { current: anchored.base, parts: anchored.parts };
+  }
   const resolved = resolve(dir);
   const parts = resolved.split(sep).filter((part) => part.length > 0);
   let current = resolved.startsWith(sep) ? sep : '';
@@ -52,7 +70,16 @@ export function ensureSafeDirectory(dir: string): void {
     current = `${parts[0] ?? ''}${sep}`;
     parts.shift();
   }
-  for (const part of parts) {
+  return { current, parts };
+}
+
+/** Create a directory chain component by component, refusing to traverse a link. */
+export function ensureSafeDirectory(dir: string, anchor?: string): void {
+  const chain = chainStart(dir, anchor);
+  let current = chain.current;
+  const queue = [...chain.parts];
+  while (queue.length > 0) {
+    const part = queue.shift()!;
     current = join(current, part);
     let stats;
     try {
@@ -73,15 +100,10 @@ export function ensureSafeDirectory(dir: string): void {
 }
 
 /** Validate every existing component of a directory without creating anything. */
-export function assertSafeExistingDirectory(dir: string): void {
-  const resolved = resolve(dir);
-  const parts = resolved.split(sep).filter((part) => part.length > 0);
-  let current = resolved.startsWith(sep) ? sep : '';
-  if (parts.length > 0 && /^[A-Za-z]:$/.test(parts[0] ?? '')) {
-    current = `${parts[0] ?? ''}${sep}`;
-    parts.shift();
-  }
-  for (const part of parts) {
+export function assertSafeExistingDirectory(dir: string, anchor?: string): void {
+  const chain = chainStart(dir, anchor);
+  let current = chain.current;
+  for (const part of chain.parts) {
     current = join(current, part);
     let stats;
     try {

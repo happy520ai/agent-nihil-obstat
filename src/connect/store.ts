@@ -55,13 +55,13 @@ export class ConnectStore {
     if (existsSync(anoDir)) {
       assertRealDirectory(anoDir, '.ano');
     } else {
-      ensureSafeDirectory(anoDir);
+      ensureSafeDirectory(anoDir, this.root);
     }
-    ensureSafeDirectory(this.baseDir);
-    ensureSafeDirectory(safeChild(this.baseDir, 'blobs'));
-    ensureSafeDirectory(safeChild(this.baseDir, 'snapshots'));
-    ensureSafeDirectory(safeChild(this.baseDir, 'connections'));
-    ensureSafeDirectory(safeChild(this.baseDir, 'checkpoints'));
+    ensureSafeDirectory(this.baseDir, this.root);
+    ensureSafeDirectory(safeChild(this.baseDir, 'blobs'), this.root);
+    ensureSafeDirectory(safeChild(this.baseDir, 'snapshots'), this.root);
+    ensureSafeDirectory(safeChild(this.baseDir, 'connections'), this.root);
+    ensureSafeDirectory(safeChild(this.baseDir, 'checkpoints'), this.root);
   }
 
   get lockPath(): string {
@@ -94,7 +94,7 @@ export class ConnectStore {
 
   /** Refuse to read through any symlinked parent component or terminal link. */
   private assertSafeFile(path: string): void {
-    assertSafeExistingDirectory(dirname(path));
+    assertSafeExistingDirectory(dirname(path), this.root);
     let stats;
     try {
       stats = lstatSync(path);
@@ -122,7 +122,7 @@ export class ConnectStore {
   }
 
   writeAtomic(path: string, data: string | Buffer): void {
-    assertSafeExistingDirectory(dirname(path));
+    assertSafeExistingDirectory(dirname(path), this.root);
     if (existsSync(path)) {
       if (lstatSync(path).isSymbolicLink()) {
         throw new ConnectStoreError(`Refusing to replace a symbolic link: ${this.toRootRelative(path)}`);
@@ -181,7 +181,7 @@ export class ConnectStore {
   listConnectionIds(): string[] {
     const dir = safeChild(this.baseDir, 'connections');
     if (!existsSync(dir)) return [];
-    assertSafeExistingDirectory(dir);
+    assertSafeExistingDirectory(dir, this.root);
     return readdirSync(dir, { withFileTypes: true })
       .filter((entry) => {
         if (entry.isSymbolicLink()) {
@@ -340,7 +340,7 @@ export class ConnectStore {
   }
 
   private ensureParent(path: string): string {
-    ensureSafeDirectory(dirname(path));
+    ensureSafeDirectory(dirname(path), this.root);
     return path;
   }
 

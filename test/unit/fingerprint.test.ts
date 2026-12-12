@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -154,15 +154,36 @@ test('busy and permission failures map to explicit degraded statuses', async (co
   assert.deepEqual(classifyFingerprintError(Object.assign(new Error('changed'), { code: 'SOURCE_CHANGED' })), { status: 'source-changed', code: 'SOURCE_CHANGED' });
   assert.equal(classifyFingerprintError(new Error('mystery')), undefined);
 
-  // Deterministic unreadable-file condition on this platform: another process
-  // opens the file exclusively (FileShare.None), so a real read fails with
-  // EBUSY. No ACL tricks and no privilege assumptions: a Windows user with
-  // backup privilege can still read ACL-denied files, so an ownership/ACL
-  // fixture would silently stop exercising the degraded path.
+  // Deterministic unreadable-file condition per platform. On Windows another
+  // process opens the file exclusively (FileShare.None) so a real read fails
+  // with EBUSY. On POSIX there is no share-mode equivalent, but a non-root
+  // process gets a real EACCES from a mode-000 file; running as root bypasses
+  // permission checks, so that fixture cannot be produced there.
   const root = await fixture();
   const lockedPath = join(root, 'src', 'locked.ts');
-  const marker = join(root, 'holder-ready');
   await writeFile(lockedPath, 'export const locked = 1;\n');
+  if (process.platform !== 'win32') {
+    if (process.getuid?.() === 0) {
+      await rm(root, { recursive: true, force: true });
+      context.diagnostic('running as root: a read cannot fail with EACCES; the classifier mapping above covers the shape');
+      return;
+    }
+    await chmod(lockedPath, 0o000);
+    try {
+      await assert.rejects(() => readFile(lockedPath), (error: NodeJS.ErrnoException) => error.code === 'EACCES');
+      const result = await fingerprintTree(root);
+      const locked = result.degraded.find((entry) => entry.path === 'src/locked.ts');
+      assert.equal(locked?.status, 'permission-denied');
+      assert.equal(locked?.code, 'EACCES');
+      assert.equal(result.status, 'degraded');
+      assert.ok(!result.files.some((file) => file.path === 'src/locked.ts'));
+    } finally {
+      await chmod(lockedPath, 0o600);
+      await rm(root, { recursive: true, force: true });
+    }
+    return;
+  }
+  const marker = join(root, 'holder-ready');
   const holder = spawn('powershell', [
     '-NoProfile',
     '-Command',

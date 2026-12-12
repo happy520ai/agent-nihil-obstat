@@ -335,7 +335,7 @@ test('prepare excludes every PYTHON*/PYTEST* variable so environment injection c
     for (const key of ['PYTHONPATH', 'PYTHONHOME', 'PYTEST_PLUGINS']) {
       assert.ok(prepared.envExclude?.includes(key), `${key} must be excluded from the child environment`);
     }
-    assert.ok(prepared.envExclude?.every((key) => /^PYTHON|^PYTEST/.test(key)), 'only PYTHON*/PYTEST* variables may be excluded');
+    assert.ok(prepared.envExclude?.every((key) => /^(?:PYTHON|PYTEST)/i.test(key)), 'only PYTHON*/PYTEST* variables may be excluded');
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
