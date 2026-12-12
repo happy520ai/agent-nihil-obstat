@@ -257,6 +257,74 @@ test('scanGovernance reports graph-missing and policy-missing before evaluating 
   assert.equal(withSource.modules, 0);
 });
 
+test('loadGovernancePolicy accepts the pm-mcp snake_case policy shared in .pm/governance.json', async () => {
+  const root = await temp('ano governance snake ');
+  try {
+    await writeJson(root, '.pm/governance.json', {
+      schema_version: 1,
+      modules: [
+        { id: 'core', name: 'Core', roots: ['src/core'], kind: 'library', owners: ['ZCode'], languages: ['typescript'], public_interfaces: [], depends_on: [], allowed_dependencies: [], denied_dependencies: ['ledger'] },
+        { id: 'clients', name: 'Clients', roots: ['src/clients'], kind: 'library', owners: ['ZCode'], languages: ['typescript'], public_interfaces: [], depends_on: ['core', 'connect'], allowed_dependencies: ['core', 'connect'], denied_dependencies: ['surface'] },
+      ],
+      interfaces: [],
+      repositories: [],
+      policies: {
+        enforce_ownership: true,
+        enforce_declared_dependencies: true,
+        enforce_public_interfaces: true,
+        fail_on_unresolved: true,
+        minimum_coverage_pct: 80,
+        minimum_semantic_assurance: 'heuristic',
+        fail_on_semantic_fallback: false,
+        required_quality_kinds: ['test', 'build'],
+      },
+    });
+    const loaded = await loadGovernancePolicy(root);
+    assert.equal(loaded.source, '.pm/governance.json');
+    assert.deepEqual(loaded.degraded, []);
+    assert.equal(loaded.policy?.modules.length, 2);
+    const clients = loaded.policy?.modules.find((module) => module.id === 'clients');
+    assert.deepEqual(clients?.allowedDependencies, ['core', 'connect']);
+    assert.deepEqual(clients?.deniedDependencies, ['surface']);
+    assert.equal(loaded.policy?.policies?.enforceDeclaredDependencies, true);
+    assert.equal(loaded.policy?.policies?.minimumCoveragePct, 80);
+
+    // The normalized policy must actually evaluate: core -> ledger is denied,
+    // and the camelCase form still wins when both aliases are present.
+    const camelOverride = { ...clients, dependsOn: ['connect'], allowedDependencies: ['connect'], allowed_dependencies: ['core'] };
+    await writeJson(root, '.ano/governance.json', {
+      modules: [
+        { id: 'core', roots: ['src/core'] },
+        { ...camelOverride, name: 'Clients', owners: ['ZCode'], languages: ['typescript'] },
+      ],
+    });
+    const override = await loadGovernancePolicy(root);
+    assert.deepEqual(override.policy?.modules[1]?.allowedDependencies, ['connect'], 'camelCase wins over the snake_case alias');
+    assert.deepEqual(override.policy?.modules[1]?.dependsOn, ['connect'], 'camelCase dependsOn is preserved as-is');
+    assert.equal(Object.keys(override.policy?.modules[1] ?? {}).some((key) => key.includes('_') && key !== 'id'), false, 'stray snake_case aliases are dropped');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('loadGovernancePolicy still rejects unknown policy keys after normalization', async () => {
+  const root = await temp('ano governance strict ');
+  try {
+    await writeJson(root, '.pm/governance.json', { modules: [{ id: 'core', roots: ['src'], unknown_field: 1 }] });
+    const loaded = await loadGovernancePolicy(root);
+    assert.equal(loaded.policy, undefined);
+    assert.deepEqual(loaded.degraded, ['policy-invalid:.pm/governance.json']);
+
+    await writeJson(root, '.pm/governance.json', null);
+    const nullPolicy = await loadGovernancePolicy(root);
+    assert.equal(nullPolicy.policy, undefined);
+    assert.deepEqual(nullPolicy.degraded, ['policy-invalid:.pm/governance.json']);
+
+    await writeJson(root, '.pm/governance.json', { modules: [null] });
+    const nullModule = await loadGovernancePolicy(root);
+    assert.equal(nullModule.policy, undefined);
+    assert.deepEqual(nullModule.degraded, ['policy-invalid:.pm/governance.json']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('scanGovernance evaluates denied, undeclared and cyclic module edges', () => {
   const policy: GovernancePolicy = {
     schemaVersion: 1,

@@ -1,7 +1,7 @@
 # Agent Nihil Obstat — 项目仪表盘
 
 > ⚠️ 本文件由 pm-mcp 自动生成（勿手改）。状态账本写入后自动刷新；手动刷新用 regenerate_dashboard。
-> 生成时间: 2026-12-12T04:23:01.720Z
+> 生成时间: 2026-12-12T09:38:01.806Z
 > 以追加式账本、代码图、历史检索和机器证据实现任务与发布裁决的 TypeScript 工具。
 
 ## 🗺️ 路线图
@@ -74,10 +74,10 @@ flowchart LR
 | 债务（反挤出） | ✅ 无未清债务 |
 | churn（变更率） | ⚠️ 热点 src/surface/service.ts(34), src/surface/cli.ts(31), docs/usage.md(21) |
 | 安全 | ✅ 无未处理发现 |
-| 调试知识 | 33 条记录 |
+| 调试知识 | 34 条记录 |
 | 测试背书 | 69/69 个功能带测试 |
 | 语义治理 | 16 模块 / 0 接口 / 0 仓库 |
-| 质量矩阵 | ✅ 2026-12-12 03:07（命令 8/8；证据 tests_observed） |
+| 质量矩阵 | ✅ 2026-12-12 09:36（命令 8/8；证据 tests_observed） |
 | 标准化验收 | ⚠️ 尚无正式评价报告 |
 | 自动编排 | — disabled（已暂停：M31 本轮 DAG dry-run 已将 T-197/T-207/T-229/T-231 全部判为 blocked，当前无可执行项；暂停定时空转，保留 M31 目标与 m31-plan.json，外部证据/授权到齐后再启用。）· 并发 1 · 轮次 35/500 |
 
@@ -214,6 +214,8 @@ flowchart LR
 - [ADR-007-ADR-014-Python-语言包具名接受](.pm/decisions/ADR-007-ADR-014-Python-语言包具名接受.md)
 
 ## 📜 最近会话
+- 2026-12-12 [?] 修复 ANO governance 审计对 .pm/governance.json snake_case 策略兼容性并补齐 clients->core 依赖声明，8/8 全量质量矩阵通过。
+  - 改动: src/audit/governance.ts, src/audit/types.ts, test/unit/audit-scans.test.ts, PROJECT.md
 - 2026-12-12 [?] T-197 修复 PID 复用导致孤儿锁误判存活及安全恢复缺口：已闭环（仅在原始锁/PID 证据范围内验收，宿主 60s 超时日志边界明确留空）：1) 代码修复与回归：v2 租约保存 OS 进程实例身份，旧格式仅在租约时间与 mtime 均早于当前进程启动至少2秒时安全回收；活锁、未知身份、探测失败、损坏元数据均不误抢，释放保留 token 校验。2) 2026-11-29 15:22:20 原始现场溯源已核验：物理文件 D:/电商表格工具/.ano/cache/.views.lock.4a4364b7-6ca2-491d-92a3-0d32a2acc20a.reclaimed (sha256=d6c877e650f504e4903faab9e0ac8c1c3153348cdcead86477d9cab9a4a0edaa, 86B, pid=17072, startedAt=1795936940736 / 2026-11-29T07:22:20.736Z)，于 2026-11-29T09:16:54.517Z 被 .views.lock.94408ebb-1da0-4154-ab80-01a1ba8d1ad5.reclaimed (v2, pid=31788, sha256=7e5bccd834f6df70f0610eb225135d33406d810d027c24e2cf0c15cec18374a1) 隔离回收；来源会话 sess_025bf9bd-f9f8-4e78-b605-46a2e4a84fb6 (D:/电商表格工具) 与 sess_a5d770b4-9b11-40ad-8dbc-396640844870 (F:/Agent Nihil Obstat)。3) ANO 登记与验收：pitfall note 8e0e285b0e24c04dc501e4373b798fb684d3504c13b262f24554896388789c17 (eventId=01M9M7K9TSD74NPMMB812SD144)，ANO task T-197 status=done (T0 evidenceId=9f25fbae-e7b8-4a19-a9b8-afa6fba816a1)，连续两次真实 mcp__ano__brief 正常响应 (2026-12-12T04:21:28.033Z / 04:21:33.458Z)。4) 未验证边界：2026-11-30 宿主约 60s timeout 的阶段耗时日志经排查 v2/logs/2026-11-29.log、2026-11-30.log、cli/log、.ano/runtime 及 .ano/ledger 均 0 命中，诚实标为 [数据缺失] / 未验证，未予补造或跨事件归因；Linux/macOS 未现场实测。
   - 改动: src/core/lock.ts, src/core/process-identity.ts, test/lock-process-identity.test.ts, test/integration/lock-process-contention.test.ts
 - 2026-12-12 [?] T-229 M31：跨平台 CI、锁并发故障注入与长期稳定性验证：ADR-015 O3 长时 soak 已按 Administrator 2026-12-12 具名批准（ADR-010）实测通过：605,009ms 完成，4318 次请求 0 错误，.pm SHA-256 不变，cleanup=done（报告 D:/Temp/ano-o3-soak-20261212-v2.json，SHA-256=1061bc1250805b372ee10b47d6d32223d34bc331c99a36e120ff03574e98a92e）。本地改动已提交 feat/m28-m29-orchestration (a5dfa8b)，但 gh OAuth token 缺 workflow scope 无法推送 .github/workflows/ci.yml。
@@ -222,8 +224,6 @@ flowchart LR
   - 改动: src/capabilities/pilot-shadow.ts, src/index.ts, test/unit/capability-pilot-shadow.test.ts, test/acceptance/m32-ne-shadow-pilot.acceptance.ts, docs/evidence/m32-t241-shadow-pilot.json
 - 2026-12-12 [?] T-242 解除 ledger<->gate、core<->surface、memory<->hooks/structure 跨模块环依赖与提取共享核心辅助：完成跨模块解耦与 scripts/test 共享辅助归位：canonical 与 owned-files 下沉 src/core/，setup 迁至 src/surface/setup.ts，移除 memory->structure/hooks 与 ledger->gate 依赖，并将 scripts 引用的 harness/mutation-harness 迁至 scripts/lib/（test/ 保留重导）；模块循环 cycles=0，unresolved=0。
   - 改动: src/core/canonical.ts, src/core/owned-files.ts, src/surface/setup.ts, src/gate/owned-files.ts, src/connect/canonical.ts, src/ledger/ledger.ts, src/memory/anchor.ts, src/memory/cluster-policy.ts 等 19 个
-- 2026-12-12 [?] T-244 补齐 PM 治理模块声明与安全扫描排除基线（清除171治理误配与17安全积压）：补全 .pm/governance.json 16 模块小写语言及合法依赖声明，.ano/** 纳入 scan_ignore 并分诊清理 SEC-087~103，capabilities 统一切换至 core/canonical；audit_security 零未处理，audit_governance 模块环 0、语言漂移 0、未归属文件 0。
-  - 改动: src/capabilities/tool-runtime.ts, src/capabilities/asset-contract.ts, src/capabilities/asset-catalog.ts, src/capabilities/knowledge-source.ts
 
 ---
 stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, connect, clients, context, orchestration, capabilities, memory, gate, audit, readiness, surface, index, plugins, scripts · exposure: local · license: MIT

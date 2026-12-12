@@ -11,6 +11,13 @@ const moduleSchema = z.object({
   dependsOn: z.array(z.string().min(1).max(128)).optional(),
   allowedDependencies: z.array(z.string().min(1).max(128)).optional(),
   deniedDependencies: z.array(z.string().min(1).max(128)).optional(),
+  // pm-mcp also records presentation/ownership metadata in the same file. It is
+  // accepted (so the shared .pm/governance.json is valid for both ledgers) but
+  // carries no boundary semantics here.
+  name: z.string().max(128).optional(),
+  owners: z.array(z.string().max(128)).optional(),
+  languages: z.array(z.string().max(32)).optional(),
+  publicInterfaces: z.array(z.string().max(128)).optional(),
 }).strict();
 
 const policySchema = z.object({
@@ -19,8 +26,73 @@ const policySchema = z.object({
   policies: z.object({
     enforceDeclaredDependencies: z.boolean().optional(),
     failOnCycles: z.boolean().optional(),
+    // pm-mcp-only policy switches, recorded but not evaluated by this scanner.
+    enforceOwnership: z.boolean().optional(),
+    enforcePublicInterfaces: z.boolean().optional(),
+    failOnUnresolved: z.boolean().optional(),
+    minimumCoveragePct: z.number().optional(),
+    minimumSemanticAssurance: z.string().max(64).optional(),
+    failOnSemanticFallback: z.boolean().optional(),
+    requiredQualityKinds: z.array(z.string().max(64)).optional(),
   }).strict().optional(),
+  interfaces: z.array(z.unknown()).optional(),
+  repositories: z.array(z.unknown()).optional(),
 }).strict();
+
+type SnakeRecord = Record<string, unknown>;
+
+function normalizeModule(record: unknown): unknown {
+  if (typeof record !== 'object' || record === null) return record;
+  const source = record as SnakeRecord;
+  const normalized: SnakeRecord = { ...source };
+  for (const [camel, snake] of [
+    ['dependsOn', 'depends_on'],
+    ['allowedDependencies', 'allowed_dependencies'],
+    ['deniedDependencies', 'denied_dependencies'],
+    ['publicInterfaces', 'public_interfaces'],
+  ] as const) {
+    const value = source[camel] ?? source[snake];
+    if (value !== undefined) normalized[camel] = value;
+    delete normalized[snake];
+  }
+  return normalized;
+}
+
+/**
+ * pm-mcp writes `.pm/governance.json` with snake_case keys; ANO's own format is
+ * camelCase. Both ledgers share one policy file, so the reader normalizes the
+ * documented aliases before validating instead of silently rejecting the file.
+ */
+function normalizePolicy(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null) return raw;
+  const source = raw as SnakeRecord;
+  const normalized: SnakeRecord = { ...source };
+  const version = source['schemaVersion'] ?? source['schema_version'];
+  if (version !== undefined) normalized['schemaVersion'] = version;
+  delete normalized['schema_version'];
+  if (Array.isArray(source['modules'])) normalized['modules'] = source['modules'].map(normalizeModule);
+  const policies = source['policies'];
+  if (typeof policies === 'object' && policies !== null) {
+    const original = policies as SnakeRecord;
+    const mapped: SnakeRecord = { ...original };
+    for (const [camel, snake] of [
+      ['enforceDeclaredDependencies', 'enforce_declared_dependencies'],
+      ['failOnCycles', 'fail_on_cycles'],
+      ['enforceOwnership', 'enforce_ownership'],
+      ['enforcePublicInterfaces', 'enforce_public_interfaces'],
+      ['failOnUnresolved', 'fail_on_unresolved'],
+      ['minimumCoveragePct', 'minimum_coverage_pct'],
+      ['minimumSemanticAssurance', 'minimum_semantic_assurance'],
+      ['failOnSemanticFallback', 'fail_on_semantic_fallback'],
+      ['requiredQualityKinds', 'required_quality_kinds'],
+    ] as const) {
+      if (original[camel] === undefined && original[snake] !== undefined) mapped[camel] = original[snake];
+      delete mapped[snake];
+    }
+    normalized['policies'] = mapped;
+  }
+  return normalized;
+}
 
 export interface LoadedPolicy {
   policy?: GovernancePolicy;
@@ -33,7 +105,7 @@ export async function loadGovernancePolicy(root: string): Promise<LoadedPolicy> 
   for (const relative of ['.ano/governance.json', '.pm/governance.json']) {
     try {
       const raw = JSON.parse(await readFile(join(root, ...relative.split('/')), 'utf8')) as unknown;
-      const parsed = policySchema.safeParse(raw);
+      const parsed = policySchema.safeParse(normalizePolicy(raw));
       if (!parsed.success) { degraded.push(`policy-invalid:${relative}`); continue; }
       return { policy: parsed.data as unknown as GovernancePolicy, source: relative, degraded };
     } catch (error) {
