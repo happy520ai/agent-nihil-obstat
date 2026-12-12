@@ -41,7 +41,7 @@ import {
   createConsumerHarness,
   createTestModel,
   type TestModelAdapter,
-} from '../test/harness/anchor-probe-consumer.ts';
+} from './lib/anchor-probe-consumer.ts';
 
 /**
  * AnchorProbe reproducible benchmark (T-060 / AP-23).

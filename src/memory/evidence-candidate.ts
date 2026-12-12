@@ -1,5 +1,5 @@
 import { assertProjectPath } from '../core/paths.ts';
-import { canonicalJson } from '../ledger/event.ts';
+import { canonicalJson } from '../core/canonical.ts';
 import { sha256 } from './anchor.ts';
 
 /**

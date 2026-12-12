@@ -351,7 +351,9 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
     // A prior run narrowed `touched` through its ownership claim; recompute the
     // same resolution so the retry reproduces the first run's verdict instead
     // of drifting to the uncurated declared-file set.
-    const ownership = task.ownedFiles === undefined ? undefined : await resolveOwnedFiles(root, task.ownedFiles);
+    const ownership = task.ownedFiles === undefined || task.ownedFiles.length === 0
+      ? undefined
+      : await resolveOwnedFiles(root, task.ownedFiles);
     const effectiveTouched = ownership === undefined
       ? prior.verification.touched
       : [...new Set([...task.declaredFiles, ...ownership.owned])].sort();
@@ -427,7 +429,9 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
     // tree: another session's changes are not this task's impact. The claim is
     // only honored while the owned bytes still match, and a stale claim blocks
     // the verdict instead of silently shrinking the scope.
-    const ownership = task.ownedFiles === undefined ? undefined : await resolveOwnedFiles(root, task.ownedFiles);
+    const ownership = task.ownedFiles === undefined || task.ownedFiles.length === 0
+      ? undefined
+      : await resolveOwnedFiles(root, task.ownedFiles);
     const effectiveTouched = ownership === undefined
       ? touched
       : [...new Set([...task.declaredFiles, ...ownership.owned])].sort();

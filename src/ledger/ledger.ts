@@ -10,7 +10,7 @@ import type { ResolvedProjectScan } from '../core/project-scan.ts';
 import { withFileLock, type LockOptions } from '../core/lock.ts';
 import { assertProjectPath } from '../core/paths.ts';
 import { ulid } from '../core/ulid.ts';
-import { resolveOwnedFiles } from '../gate/owned-files.ts';
+import { resolveOwnedFiles } from '../core/owned-files.ts';
 import { hashEvent, lastHash, ledgerEventSchema, type LedgerEvent } from './event.ts';
 import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './payloads.ts';
 import { encodeBatch, encodeEvents } from './segment.ts';
@@ -710,6 +710,7 @@ export class Ledger {
 
   async updateTask(id: string, patch: LedgerUpdatePatch, idemKey?: string): Promise<LedgerTask> {
     if (patch.status !== undefined && !isTaskStatus(patch.status)) throw new Error('Invalid task status');
+    if (patch.ownedFiles !== undefined && patch.ownedFiles.length === 0) throw new Error('ownedFiles must be a non-empty array');
     if (patch.status === undefined && patch.verdict === undefined && patch.ownedFiles === undefined) {
       throw new Error('updateTask requires status, verdict or ownedFiles');
     }

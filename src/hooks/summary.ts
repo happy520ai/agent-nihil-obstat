@@ -1,40 +1,9 @@
-import { canonicalJson } from '../ledger/event.ts';
+import { canonicalJson } from '../core/canonical.ts';
 import { noteSurface } from '../surface/memory.ts';
 import type { Ledger } from '../ledger/ledger.ts';
+import type { SessionSummary, SessionSummaryTask, SessionSummaryVerify } from '../memory/session-continuity.ts';
 
-/** Mechanical session summary: metadata only, never transcript or model prose. */
-export interface SessionSummary {
-  readonly host_session_id: string;
-  readonly client: string;
-  readonly source: 'hook:auto';
-  readonly started_at: string | null;
-  readonly ended_at: string;
-  readonly head_before: string | null;
-  readonly head_after: string | null;
-  readonly files_changed: readonly string[];
-  readonly files_changed_count: number;
-  readonly tasks: readonly SessionSummaryTask[];
-  readonly tasks_count: number;
-  readonly verifies: readonly SessionSummaryVerify[];
-  readonly notes_recorded: Readonly<Record<'decision' | 'pitfall' | 'memory', number>>;
-  readonly pre_tool: Readonly<Record<'allow' | 'ask' | 'deny' | 'degraded', number>>;
-  readonly unmet_checks: readonly string[];
-  readonly interrupted: boolean;
-  readonly untrusted: true;
-}
-
-export interface SessionSummaryTask {
-  readonly id: string;
-  readonly from: string;
-  readonly to: string;
-  readonly checkpoint: boolean;
-}
-
-export interface SessionSummaryVerify {
-  readonly task: string;
-  readonly ok: boolean;
-  readonly evidence_id: string | null;
-}
+export type { SessionSummary, SessionSummaryTask, SessionSummaryVerify };
 
 export interface SessionStartedForSummary {
   readonly host_session_id: string;

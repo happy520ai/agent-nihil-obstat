@@ -5,9 +5,9 @@ import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { buildHooksDocument, installClientHooks, resolveHooksTarget, type HookInstallClient } from '../clients/install.ts';
-import { readConfig, writeDefaultConfig } from './config.ts';
-import { doctor, type InstallationInput } from '../surface/doctor.ts';
-import { takeoverApply, takeoverGrant, takeoverStatusSurface } from '../surface/service.ts';
+import { readConfig, writeDefaultConfig } from '../core/config.ts';
+import { doctor, type InstallationInput } from './doctor.ts';
+import { takeoverApply, takeoverGrant, takeoverStatusSurface } from './service.ts';
 
 export interface SetupOptions {
   readonly root: string;

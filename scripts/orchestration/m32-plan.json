@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "milestone": "M32",
+  "description": "M32 test-pilot DAG scoped only to the NE store (internal key neat), with read-only SKU/product lookup and de-identified evaluation. T-232 is accepted for local testing only; proceed with contract/catalog/runtime work under the approved conservative gate. Freshness SLA and any customer-facing scope remain explicitly unapproved.",
+  "tasks": {
+    "T-232": { "depends_on": [], "session_id": "sess_5f9a1664-b25b-465d-b999-a18955d1be81" },
+    "T-233": { "depends_on": ["T-232"] },
+    "T-234": { "depends_on": ["T-233"] },
+    "T-235": { "depends_on": ["T-232", "T-233", "T-234"] },
+    "T-236": { "depends_on": ["T-233", "T-234"] },
+    "T-237": { "depends_on": ["T-233", "T-234"] },
+    "T-238": { "depends_on": ["T-233", "T-234"] },
+    "T-239": { "depends_on": ["T-234", "T-235", "T-236", "T-237", "T-238"] },
+    "T-240": { "depends_on": ["T-232", "T-239"] },
+    "T-241": { "depends_on": ["T-240"] }
+  },
+  "task_specs": [
+    { "id": "T-232", "blocked_by": [] },
+    { "id": "T-233", "blocked_by": [] },
+    { "id": "T-234", "blocked_by": [] },
+    { "id": "T-235", "blocked_by": [] },
+    { "id": "T-236", "blocked_by": [] },
+    { "id": "T-237", "blocked_by": [] },
+    { "id": "T-238", "blocked_by": [] },
+    { "id": "T-239", "blocked_by": [] },
+    { "id": "T-240", "blocked_by": [] },
+    { "id": "T-241", "blocked_by": ["separate-named-approval: shadow/controlled pilot operations"] }
+  ],
+  "execution_policy": {
+    "open_now": ["T-233"],
+    "never_auto_start": ["T-241"]
+  }
+}

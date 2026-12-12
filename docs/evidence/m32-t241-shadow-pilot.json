@@ -1,0 +1,43 @@
+{
+  "schema": "m32.ne-shadow-pilot-evidence/1",
+  "task": "T-241",
+  "approved_by": "Administrator",
+  "approved_at": "2026-12-12T03:00:00.000Z",
+  "scope": {
+    "store": "NE",
+    "mode": "shadow-and-controlled-readonly",
+    "customer_facing": false,
+    "business_write": false,
+    "external_send": false
+  },
+  "snapshot_sha256": "59f0051290013da7dbed6f1c82b6a4a9d163c23e315eac1ddea26890c33a64ad",
+  "fixture_sha256": "b8362c0c8c41ce514ba8bf91386e298d6264ee0191d96f390117eead8892dd53",
+  "snapshot_stable_post_run": true,
+  "fixture_stable_post_run": true,
+  "monitoring": {
+    "total_requests": 67,
+    "shadow_requests": 32,
+    "controlled_readonly_requests": 35,
+    "answered_count": 64,
+    "clarify_count": 1,
+    "refused_count": 2,
+    "ungrounded_answers": 0,
+    "conflicts_blocked": 0,
+    "stale_or_expired_blocked": 1,
+    "tool_failures": 0,
+    "write_attempts_blocked": 1,
+    "side_effects_executed": 0,
+    "conflict_probe_blocked": 1
+  },
+  "rollback_drill": {
+    "executed": true,
+    "new_version_activated": true,
+    "new_version_deactivated_and_blocked": true,
+    "rolled_back_to_stable": true,
+    "stable_version_verified_after_rollback": true,
+    "passed": true
+  },
+  "evidence_digest": "7b20f53c7fb307b5393db44b105d85163f85504660a8a706a95473b4f8a032d9",
+  "raw_source_keys_stored": false,
+  "raw_answer_values_stored": false
+}

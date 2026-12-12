@@ -1,0 +1,74 @@
+{
+  "schema": "m32.ne-read-only-pilot-evidence/2",
+  "scope": {
+    "store": "NE",
+    "sourceStoreKey": "neat",
+    "mode": "local-read-only-test",
+    "businessUse": "SKU/product-name/spec lookup evaluation only",
+    "customerFacing": false,
+    "replyDrafting": false,
+    "writeOrSend": false,
+    "productionPilot": false
+  },
+  "businessApproval": {
+    "approver": "Administrator",
+    "acceptedAt": "2026-12-10",
+    "acceptedPolicy": {
+      "exactFieldMatch": "100% against the NE-only read-only snapshot",
+      "unknownMissingConflictUnavailableOrStale": "refuse or ask to clarify; no guessed facts",
+      "unsupportedFacts": "0 permitted",
+      "latency": "measure and report only; no hard target",
+      "freshnessSla": "not set; show captured_at and do not assert currentness"
+    },
+    "doesNotApprove": ["customer-facing output", "reply drafting", "production cutover", "business writes", "external sends"]
+  },
+  "source": {
+    "snapshot": "D:/电商表格工具/server/data/backups/backup_20261210_1145.db",
+    "sha256": "59f0051290013da7dbed6f1c82b6a4a9d163c23e315eac1ddea26890c33a64ad",
+    "quickCheck": "ok",
+    "sourceTables": ["pdd_page_harvest", "pdd_goods_sku_map", "erp_products"],
+    "sourceStoreFilter": "store=neat",
+    "sourceCaptureDay": "2026-12-10",
+    "neGoodsListHarvestRows": 48,
+    "neDistinctGoodsSkuPairs": 195,
+    "privacyEligiblePairs": 195
+  },
+  "allowedTestFields": ["goods_name", "spec", "is_onsale", "captured_at"],
+  "excludedData": ["real_goods_id", "real_sku_code", "buyer_identity", "order_id", "customer_chat", "invoice", "cost", "supplier", "credentials"],
+  "fixture": {
+    "path": "D:/电商表格工具/server/data/exports/analysis/m32-pilot/m32-sku-pilot-v0.1-20261210.json",
+    "schema": "m32.ne-sku-pilot-fixture/3",
+    "sha256": "b8362c0c8c41ce514ba8bf91386e298d6264ee0191d96f390117eead8892dd53",
+    "exactLookupCases": 64,
+    "negativeCases": 3,
+    "rawSourceKeysStored": false,
+    "rawAnswerValuesStored": false
+  },
+  "repeatableTest": {
+    "testFile": "D:/电商表格工具/server/tests/m32-ne-sku-pilot.test.cjs",
+    "command": "node --test tests/m32-ne-sku-pilot.test.cjs",
+    "latestObserved": {"tests": 4, "passed": 4, "failed": 0, "skipped": 0},
+    "testScope": ["read-only snapshot integrity", "NE-only anonymous fixture binding", "64 NE SKU alias replays", "unknown-key fail-closed"],
+    "gateEvidenceId": "b16499f2-8e80-435f-b13f-28bb61f37c82"
+  },
+  "baseline": {
+    "exactSnapshotFieldAndCaptureMatches": "64/64",
+    "erpCodeLinksInSample": "64/64",
+    "unknownSku": "refused",
+    "sqliteLookupMedianMs": 0.0055,
+    "sqliteLookupP95Ms": 0.1421,
+    "latencyScope": "per-query database layer only; not end-to-end response time",
+    "freshnessSla": "unconfirmed; show captured_at and never assert currentness",
+    "limitations": ["No model answer quality measured", "No end-to-end runtime or cache invalidation exercised", "No customer-facing pilot or production change performed"]
+  },
+  "visibleReport": {
+    "path": "D:/电商表格工具/agent_docs/数据分析/M32_SKU试点自测数据_2026-12-10.md",
+    "sha256": "3ee317774b746725ac46a8efda44c5b509523ae62196a74d0804dea23fcf2f05",
+    "scope": "NE-only; 64 aliases; visible product name/spec/on-sale/capture time; source IDs and SKU codes omitted"
+  },
+  "remainingBusinessGates": [
+    "Freshness SLA if the runtime may assert currentness",
+    "Whether scope expands to reply drafting, customer-visible output, or deployed runtime (not approved in this test-only scope)"
+  ],
+  "createdFor": "T-232 M32-01; local test acceptance only; not a production approval"
+}

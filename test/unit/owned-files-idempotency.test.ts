@@ -78,3 +78,88 @@ test('a retry with the same idempotency key recomputes the ownership-narrowed ve
     graph.close();
   }
 });
+
+test('an owned-file claim keeps another session dirty file out of the task blast radius', async () => {
+  const root = await project();
+  const taskSource = 'export const a = 2;\n';
+  const taskTest = "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { a } from '../src/a.ts';\ntest('a', () => assert.equal(a, 2));\n";
+  await write(root, 'src/a.ts', taskSource);
+  await write(root, 'test/a.test.ts', taskTest);
+  await write(root, 'src/b.ts', 'export const b = 3;\n');
+  const ledger = await Ledger.open(root, { sessionId: 'OWNED-DIRTY-ISOLATION' });
+  const graph = await GraphStore.open(root);
+  await ledger.createTask('T', ['src/a.ts']);
+  await ledger.updateTask('T', { status: 'in_progress' });
+  await ledger.updateTask('T', {
+    ownedFiles: [
+      { path: 'src/a.ts', sha256: sha256(taskSource) },
+      { path: 'test/a.test.ts', sha256: sha256(taskTest) },
+    ],
+  });
+
+  try {
+    const request = {
+      argv: [process.execPath, '--test', 'test/a.test.ts'],
+      testFiles: ['test/a.test.ts'],
+      idemKey: 'owned-dirty-isolation',
+    };
+    const first = await verifyTask(root, 'T', request, { ledger, graph }, { minimum: 'T1', unknown: 'strict' });
+
+    assert.equal(first.status, 'done', JSON.stringify(first.reasons));
+    assert.ok(!first.blastRadius.impacted.includes('src/b.ts'), 'another session\'s dirty source file must not inflate this task\'s impact closure');
+    assert.deepEqual(first.ownership, { owned: ['src/a.ts', 'test/a.test.ts'], changed: [], missing: [], outside: [] });
+
+    const retry = await verifyTask(root, 'T', request, { ledger, graph }, { minimum: 'T1', unknown: 'strict' });
+    assert.equal(retry.status, 'done', 'retrying must preserve the task-scoped verdict while unrelated changes remain dirty');
+    assert.deepEqual(retry.blastRadius.impacted, first.blastRadius.impacted);
+  } finally {
+    ledger.close();
+    graph.close();
+  }
+});
+
+test('an empty ownership claim cannot narrow the task blast radius', async () => {
+  const root = await project();
+  await write(root, 'src/b.ts', 'export const b = 3;\n');
+  const ledger = await Ledger.open(root, { sessionId: 'OWNED-DIRTY-EMPTY' });
+  const graph = await GraphStore.open(root);
+  await ledger.createTask('T', ['src/a.ts']);
+  await ledger.updateTask('T', { status: 'in_progress' });
+  await assert.rejects(ledger.updateTask('T', { ownedFiles: [] }), /non-empty/u);
+
+  try {
+    const verdict = await verifyTask(root, 'T', {
+      argv: [process.execPath, '--test', 'test/a.test.ts'],
+      testFiles: ['test/a.test.ts'],
+      idemKey: 'owned-dirty-empty',
+    }, { ledger, graph }, { minimum: 'T0', unknown: 'strict' });
+
+    assert.ok(verdict.blastRadius.impacted.includes('src/b.ts'));
+  } finally {
+    ledger.close();
+    graph.close();
+  }
+});
+
+test('without an ownership claim, unassigned dirty files remain in the task blast radius', async () => {
+  const root = await project();
+  await write(root, 'src/b.ts', 'export const b = 3;\n');
+  const ledger = await Ledger.open(root, { sessionId: 'OWNED-DIRTY-UNCLAIMED' });
+  const graph = await GraphStore.open(root);
+  await ledger.createTask('T', ['src/a.ts']);
+  await ledger.updateTask('T', { status: 'in_progress' });
+
+  try {
+    const verdict = await verifyTask(root, 'T', {
+      argv: [process.execPath, '--test', 'test/a.test.ts'],
+      testFiles: ['test/a.test.ts'],
+      idemKey: 'owned-dirty-unclaimed',
+    }, { ledger, graph }, { minimum: 'T0', unknown: 'strict' });
+
+    assert.equal(verdict.status, 'done', JSON.stringify(verdict.reasons));
+    assert.ok(verdict.blastRadius.impacted.includes('src/b.ts'), 'unclaimed dirty files must remain visible rather than being silently ignored');
+  } finally {
+    ledger.close();
+    graph.close();
+  }
+});

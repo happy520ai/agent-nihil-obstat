@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { GraphSnapshot } from '../structure/types.ts';
+
+interface AnchorGraphSnapshot {
+  readonly symbols: readonly AnchorSymbol[];
+}
 
 /**
  * Anchor relocation has three decreasing-confidence levels:
@@ -86,7 +89,7 @@ export function resolveAnchor(anchor: MemoryAnchor, source: AnchorSource): Ancho
 
 /** Build a source from a structure snapshot plus a project-relative file reader. */
 export function anchorSourceFromGraph(
-  snapshot: Pick<GraphSnapshot, 'symbols'>,
+  snapshot: AnchorGraphSnapshot,
   readFile: (file: string) => string | undefined,
   symbolFreshness?: AnchorSymbolFreshness,
 ): AnchorSource {

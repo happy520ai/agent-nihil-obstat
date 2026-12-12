@@ -208,9 +208,10 @@ const connectionOperations = ['plan', 'connect', 'status', 'export', 'handoff', 
 const takeoverOperations = ['grant', 'apply', 'status', 'recover', 'disable', 'revoke'] as const;
 const takeoverScopeValues = ['tasks', 'memory', 'acceptance', 'dag'] as const;
 const takeoverPayloadKeys = ['scope', 'granted_by', 'role', 'statement', 'authorization_id', 'confirm'] as const;
-const taskPayloadKeys = ['id', 'title', 'files', 'status', 'evidence_id'] as const;
+const taskPayloadKeys = ['id', 'title', 'files', 'status', 'evidence_id', 'owned_files'] as const;
 const connectionPayloadKeys = ['expected_digest', 'expected_source_digest', 'on_conflict'] as const;
 const sha256 = /^[0-9a-f]{64}$/iu;
+const ownedFileClaimSchema = z.object({ path: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/u) }).strict();
 const trackSchema = z.object({
   root, idem_key: idempotencyKey,
   kind: z.enum(['task', 'milestone', 'checkpoint', 'feature', 'connection', 'takeover']),
@@ -302,6 +303,16 @@ const trackSchema = z.object({
       context.addIssue({ code: 'custom', path: ['payload', key], message: `task payload does not accept field ${JSON.stringify(key)}` });
     }
   }
+  const ownedFiles = value.payload.owned_files;
+  if (ownedFiles !== undefined) {
+    if (value.operation !== 'update') {
+      context.addIssue({ code: 'custom', path: ['payload', 'owned_files'], message: 'owned_files is only allowed for task update' });
+    }
+    const claims = z.array(ownedFileClaimSchema).min(1).safeParse(ownedFiles);
+    if (!claims.success) {
+      context.addIssue({ code: 'custom', path: ['payload', 'owned_files'], message: 'owned_files must be a non-empty array of { path, sha256 } claims' });
+    }
+  }
   const id = value.payload.id;
   if (value.operation !== 'create' && (typeof id !== 'string' || id.length === 0)) {
     context.addIssue({ code: 'custom', path: ['payload', 'id'], message: 'task payload.id must be a non-empty string' });
@@ -321,8 +332,8 @@ const trackSchema = z.object({
       context.addIssue({ code: 'custom', path: ['payload', 'evidence_id'], message: 'complete requires the evidence_id of a recorded Gate verdict' });
     }
   }
-  if (value.operation === 'update' && status === undefined) {
-    context.addIssue({ code: 'custom', path: ['payload', 'status'], message: 'task update requires a non-done status' });
+  if (value.operation === 'update' && status === undefined && ownedFiles === undefined) {
+    context.addIssue({ code: 'custom', path: ['payload', 'status'], message: 'task update requires a non-done status or owned_files' });
   }
 });
 
@@ -330,7 +341,7 @@ export const toolCatalog = [
   { name: 'brief', access: 'read', summary: '恢复项目当前视图；source_read=true 可按权威账本快照读取原始事件并续页，source_file 可按源文件快照读取原文；未读全会显式标记。', input: briefSchema },
   { name: 'explore', access: 'read', summary: '返回符号、调用路径、影响范围及结构降级说明；文件级 outline/impact 查询与九类覆盖分类经结构分析投影提供（ADR-010）。', input: z.object({ root, query: z.string().min(1), budget: z.number().int().positive().optional() }).strict() },
   { name: 'recall', access: 'read', summary: '按固定结构化条件检索合成会话历史；source=connected 时检索已接入的 pm-mcp 记录，不执行脚本、不自动记录为 note；结果附接管状态（只读）。', input: recallSchema },
-  { name: 'track', access: 'write', summary: '管理原生任务（create/update/complete/cancel/reopen；complete 必须携带已记录的 Gate evidence_id）与 Connect 接入（plan/connect/status/export/handoff）及 PM→ANO 迁移（migrate_plan/migrate_apply/reconcile，写操作幂等）；接管生命周期 grant/apply/status/recover/disable/revoke（apply/recover/disable/revoke 必须显式 confirm=true）；接管项目按策略路由（enforced=ANO 主写，recovery 拒绝写）。', input: trackSchema },
+  { name: 'track', access: 'write', summary: '管理原生任务（create/update/complete/cancel/reopen；多会话工作区应在 task/update 提交非空 hash-backed owned_files；complete 必须携带已记录的 Gate evidence_id）与 Connect 接入（plan/connect/status/export/handoff）及 PM→ANO 迁移（migrate_plan/migrate_apply/reconcile，写操作幂等）；接管生命周期 grant/apply/status/recover/disable/revoke（apply/recover/disable/revoke 必须显式 confirm=true）；接管项目按策略路由（enforced=ANO 主写，recovery 拒绝写）。', input: trackSchema },
   { name: 'note', access: 'write', summary: '记录带 Anchor 的 Decision、Pitfall、Memory 或会话摘要到账本；接管项目按策略路由（enforced=ANO 主写，recovery 拒绝写）。', input: noteSchema },
   { name: 'verify', access: 'write', summary: '采集外部执行证据并计算任务或发布裁决，不代替人工放行。', input: verifySchema },
   { name: 'audit', access: 'read+findings', summary: '执行本地漂移、安全、许可证、治理或依赖审计；Finding 只存指纹与位置，联网需 confirm=true。', input: z.object({ root, idem_key: idempotencyKey, scope: z.enum(['drift', 'security', 'license', 'governance', 'deps']), confirm: z.literal(true).optional(), online: z.boolean().optional() }).strict() },

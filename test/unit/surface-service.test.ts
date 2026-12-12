@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -89,6 +90,26 @@ test('trackTask generates ids, filters unusable file entries and starts in-progr
     const duplicate = await trackTask(root, { id: 'T-fixed', files: ['src/alpha.ts'] }, 'svc:track:2');
     assert.equal(duplicate.duplicate, true);
     assert.equal((duplicate.task as { id: string }).id, 'T-fixed');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('trackTaskUpdate records a hash-backed owned_files claim without changing task status', async () => {
+  const root = await gitProject();
+  try {
+    await trackTask(root, { id: 'T-OWNED', files: ['src/alpha.ts'], status: 'in_progress' }, 'svc:owned:create');
+    const bytes = readFileSync(join(root, 'src/alpha.ts'));
+    const updated = await trackTaskUpdate(root, {
+      operation: 'update',
+      id: 'T-OWNED',
+      owned_files: [{ path: 'src/alpha.ts', sha256: createHash('sha256').update(bytes).digest('hex') }],
+    }, 'svc:owned:claim');
+    const task = updated.task as { status: string; ownedFiles?: { path: string; sha256: string }[] };
+    assert.equal(task.status, 'in_progress');
+    assert.deepEqual(task.ownedFiles, [{ path: 'src/alpha.ts', sha256: createHash('sha256').update(bytes).digest('hex') }]);
+
+    await assert.rejects(trackTaskUpdate(root, {
+      operation: 'update', id: 'T-OWNED', owned_files: [{ path: 'src/alpha.ts', sha256: 'bad' }],
+    }, 'svc:owned:invalid'), /64-hex sha256/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

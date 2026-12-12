@@ -1,7 +1,7 @@
 # Agent Nihil Obstat — 项目仪表盘
 
 > ⚠️ 本文件由 pm-mcp 自动生成（勿手改）。状态账本写入后自动刷新；手动刷新用 regenerate_dashboard。
-> 生成时间: 2026-12-09T08:48:54.041Z
+> 生成时间: 2026-12-12T03:08:03.774Z
 > 以追加式账本、代码图、历史检索和机器证据实现任务与发布裁决的 TypeScript 工具。
 
 ## 🗺️ 路线图
@@ -59,50 +59,55 @@ flowchart LR
 ✅ [██████████] 100% M28 M28 证据记忆、上下文编译与版本化 DAG 计划（3/3）
 ✅ [██████████] 100% M29 M29 受限宿主执行与并发收益评测（2/2）
 ✅ [██████████] 100% M30 M30 Dashboard 可观测性与 Python 生产加固（4/4）
-▶ [░░░░░░░░░░] 0% M31 全面问题改进与质量升级（0/11）
+▶ [██████░░░░] 64% M31 全面问题改进与质量升级（7/11）
+✅ [██████████] 100% M32 能力资产治理与只读运行时试点（13/13）
 
 ## 🎯 当前焦点
-- 🔄 T-197 修复 PID 复用导致孤儿锁误判存活及安全恢复缺口（步骤 3/4） → 下一步: 若继续完成 T-197，需由用户明确原始历史记录来源（路径、会话ID/标题或文件位置），按任务原有要求核对后接入 ANO；宿主60秒超时则需保留一次失败调用的 host/server 阶段耗时日志，再根据证据定位，不调大锁等待。（8 天前的断点，可能过期——建议刷新 checkpoint）
-- 🔄 T-207 发布并安装 ANO 看板插件 0.2.4（步骤 4/4） → 下一步: 用户下次重启 ZCode 后，打开设置确认 ano-dashboard 0.2.4 并重新打开任务观测台；在任务标题包含 fetch( 或 new EventSource( 的工作区验证显示正常后，将 T-207 置 done。
-- 🔄 T-225 M31：新鲜安全/漂移/依赖基线与发现分诊（步骤 1/5） → 下一步: 复扫 security 并核实 false-positive 降幅及合法生产进程调用仍可检测；对 secret 规则逐条确认测试用途后决定是否调整扫描测试数据/明确 fixture 边界；核实 drift task-file-missing 的历史任务来源与依赖项，完成 T-225 分诊报告。
+- 🚫 T-197 修复 PID 复用导致孤儿锁误判存活及安全恢复缺口（步骤 3/4） → 下一步: 管理员提供原始记录路径/会话ID/文件来源，及需追宿主超时情况下的 host/server 阶段耗时日志后，再核验并登记。
+- 🚫 T-207 发布并安装 ANO 看板插件 0.2.4（步骤 4/4） → 下一步: 管理员重启 ZCode；核对设置页版本 0.2.4，并在含 fetch( / new EventSource( 任务标题的工作区打开观测台验证，再登记实测证据。
+- 🚫 T-229 M31：跨平台 CI、锁并发故障注入与长期稳定性验证（步骤 4/5） → 下一步: 等待GitHub Actions六腿真实运行结果；O3具名批准前不执行长时soak。
+- 🔄 T-231 M31：汇总验收证据与关闭可完成改进项（步骤 5/5） → 下一步: When Administrator supplies T-197 original lock/PID record and host timeout phase logs, completes T-207 ZCode restart/version/UI verification, and provides T-229 six-leg hosted CI results plus named ADR-015 O3 approval, re-enable the M31 DAG, rerun dry-run, then update task evidence and evaluate T-231. Do not start T-231 before its three plan dependencies are accepted.
 
 ## 🩺 健康摘要
 | 账本 | 状态 |
 |---|---|
-| 漂移（防幻觉） | ✅ 无 |
-| 债务（反挤出） | ⚠️ 2 条，最老 6 天 |
-| churn（变更率） | ⚠️ 热点 src/surface/service.ts(34), src/surface/cli.ts(29), docs/usage.md(21) |
-| 安全 | ⚠️ 17 个未处理（高危 9） |
+| 漂移（防幻觉） | ⚠️ 2 项（功能入口文件或 done 任务关联文件缺失） |
+| 债务（反挤出） | ✅ 无未清债务 |
+| churn（变更率） | ⚠️ 热点 src/surface/service.ts(34), src/surface/cli.ts(31), docs/usage.md(21) |
+| 安全 | ✅ 无未处理发现 |
 | 调试知识 | 33 条记录 |
-| 测试背书 | 57/59 个功能带测试 |
-| 语义治理 | 8 模块 / 0 接口 / 0 仓库 |
-| 质量矩阵 | ✅ 2026-12-09 07:09（命令 8/8；证据 tests_observed） |
+| 测试背书 | 69/69 个功能带测试 |
+| 语义治理 | 16 模块 / 0 接口 / 0 仓库 |
+| 质量矩阵 | ✅ 2026-12-12 03:07（命令 8/8；证据 tests_observed） |
 | 标准化验收 | ⚠️ 尚无正式评价报告 |
-| 自动编排 | ✅ completed（目标已完成并验收（2026-12-02T01:18:23.171Z）：M24 T-198–T-201 全部完成并由 DAG 控制器验收；当前源码质量报告 .pm/quality-runs/quality-20261202-011224-156-0000.json ok=true、source.stable=true，source SHA-256 7721fab2dc039e69365f419b5f85fa7535b959f7317ce304462d13611210fa12，报告 SHA-256 df492b62f4747d6358b0c5dd03cbcdc308d53b30042211b32e531024ea7dd37c；test/build/typecheck/check-docs 通过。）· 并发 null · 轮次 34/不限 |
+| 自动编排 | — disabled（已暂停：M31 本轮 DAG dry-run 已将 T-197/T-207/T-229/T-231 全部判为 blocked，当前无可执行项；暂停定时空转，保留 M31 目标与 m31-plan.json，外部证据/授权到齐后再启用。）· 并发 1 · 轮次 35/500 |
 
 ## 🧭 模块与语言治理
-- core [library] TypeScript · owner ZCode · roots src/core
-- ledger [library] TypeScript · owner ZCode · roots src/ledger
-- structure [library] TypeScript · owner ZCode · roots src/structure
-- memory [library] TypeScript · owner ZCode · roots src/memory
-- gate [library] TypeScript · owner ZCode · roots src/gate
-- audit [library] TypeScript · owner ZCode · roots src/audit
-- readiness [library] TypeScript · owner ZCode · roots src/readiness
-- surface [application] TypeScript · owner ZCode · roots src/surface
+- core [library] typescript · owner ZCode · roots src/core
+- ledger [library] typescript · owner ZCode · roots src/ledger
+- structure [library] typescript · owner ZCode · roots src/structure
+- memory [library] typescript · owner ZCode · roots src/memory
+- gate [library] typescript · owner ZCode · roots src/gate
+- audit [library] typescript · owner ZCode · roots src/audit
+- readiness [library] typescript · owner ZCode · roots src/readiness
+- surface [application] typescript · owner ZCode · roots src/surface,src/hooks
+- connect [library] typescript · owner ZCode · roots src/connect
+- clients [library] typescript · owner ZCode · roots src/clients
+- context [library] typescript · owner ZCode · roots src/context
+- orchestration [library] typescript · owner ZCode · roots src/orchestration
 - 策略: ownership=true · declared-deps=true · public-interfaces=true · unresolved=true · source-coverage≥80% · semantic≥heuristic · regex-fallback=allowed · quality=test,build
 - 实时语义结果：pm://architecture / audit_governance；跨仓：pm://portfolio。
 
 ## 📋 任务
-- 总览: done 220 · in_progress 3 · backlog 8
-- [in_progress] T-197 修复 PID 复用导致孤儿锁误判存活及安全恢复缺口 (fix, M31)
-- [in_progress] T-207 发布并安装 ANO 看板插件 0.2.4 (fix, M31)
-- [in_progress] T-225 M31：新鲜安全/漂移/依赖基线与发现分诊 (chore, M31)
+- 总览: done 240 · blocked 3 · in_progress 1
+- [in_progress] T-231 M31：汇总验收证据与关闭可完成改进项 (chore, M31)
 
 ## 🧩 功能清单
 ### surface
 - ✅ F-001 七工具 Surface 契约 — 只声明 seven 个意图工具的严格输入 schema 与人工命令边界；业务 handler 尚未完成。
 - ✅ F-008 ZCode 工作区接入与 ANO 接管 — 工作区级 ANO MCP 注册、真实 stdio 验证、持久化 note、显式合成历史 recall、真实制品 release 裁决和 Node 22/24 安
 - ✅ F-012 AnchorProbe 只读 Surface 与快照稳定性 — AnchorProbe P0 只读入口：显式规范 root/项目 scope/request_id 绑定；ledger 提交摘要、graph revision/
+- ✅ F-040 个人模式与 setup 快速接入 — personal/full 配置、核心帮助与 doctor 可见性、非TTY零写/TTY逐步确认 setup、七工具精简描述。
 - ✅ F-043 brief CLI --json 兼容性 — brief 显式接受 --json，保持默认 JSON 输出契约、未知标志拒绝及上下文预算校验，并在帮助中展示。
 - ✅ F-046 Snapshot-bound authoritative source paging — Lossless cursor paging for ANO ledger events, PM task records, and allowlisted p
 ### ledger
@@ -138,10 +143,11 @@ flowchart LR
 - ✅ F-029 项目级强制接管与可恢复退出 — 显式授权绑定单一项目根，六阶段事务（备份/迁移/对账/核验/受管段/切换）+ 三态状态机 + 校验备份回退；策略/事务日志带完整性哈希链，受管段拒绝活跃 HTM
 ### 未分组
 - ✅ F-013 AnchorProbe strict context contract — Strict Zod request/response contract and distributable JSON Schema for the read-
-- ○ 无锚点 F-014 AnchorProbe 只读 Probe 核心 — 只读候选路由、版本/生效区间/来源资格/锚点健康过滤、有类型边有界遍历、稳定冻结证据与预算/缺口/冲突/completeness 报告；显式依赖注入，不写账本、
 - ✅ F-039 机械会话摘要与跨会话连续 brief — hook 自动写元数据摘要，brief 浮出最近会话和可解除检查，session-start 使用有界紧凑投影；三会话 Gate 闭环验证。
-- ✅ F-040 个人模式与 setup 快速接入 — personal/full 配置、核心帮助与 doctor 可见性、非TTY零写/TTY逐步确认 setup、七工具精简描述。
 - ✅ F-057 M28 契约生产接入（计划绑定 + 任务上下文包 + 证据候选只读审查） — plan-contract 在 roundPlan/workflow-round 中与 PM plan/任务逐项绑定（节点 id、depends_on、owne
+### memory/anchorprobe
+- ✅ F-014 AnchorProbe 只读 Probe 核心 — 只读候选路由、版本/生效区间/来源资格/锚点健康过滤、有类型边有界遍历、稳定冻结证据与预算/缺口/冲突/completeness 报告；显式依赖注入，不写账本、
+- ○ F-061 AnchorProbe 只读 Probe 核心 — M31 误新增的 F-014 重复登记；权威功能为 F-014，入口与测试已通过 update_feature 原位补齐。保留本记录用于审计，不作为新增能力。
 ### orchestration
 - ✅ F-015 PM 多会话 DAG 调度与断点恢复 — 机器可读 M8 任务依赖、原子本地租约、现有会话接管、验收后放行、互斥集成与 ZCode 主控适配协议。宿主会话由主控创建，不把 dry-run 当作后台执行。
 - ✅ F-050 接管后 DAG 激活决策 — 只读判断当前已接管项目是否适合启动既有 PM DAG：严格 activate/hold 输出、机器硬门禁、目标/计划/源码/授权绑定与失效、可选不可信模型适配器
@@ -183,26 +189,42 @@ flowchart LR
 - ✅ F-048 插件操作实时监控与逐次性能日志（M26） — dashboard 每次资源读取的服务端/宿主桥接耗时、字节数、任务数、状态与错误日志；支持自动刷新、暂停、100条有界会话日志和本地导出；不冒充宿主完整 AP
 - ✅ F-058 Dashboard 持久化操作遥测与健康降级（M30） — 在现有只读、本机 Dashboard 操作监控上增加 .ano 有界脱敏 v2 JSONL 持久化、重启恢复和健康降级；保留 v1 客户端兼容，不写 .pm。
 ### dashboard
-- ○ 无锚点 F-049 MCP App 看板资源的数据隔离与安全渲染 — 每次读取只读工作区当前快照；MCP Apps 依赖限制只审查客户端脚本，避免任务文本误触发；所有项目文本在进入 HTML 前转义。
+- ✅ F-049 MCP App 看板资源的数据隔离与安全渲染 — 每次读取只读工作区当前快照；MCP Apps 依赖限制只审查客户端脚本，避免任务文本误触发；所有项目文本在进入 HTML 前转义。
+- ○ F-062 MCP App 看板资源的数据隔离与安全渲染 — M31 误新增的 F-049 重复登记；权威功能为 F-049，入口与测试已通过 update_feature 原位补齐。保留本记录用于审计，不作为新增能力。
 ### ledger/source-read
 - ✅ F-054 大账本锁外原文分页与快速范围匹配 — 对已验证账本快照进行无视图锁原文分页；分页范围筛选复用 task/path lookup set 与 segment manifest，保留快照游标、字节复核及
+### audit/security
+- ✅ F-060 安全扫描器进程调用边界精准匹配（M31） — danger/shell-exec 规则跳过 SQLite/RegExp/String member exec 与引用字符串，仅保留裸 process help
+### capabilities/knowledge-source
+- ✅ F-063 NE-only local read-through knowledge source — 精确匿名SKU查询：只读适配器绑定已批准NE快照字段、来源版本、capture/有效期、摘要和snapshot-only freshness；缺失、冲突、过期及
+### capabilities
+- ✅ F-064 能力资产版本化契约与内容摘要校验 — knowledge/skill/tool/workflow 四类不可变版本契约、内容 SHA-256 摘要、语义版本比较与半开生效窗。
+- ✅ F-065 能力资产只读目录索引与隔离 — 项目绑定、可重建的元数据-only 能力资产目录索引，拒绝符号链接逃逸与索引后摘要漂移。
+- ✅ F-066 版本化技能资产摘要发现与按需加载 — 仅返回摘要与状态，命中后按需加载并复验摘要/依赖/生效窗，正文恒标记 untrusted-content。
+- ✅ F-067 可信工具资产契约与只读权限运行时 — 基于可信注册表的工具输入输出契约与策略检查，仅放行 read + none 副作用并拒绝自声明授权。
+- ✅ F-068 能力资产生命周期哈希链账本 — candidate/review/approve/activate/revoke/rollback 哈希链治理账本，强制可信审查回调与绑定不可重放。
+- ✅ F-069 NE 只读试点请求运行时与证据化草稿 — 端到端串联目录/生命周期/技能/工具/知识源，输出逐项绑定来源与摘要的本地只读草稿，缺证据或冲突全 fail closed。
+- ✅ F-070 NE 试点质量评测、红队与阻断门 — 覆盖11类功能与红队场景，依据 M32-01 基线阈值执行精确匹配、引用一致与未授权写入硬阻断。
+- ✅ F-071 NE 影子运行与受控只读试点运行时 — T-241 受控只读影子与试点执行器，输出监测计数（无证据回答/冲突/过期/工具失败/写阻断）并执行新版本停用与回退演练。
 
 ## 🏛️ 架构决策（最近）
+- [ADR-011-M32-T-241-NE-影子运行与受控只读试点具名批准](.pm/decisions/ADR-011-M32-T-241-NE-影子运行与受控只读试点具名批准.md)
+- [ADR-010-ADR-015-O3-长时稳定性-soak-与-T-229-远端-CI-推送具名](.pm/decisions/ADR-010-ADR-015-O3-长时稳定性-soak-与-T-229-远端-CI-推送具名.md)
 - [ADR-009-M22-按-Administrator-具名判定闭环，指标缺口不回填](.pm/decisions/ADR-009-M22-按-Administrator-具名判定闭环，指标缺口不回填.md)
 - [ADR-008-M23-PM-证据验收与-fixture-only-降级收口](.pm/decisions/ADR-008-M23-PM-证据验收与-fixture-only-降级收口.md)
 - [ADR-007-ADR-014-Python-语言包具名接受](.pm/decisions/ADR-007-ADR-014-Python-语言包具名接受.md)
-- [ADR-006-ADR-013-个人项目大脑-正式接受](.pm/decisions/ADR-006-ADR-013-个人项目大脑-正式接受.md)
-- [ADR-005-ADR-005-AnchorProbe-多模型分阶段任务池与门禁](.pm/decisions/ADR-005-ADR-005-AnchorProbe-多模型分阶段任务池与门禁.md)
 
 ## 📜 最近会话
-- 2026-12-09 [陈炯炯] T-225 M31：新鲜安全/漂移/依赖基线与发现分诊：基线文件 .ano/audit/findings.json 当前共 368 条跨 scope 记录：security open 301 条（32 high、20 medium、249 low），security resolved 57 条；deps open 8 条（7 low、1 info）；drift open 2 条 high。单独 security audit 返回中的 findings 子集不是整个 findings.json 总量，已分 scope 防止混算。只读审查确认 26 条 open secret 类命中全部位于 test/**（其中一条为静态 JSON parity fixture），未发现 source/config/runtime 命中；危险规则审查确认大部分 shell-exec 是测试子进程、合法生产进程 API 或 db/RegExp.exec 假阳性；未有 finding 被批量 resolve。已在 src/audit/security.ts 缩窄 shell-exec 正则，单测覆盖 db.exec/RegExp.exec/引用样例排除且保留裸 execFileSync 和 child_process.spawnSync 检测；test/unit/audit-security.test.ts 5/5、typecheck 通过。
-- 2026-12-09 [陈炯炯] T-225 M31：新鲜安全/漂移/依赖基线与发现分诊：已重跑 security/drift/deps/license 基线。security 台账本地累计 301 条 open（32 high/20 medium/249 low）；与本轮工具响应中的 finding 计数口径需逐项对账，不能混称同一数字。drift 新报告 2 条 high task-file-missing，均指向历史 ANO task 的目录锚点（test/integration、test/unit）；deps 报告 7 low + 1 info；license 无 finding。并行只读分诊正在核对测试诱饵与生产敏感用法。
-- 2026-12-09 [陈炯炯] T-219 M29：宿主执行能力适配器与故障安全门：完成 T-219 的 fail-closed 验收分支：项目证据确认当前没有公开宿主会话创建/分派 API；未包装内部 session 工具、未创建真实会话。实现受信证据 verifier 门控的 capability 解析、显式注入 adapter、预算/并发/队列策略、幂等派发、租约 fencing、超时/崩溃恢复、执行身份与独立 verifier 隔离及新鲜报告 digest 绑定。无生产 capability evidence verifier 或 acceptance verifier 时均拒绝派发/验收，满足“无受支持 API 时默认拒绝并记录 blocker”的任务分支。证据见 docs/evidence/m29-host-executor-blocker.md；所有故障测试使用本地 fake adapter，不代表真实宿主能力。
-  - 改动: src/orchestration/host-executor.ts, src/orchestration/resource-policy.ts, test/m29/host-executor.test.ts, docs/evidence/m29-host-executor-blocker.md
-- 2026-12-09 [陈炯炯] T-218 M28：版本化 DAG 计划契约与变更审查：完成版本化 DAG 计划契约：严格校验节点责任范围、显式依赖、可机器检查验收与有限预算；支持 canonical digest、版本比较、差异审查，拒绝隐藏依赖、静默扩图、同版本篡改和运行节点变更。与现有 DAG 调度入口的 M28 生产接入保持只收紧约束、不替代租约/门禁语义。
-  - 改动: src/orchestration/plan-contract.ts, scripts/orchestration/plan-version.ts, scripts/orchestration/m28-integration.ts, test/m28/plan-contract.test.ts, test/m28/production-integration.test.ts
-- 2026-12-09 [陈炯炯] T-217 M28：任务最小上下文编译包：完成任务最小上下文编译包：按项目/任务范围、依赖与预算确定性筛选，显式呈现遗漏、冲突、freshness、来源指针与摘要；跨项目来源拒绝，注入文本只作为 untrusted 引用，快照漂移标 stale。M28 上下文编译器测试通过。
-  - 改动: src/context/context-compiler.ts, test/m28/context-compiler.test.ts
+- 2026-12-12 [?] T-241 M32-10 执行影子运行与受控只读试点：依据 Administrator 2026-12-12 具名批准（ADR-011），完成 NE 只读影子运行与受控只读试点（pilot-shadow.ts）：真实 NE 只读快照（query_only=ON）执行 67 条用例（32 shadow + 35 controlled-readonly），64/64 命中且引用全绑定、0 无证据回答、0 副作用、写/外发/冲突/过期全拦截（另独立冲突探针 1/1 拦截），并完成新版本停用（ASSET_LIFECYCLE_BLOCKED）与稳定版本原子回退演练；快照与 fixture SHA-256 运行前后不变，脱敏证据归档于 docs/evidence/m32-t241-shadow-pilot.json。ANO Gate T0 evidence_id=7d5bdd07-dfa5-4c85-83c1-e4170143b16a，8/8 全量质量矩阵通过。
+  - 改动: src/capabilities/pilot-shadow.ts, src/index.ts, test/unit/capability-pilot-shadow.test.ts, test/acceptance/m32-ne-shadow-pilot.acceptance.ts, docs/evidence/m32-t241-shadow-pilot.json
+- 2026-12-12 [?] T-242 解除 ledger<->gate、core<->surface、memory<->hooks/structure 跨模块环依赖与提取共享核心辅助：完成跨模块解耦与 scripts/test 共享辅助归位：canonical 与 owned-files 下沉 src/core/，setup 迁至 src/surface/setup.ts，移除 memory->structure/hooks 与 ledger->gate 依赖，并将 scripts 引用的 harness/mutation-harness 迁至 scripts/lib/（test/ 保留重导）；模块循环 cycles=0，unresolved=0。
+  - 改动: src/core/canonical.ts, src/core/owned-files.ts, src/surface/setup.ts, src/gate/owned-files.ts, src/connect/canonical.ts, src/ledger/ledger.ts, src/memory/anchor.ts, src/memory/cluster-policy.ts 等 19 个
+- 2026-12-12 [?] T-244 补齐 PM 治理模块声明与安全扫描排除基线（清除171治理误配与17安全积压）：补全 .pm/governance.json 16 模块小写语言及合法依赖声明，.ano/** 纳入 scan_ignore 并分诊清理 SEC-087~103，capabilities 统一切换至 core/canonical；audit_security 零未处理，audit_governance 模块环 0、语言漂移 0、未归属文件 0。
+  - 改动: src/capabilities/tool-runtime.ts, src/capabilities/asset-contract.ts, src/capabilities/asset-catalog.ts, src/capabilities/knowledge-source.ts
+- 2026-12-12 [?] T-243 拆分超500行 capability 生命周期模块为 schema 与 ledger 实现：将 src/capabilities/asset-lifecycle.ts（532行）拆分为 asset-lifecycle-schema.ts（252行）与 asset-lifecycle.ts（334行），均低于 500 LOC 预算且保持公开导出不变。
+  - 改动: src/capabilities/asset-lifecycle-schema.ts, src/capabilities/asset-lifecycle.ts, test/unit/capability-asset-lifecycle.test.ts
+- 2026-12-12 [?] T-242 解除 ledger<->gate、core<->surface、memory<->hooks/structure 跨模块环依赖与提取共享核心辅助：完成跨模块解耦：canonical 与 owned-files 下沉 src/core/（保留兼容重导），setup 迁至 src/surface/setup.ts，移除 memory->structure/hooks 与 ledger->gate 依赖，模块循环依赖归零。
+  - 改动: src/core/canonical.ts, src/core/owned-files.ts, src/surface/setup.ts, src/gate/owned-files.ts, src/connect/canonical.ts, src/ledger/ledger.ts, src/memory/anchor.ts, src/memory/cluster-policy.ts 等 13 个
 
 ---
-stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, memory, gate, audit, readiness, surface · exposure: local · license: MIT
+stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, connect, clients, context, orchestration, capabilities, memory, gate, audit, readiness, surface, index, plugins, scripts · exposure: local · license: MIT

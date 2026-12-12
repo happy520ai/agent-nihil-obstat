@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { runSetup } from '../../src/core/setup.ts';
+import { runSetup } from '../../src/surface/setup.ts';
 import { takeoverDisable, takeoverRecover, takeoverRevoke } from '../../src/surface/service.ts';
 
 function fixture(t: test.TestContext, pm = false) {

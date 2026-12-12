@@ -90,11 +90,16 @@ test('shell-exec rule ignores SQLite/RegExp members and quoted examples but keep
       "execFileSync('git', ['status'], { shell: false });",
       "child_process.spawnSync('git', ['status'], { shell: false });",
       "const example = 'execFileSync(';",
+      "spawn('git', ['status']);",
+      "child_process.spawn('git', ['status']);",
+      "require('node:child_process').exec('git status');",
+      "require('child_process').spawnSync('git', ['status']);",
+      "const exampleRequire = \"require('child_process').exec(\";",
     ].join('\n'));
     const result = await scanSecurity(root);
     const shellFindings = result.findings.filter(finding => finding.rule === 'danger/shell-exec');
-    assert.equal(shellFindings.length, 2);
-    assert.deepEqual(shellFindings.map(finding => finding.line), [4, 5]);
+    assert.equal(shellFindings.length, 6);
+    assert.deepEqual(shellFindings.map(finding => finding.line), [4, 5, 7, 8, 9, 10]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

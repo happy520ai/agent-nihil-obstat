@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-09T01:39:35.693Z",
+  "generatedAt": "2026-12-12T02:55:27.880Z",
   "node": "v24.14.0",
-  "sourceFingerprint": "dcff7380ff4241e080b48dde57a5386a78e133a9ed4b3db887a947909a8385ae",
-  "sourceFiles": 6022,
+  "sourceFingerprint": "d646bc0a8e12ad8a6fb0e8a87e3fde1dcda8a5c4dbe9ea114b6520a8738710e6",
+  "sourceFiles": 6064,
   "scenarios": {
     "coverageGap": {
       "taskId": "P1-COVERAGE",
       "status": "blocked",
       "level": "T0",
-      "evidenceId": "afc7a418-f83e-40fe-83bd-1b93cc5e4ae1",
+      "evidenceId": "529a44eb-8527-4e7b-b254-1d110a723357",
       "sourceFingerprint": "c3189f052ea41856e989a93d9a50912651fdb0db25480bfd396c10b4e901fca7",
       "graphRevision": "6cae1294eb8d5207ba75135580db571d4231b074b27b84a9157050c8944897fe",
       "freshness": {
@@ -74,7 +74,7 @@
       "taskId": "P1-COVERED",
       "status": "done",
       "level": "T1",
-      "evidenceId": "24e12c89-1a27-4b87-bd33-c0325514b759",
+      "evidenceId": "d5612215-9507-443f-b2f5-816bdaf263b7",
       "sourceFingerprint": "b8c24e6001cc6d0dd65d0442877243d22e770e22ecdb25870f557f220def27fb",
       "graphRevision": "0f1ccd64d97885ea14f7675324dfdc183564e37a368753fa7817e7a187eb9daa",
       "freshness": {
@@ -140,7 +140,7 @@
       "taskId": "STALE",
       "status": "blocked",
       "level": "none",
-      "evidenceId": "7f087fa6-1513-4127-a299-bb38ea632e9b",
+      "evidenceId": "d09f36ef-8f0e-4d4d-8d37-8195bc7d9d4b",
       "sourceFingerprint": "a75df1205184abcb471e0d81c932c86d0b6ba497a7e1f3089f967df3bcfcf24d",
       "graphRevision": "8535eeab5137b41abb631a476ff56028a50216a3e687478931455773f59e3f54",
       "freshness": {
@@ -382,23 +382,23 @@
       },
       {
         "file": "src/agents-md.ts",
-        "resolved": 54,
-        "full": 55
+        "resolved": 55,
+        "full": 56
       },
       {
         "file": "src/audit.ts",
-        "resolved": 56,
-        "full": 57
+        "resolved": 57,
+        "full": 58
       },
       {
         "file": "src/caller-workspace.ts",
-        "resolved": 23,
-        "full": 24
+        "resolved": 24,
+        "full": 25
       },
       {
         "file": "src/dashboard.ts",
-        "resolved": 52,
-        "full": 53
+        "resolved": 53,
+        "full": 54
       },
       {
         "file": "src/duplicates.ts",
@@ -417,13 +417,13 @@
       },
       {
         "file": "src/idempotency-gc.ts",
-        "resolved": 25,
-        "full": 26
+        "resolved": 26,
+        "full": 27
       },
       {
         "file": "src/index-db.ts",
-        "resolved": 68,
-        "full": 69
+        "resolved": 69,
+        "full": 70
       },
       {
         "file": "src/index.ts",
@@ -432,28 +432,28 @@
       },
       {
         "file": "src/knowledge-tools.ts",
-        "resolved": 5,
-        "full": 6
+        "resolved": 6,
+        "full": 7
       },
       {
         "file": "src/language-dependencies.ts",
-        "resolved": 44,
-        "full": 99
+        "resolved": 45,
+        "full": 100
       },
       {
         "file": "src/orchestrator-state.ts",
+        "resolved": 55,
+        "full": 56
+      },
+      {
+        "file": "src/orchestrator.ts",
         "resolved": 54,
         "full": 55
       },
       {
-        "file": "src/orchestrator.ts",
-        "resolved": 53,
-        "full": 54
-      },
-      {
         "file": "src/paths.ts",
-        "resolved": 109,
-        "full": 116
+        "resolved": 110,
+        "full": 117
       },
       {
         "file": "src/portfolio.ts",
@@ -462,8 +462,8 @@
       },
       {
         "file": "src/project-fingerprint.ts",
-        "resolved": 63,
-        "full": 64
+        "resolved": 64,
+        "full": 65
       },
       {
         "file": "src/prompts.ts",
@@ -477,23 +477,23 @@
       },
       {
         "file": "src/quality-report.ts",
+        "resolved": 56,
+        "full": 57
+      },
+      {
+        "file": "src/registry.ts",
         "resolved": 55,
         "full": 56
       },
       {
-        "file": "src/registry.ts",
-        "resolved": 54,
-        "full": 55
-      },
-      {
         "file": "src/roadmap.ts",
-        "resolved": 59,
-        "full": 60
+        "resolved": 60,
+        "full": 61
       },
       {
         "file": "src/scan.ts",
-        "resolved": 67,
-        "full": 68
+        "resolved": 68,
+        "full": 69
       },
       {
         "file": "src/security.ts",
@@ -512,8 +512,8 @@
       },
       {
         "file": "src/session-log.ts",
-        "resolved": 9,
-        "full": 10
+        "resolved": 10,
+        "full": 11
       },
       {
         "file": "src/setup.ts",
@@ -547,33 +547,33 @@
       },
       {
         "file": "src/usage-log.ts",
-        "resolved": 107,
-        "full": 114
+        "resolved": 108,
+        "full": 115
       },
       {
         "file": "src/watcher-coordinator.ts",
-        "resolved": 69,
-        "full": 70
+        "resolved": 70,
+        "full": 71
       }
     ],
     "median": 17,
-    "p90": 70,
+    "p90": 71,
     "caveats": {
       "edgeCounts": {
-        "value-confirmed": 479,
+        "value-confirmed": 482,
         "type-only": 62,
-        "unknown": 503
+        "unknown": 508
       },
       "heuristicEdges": 15,
-      "unknownRatio": 0.4818007662835249,
+      "unknownRatio": 0.4828897338403042,
       "filesWithUnresolvableDynamicLoads": 0,
       "dynamicLoadCount": 11,
       "degradedReasons": [],
-      "callEdges": 4072,
-      "resolvedCallEdges": 4007,
+      "callEdges": 4181,
+      "resolvedCallEdges": 4116,
       "heuristicCallEdges": 65,
       "typeOnlyCallSites": 0,
-      "unresolvedCallSites": 13214,
+      "unresolvedCallSites": 13428,
       "commonjsExports": 0,
       "semanticGaps": [
         {
@@ -6872,205 +6872,217 @@
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 169,
+          "line": 171,
           "pattern": "unresolved-identifier",
           "reason": "lines.push receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 170,
+          "line": 173,
           "pattern": "unresolved-identifier",
           "reason": "lines.push receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 181,
+          "line": 175,
+          "pattern": "unresolved-identifier",
+          "reason": "lines.push receiver has no static definition"
+        },
+        {
+          "file": "src/governance-tools.ts",
+          "line": 187,
           "pattern": "unresolved-identifier",
           "reason": "z.number().int().min(0).optional().describe receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 182,
+          "line": 188,
           "pattern": "unresolved-identifier",
           "reason": "z.number().int().min(1).max(100).optional().describe receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 183,
+          "line": 189,
           "pattern": "unresolved-identifier",
           "reason": "z.enum([\"all\", \"error\", \"warning\"]).optional().describe receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 184,
+          "line": 190,
           "pattern": "unresolved-identifier",
           "reason": "z.string().trim().max(100).optional().describe receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 188,
+          "line": 194,
           "pattern": "unresolved-identifier",
           "reason": "JSON.stringify receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 192,
+          "line": 198,
           "pattern": "unresolved-identifier",
           "reason": "z.string().trim().min(1).max(512).optional().describe receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 193,
+          "line": 199,
           "pattern": "unresolved-identifier",
           "reason": "z.enum([\"deps\", \"dependents\", \"both\"]).optional().describe receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 194,
+          "line": 200,
           "pattern": "unresolved-identifier",
           "reason": "z.number().int().min(1).max(6).optional().describe receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 204,
+          "line": 210,
           "pattern": "unresolved-identifier",
           "reason": "JSON.stringify receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 208,
+          "line": 214,
           "pattern": "unresolved-identifier",
           "reason": "z.string().trim().min(1).max receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 218,
+          "line": 224,
           "pattern": "unresolved-identifier",
           "reason": "z.string().trim().min(1).max receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 228,
+          "line": 234,
           "pattern": "unresolved-identifier",
           "reason": "z.array(z.string().min(1)).min(1).max receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 236,
+          "line": 242,
           "pattern": "unresolved-identifier",
           "reason": "impact.impactedModules.join receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 237,
+          "line": 243,
           "pattern": "unresolved-identifier",
           "reason": "impact.dependentFiles.slice(0, 80).map receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 238,
+          "line": 244,
           "pattern": "unresolved-identifier",
           "reason": "impact.unknownChangedFiles.join receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 243,
+          "line": 249,
           "pattern": "unresolved-identifier",
           "reason": "z.string().optional receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 244,
+          "line": 250,
           "pattern": "unresolved-identifier",
           "reason": "z.array(z.enum([\"test\", \"build\", \"lint\", \"typecheck\", \"coverage\", \"security\"])).optional receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 252,
+          "line": 256,
+          "pattern": "unresolved-identifier",
+          "reason": "plan.coverage.exemptUnits.map((item) => `${item.id}（${item.reason}）`).join receiver has no static definition"
+        },
+        {
+          "file": "src/governance-tools.ts",
+          "line": 261,
           "pattern": "unresolved-identifier",
           "reason": "plan.coverage.withoutCommands.join receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 257,
+          "line": 267,
           "pattern": "unresolved-identifier",
           "reason": "z.literal(true).describe receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 258,
+          "line": 268,
           "pattern": "unresolved-identifier",
           "reason": "z.string().optional receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 259,
+          "line": 269,
           "pattern": "unresolved-identifier",
           "reason": "z.array(z.enum([\"test\", \"build\", \"lint\", \"typecheck\", \"coverage\", \"security\"])).optional receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 260,
+          "line": 270,
           "pattern": "unresolved-identifier",
           "reason": "z.boolean().optional receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 264,
+          "line": 274,
           "pattern": "unresolved-identifier",
           "reason": "Error has no static definition"
-        },
-        {
-          "file": "src/governance-tools.ts",
-          "line": 266,
-          "pattern": "unresolved-identifier",
-          "reason": "Error has no static definition"
-        },
-        {
-          "file": "src/governance-tools.ts",
-          "line": 267,
-          "pattern": "unresolved-identifier",
-          "reason": "Error has no static definition"
-        },
-        {
-          "file": "src/governance-tools.ts",
-          "line": 275,
-          "pattern": "unresolved-identifier",
-          "reason": "lines.push receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
           "line": 276,
           "pattern": "unresolved-identifier",
-          "reason": "lines.push receiver has no static definition"
+          "reason": "Error has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
           "line": 277,
           "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/governance-tools.ts",
+          "line": 285,
+          "pattern": "unresolved-identifier",
           "reason": "lines.push receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 282,
+          "line": 286,
           "pattern": "unresolved-identifier",
-          "reason": "z.boolean().optional receiver has no static definition"
+          "reason": "lines.push receiver has no static definition"
+        },
+        {
+          "file": "src/governance-tools.ts",
+          "line": 287,
+          "pattern": "unresolved-identifier",
+          "reason": "lines.push receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
           "line": 292,
           "pattern": "unresolved-identifier",
+          "reason": "z.boolean().optional receiver has no static definition"
+        },
+        {
+          "file": "src/governance-tools.ts",
+          "line": 302,
+          "pattern": "unresolved-identifier",
           "reason": "lines.push receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 293,
+          "line": 303,
           "pattern": "unresolved-identifier",
           "reason": "portfolio.violations.slice receiver has no static definition"
         },
         {
           "file": "src/governance-tools.ts",
-          "line": 294,
+          "line": 304,
           "pattern": "unresolved-identifier",
           "reason": "portfolio.projectFailures.slice receiver has no static definition"
         },
@@ -8456,487 +8468,445 @@
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 71,
+          "line": 72,
           "pattern": "unresolved-identifier",
-          "reason": "z.string().optional receiver has no static definition"
+          "reason": "z.string().min(1).describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 73,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().min(1).optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 74,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 75,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().optional().describe receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
           "line": 76,
           "pattern": "unresolved-identifier",
-          "reason": "list.filter receiver has no static definition"
+          "reason": "z.array(z.string()).optional().describe receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
           "line": 77,
           "pattern": "unresolved-identifier",
-          "reason": "list.filter receiver has no static definition"
+          "reason": "z.array(z.string()).optional().describe receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
           "line": 78,
           "pattern": "unresolved-identifier",
-          "reason": "list.map receiver has no static definition"
+          "reason": "z.enum([\"planned\", \"implemented\", \"deprecated\"]).optional().describe receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 79,
+          "line": 84,
           "pattern": "unresolved-identifier",
-          "reason": "f.entry_files.filter receiver has no static definition"
+          "reason": "data.features.find receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 81,
+          "line": 86,
           "pattern": "unresolved-identifier",
-          "reason": "f.description.slice receiver has no static definition"
+          "reason": "Error has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 94,
+          "line": 91,
           "pattern": "unresolved-identifier",
-          "reason": "z.string().min receiver has no static definition"
+          "reason": "args.entry_files.map receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 95,
+          "line": 92,
           "pattern": "unresolved-identifier",
-          "reason": "z.string().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 96,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 97,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 103,
-          "pattern": "unresolved-identifier",
-          "reason": "fs.readdirSync(decisionsDir(root)).filter receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 104,
-          "pattern": "unresolved-identifier",
-          "reason": "String(existing.length + 1).padStart receiver has no static definition"
+          "reason": "args.test_files.map receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
           "line": 105,
           "pattern": "unresolved-identifier",
-          "reason": "args.title\n        .replace(/[\\\\/:*?\"<>|\\s]+/g, \"-\")\n        .replace(/^-+|-+$/g, \"\").slice receiver has no static definition"
+          "reason": "z.string().optional receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
           "line": 110,
           "pattern": "unresolved-identifier",
-          "reason": "[\n        `# ADR-${num} ${args.title}`,\n        \"\",\n        `- 日期: ${new Date().toISOString().slice(0, 10)}`,\n        \"- 状态: 已接受\",\n        \"\",\n        \"## 背景\",\n        \"\",\n        args.context,\n        \"\",\n        \"## 决定\",\n        \"\",\n        args.decision,\n        \"\",\n        \"## 后果\",\n        \"\",\n        args.consequences ?? \"（未记录）\",\n        \"\",\n      ].join receiver has no static definition"
+          "reason": "list.filter receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 111,
+          "pattern": "unresolved-identifier",
+          "reason": "list.filter receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 112,
+          "pattern": "unresolved-identifier",
+          "reason": "list.map receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
           "line": 113,
           "pattern": "unresolved-identifier",
-          "reason": "new Date().toISOString().slice receiver has no static definition"
+          "reason": "f.entry_files.filter receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 139,
+          "line": 115,
           "pattern": "unresolved-identifier",
-          "reason": "fs.readdirSync(dir).filter((n) => n.endsWith(\".md\")).sort receiver has no static definition"
+          "reason": "f.description.slice receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 141,
-          "pattern": "unresolved-identifier",
-          "reason": "names.map receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 155,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().min(1).describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 156,
-          "pattern": "unresolved-identifier",
-          "reason": "z.array(z.string()).optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 157,
-          "pattern": "unresolved-identifier",
-          "reason": "z.array(z.string()).optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 158,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 168,
-          "pattern": "unresolved-identifier",
-          "reason": "L.push receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 170,
-          "pattern": "unresolved-identifier",
-          "reason": "L.join receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 180,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 181,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 182,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 183,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 184,
-          "pattern": "unresolved-identifier",
-          "reason": "z.array(z.string()).optional receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 185,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 193,
-          "pattern": "unresolved-identifier",
-          "reason": "data.entries.push receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 201,
-          "pattern": "unresolved-identifier",
-          "reason": "(args.files ?? []).map receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 217,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().min(1).describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 218,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 219,
-          "pattern": "unresolved-identifier",
-          "reason": "z.number().int().min(1).max(100).optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 220,
-          "pattern": "unresolved-identifier",
-          "reason": "z.boolean().optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 234,
+          "line": 128,
           "pattern": "unresolved-identifier",
           "reason": "z.string().min receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 247,
+          "line": 129,
           "pattern": "unresolved-identifier",
-          "reason": "z.string().min(1).describe receiver has no static definition"
+          "reason": "z.string().describe receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 248,
+          "line": 130,
           "pattern": "unresolved-identifier",
-          "reason": "z.string().min(1).describe receiver has no static definition"
+          "reason": "z.string().describe receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 249,
-          "pattern": "unresolved-identifier",
-          "reason": "z.string().optional().describe receiver has no static definition"
-        },
-        {
-          "file": "src/knowledge-tools.ts",
-          "line": 250,
+          "line": 131,
           "pattern": "unresolved-identifier",
           "reason": "z.string().optional().describe receiver has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 257,
+          "line": 137,
+          "pattern": "unresolved-identifier",
+          "reason": "fs.readdirSync(decisionsDir(root)).filter receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 138,
+          "pattern": "unresolved-identifier",
+          "reason": "String(existing.length + 1).padStart receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 139,
+          "pattern": "unresolved-identifier",
+          "reason": "args.title\n        .replace(/[\\\\/:*?\"<>|\\s]+/g, \"-\")\n        .replace(/^-+|-+$/g, \"\").slice receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 144,
+          "pattern": "unresolved-identifier",
+          "reason": "[\n        `# ADR-${num} ${args.title}`,\n        \"\",\n        `- 日期: ${new Date().toISOString().slice(0, 10)}`,\n        \"- 状态: 已接受\",\n        \"\",\n        \"## 背景\",\n        \"\",\n        args.context,\n        \"\",\n        \"## 决定\",\n        \"\",\n        args.decision,\n        \"\",\n        \"## 后果\",\n        \"\",\n        args.consequences ?? \"（未记录）\",\n        \"\",\n      ].join receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 147,
+          "pattern": "unresolved-identifier",
+          "reason": "new Date().toISOString().slice receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 173,
+          "pattern": "unresolved-identifier",
+          "reason": "fs.readdirSync(dir).filter((n) => n.endsWith(\".md\")).sort receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 175,
+          "pattern": "unresolved-identifier",
+          "reason": "names.map receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 189,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().min(1).describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 190,
+          "pattern": "unresolved-identifier",
+          "reason": "z.array(z.string()).optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 191,
+          "pattern": "unresolved-identifier",
+          "reason": "z.array(z.string()).optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 192,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 202,
+          "pattern": "unresolved-identifier",
+          "reason": "L.push receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 204,
+          "pattern": "unresolved-identifier",
+          "reason": "L.join receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 214,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 215,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 216,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 217,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 218,
+          "pattern": "unresolved-identifier",
+          "reason": "z.array(z.string()).optional receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 219,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 227,
+          "pattern": "unresolved-identifier",
+          "reason": "data.entries.push receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 235,
+          "pattern": "unresolved-identifier",
+          "reason": "(args.files ?? []).map receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 251,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().min(1).describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 252,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 253,
+          "pattern": "unresolved-identifier",
+          "reason": "z.number().int().min(1).max(100).optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 254,
+          "pattern": "unresolved-identifier",
+          "reason": "z.boolean().optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 268,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().min receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 281,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().min(1).describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 282,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().min(1).describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 283,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 284,
+          "pattern": "unresolved-identifier",
+          "reason": "z.string().optional().describe receiver has no static definition"
+        },
+        {
+          "file": "src/knowledge-tools.ts",
+          "line": 291,
           "pattern": "unresolved-identifier",
           "reason": "Error has no static definition"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 103,
+          "line": 137,
           "pattern": "registry-scan",
           "reason": "directory scan can register modules at runtime"
         },
         {
           "file": "src/knowledge-tools.ts",
-          "line": 139,
+          "line": 173,
           "pattern": "registry-scan",
           "reason": "directory scan can register modules at runtime"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 56,
-          "pattern": "unresolved-identifier",
-          "reason": "Number has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 61,
-          "pattern": "unresolved-identifier",
-          "reason": "value.replace receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
           "line": 65,
           "pattern": "unresolved-identifier",
+          "reason": "Number has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 70,
+          "pattern": "unresolved-identifier",
+          "reason": "value.replace receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 74,
+          "pattern": "unresolved-identifier",
           "reason": "name.toLowerCase receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 67,
+          "line": 76,
           "pattern": "unresolved-identifier",
           "reason": "/^requirements(?:[-_.][^.]+)?\\.txt$/i.test receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 71,
+          "line": 80,
           "pattern": "unresolved-identifier",
           "reason": "/^(?:build|settings)\\.gradle(?:\\.kts)?$/i.test receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 72,
+          "line": 81,
           "pattern": "unresolved-identifier",
           "reason": "/\\.(?:sln|csproj)$/i.test receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 78,
+          "line": 87,
           "pattern": "unresolved-identifier",
           "reason": "JSON.parse receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 79,
+          "line": 88,
           "pattern": "unresolved-identifier",
           "reason": "Array.isArray receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 82,
+          "line": 91,
           "pattern": "unresolved-identifier",
           "reason": "Error has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 87,
+          "line": 96,
           "pattern": "unresolved-identifier",
           "reason": "pkg.packageManager.split(\"@\")[0].trim receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 88,
+          "line": 97,
           "pattern": "unresolved-identifier",
           "reason": "[\"npm\", \"pnpm\", \"yarn\", \"bun\"].includes receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 97,
+          "line": 106,
           "pattern": "unresolved-identifier",
           "reason": "relativeParent.startsWith receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 105,
+          "line": 114,
           "pattern": "unresolved-identifier",
           "reason": "[\n      process.env.npm_execpath,\n      path.join(path.dirname(process.execPath), \"node_modules\", \"npm\", \"bin\", \"npm-cli.js\"),\n    ].filter receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 108,
+          "line": 117,
           "pattern": "unresolved-identifier",
           "reason": "Boolean has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 109,
+          "line": 118,
           "pattern": "unresolved-identifier",
           "reason": "candidates.find receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 126,
+          "line": 135,
           "pattern": "unresolved-identifier",
           "reason": "fs.statSync(candidate).isFile receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 131,
+          "line": 140,
           "pattern": "unresolved-identifier",
           "reason": "relativeParent.startsWith receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 162,
+          "line": 171,
           "pattern": "unresolved-identifier",
           "reason": "Array.isArray receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 170,
+          "line": 179,
           "pattern": "unresolved-identifier",
           "reason": "scripts[kind].trim receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 171,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 178,
-          "pattern": "unresolved-identifier",
-          "reason": "manifests.find receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 179,
-          "pattern": "unresolved-identifier",
-          "reason": "process.env.PM_PYTHON_EXECUTABLE.trim receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 183,
-          "pattern": "unresolved-identifier",
-          "reason": "/^\\s*\\[build-system\\]\\s*$/m.test receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 184,
-          "pattern": "unresolved-identifier",
-          "reason": "/^\\s*\\[tool\\.ruff(?:\\.|\\])/.test receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 185,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 187,
-          "pattern": "unresolved-identifier",
-          "reason": "/^\\s*\\[tool\\.mypy(?:\\.|\\])/.test receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 188,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 190,
-          "pattern": "unresolved-identifier",
-          "reason": "/^\\s*\\[tool\\.coverage(?:\\.|\\])/m.test receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 191,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 193,
-          "pattern": "unresolved-identifier",
-          "reason": "/^\\s*\\[tool\\.bandit(?:\\.|\\])/m.test receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 194,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 201,
-          "pattern": "unresolved-identifier",
-          "reason": "manifests.filter receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 203,
-          "pattern": "unresolved-identifier",
-          "reason": "byKind has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 204,
-          "pattern": "unresolved-identifier",
-          "reason": "byKind has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 205,
-          "pattern": "unresolved-identifier",
-          "reason": "byKind has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 206,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 207,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 208,
+          "line": 180,
           "pattern": "unresolved-identifier",
           "reason": "out.push receiver has no static definition"
         },
@@ -8944,605 +8914,905 @@
           "file": "src/language-adapters.ts",
           "line": 209,
           "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
+          "reason": "stat.isSymbolicLink receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 211,
-          "pattern": "unresolved-identifier",
-          "reason": "byKind has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 212,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 213,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 214,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 215,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 217,
-          "pattern": "unresolved-identifier",
-          "reason": "byKind has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 220,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 221,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 223,
-          "pattern": "unresolved-identifier",
-          "reason": "byKind has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 226,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 227,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 229,
-          "pattern": "unresolved-identifier",
-          "reason": "byKind has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 231,
-          "pattern": "unresolved-identifier",
-          "reason": "dotnet.find receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 233,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 234,
-          "pattern": "unresolved-identifier",
-          "reason": "out.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 237,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 238,
-          "pattern": "unresolved-identifier",
-          "reason": "out.filter((item) => {\n    const key = JSON.stringify([item.kind, item.command, item.args, item.cwd]);\n    if (seen.has(key)) return false;\n    seen.add(key);\n    return true;\n  }).sort receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 239,
-          "pattern": "unresolved-identifier",
-          "reason": "JSON.stringify receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 240,
-          "pattern": "unresolved-identifier",
-          "reason": "seen.has receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 241,
-          "pattern": "unresolved-identifier",
-          "reason": "seen.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 247,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 251,
-          "pattern": "unresolved-identifier",
-          "reason": "found.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 255,
-          "pattern": "unresolved-identifier",
-          "reason": "found.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 257,
-          "pattern": "unresolved-identifier",
-          "reason": "found.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 261,
-          "pattern": "unresolved-identifier",
-          "reason": "found.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 262,
-          "pattern": "unresolved-identifier",
-          "reason": "found.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 263,
-          "pattern": "unresolved-identifier",
-          "reason": "found.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 264,
-          "pattern": "unresolved-identifier",
-          "reason": "found.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 266,
-          "pattern": "unresolved-identifier",
-          "reason": "found.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 267,
-          "pattern": "unresolved-identifier",
-          "reason": "item.path.toLowerCase().endsWith receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 269,
-          "pattern": "unresolved-identifier",
-          "reason": "found.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 272,
-          "pattern": "unresolved-identifier",
-          "reason": "found.has receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 276,
-          "pattern": "unresolved-identifier",
-          "reason": "Array.isArray receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 286,
-          "pattern": "unresolved-identifier",
-          "reason": "stat.isDirectory receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 288,
-          "pattern": "unresolved-identifier",
-          "reason": "Number.isInteger receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 289,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 291,
-          "pattern": "unresolved-identifier",
-          "reason": "Map has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 294,
+          "line": 210,
           "pattern": "unresolved-identifier",
           "reason": "Error has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 295,
+          "line": 212,
           "pattern": "unresolved-identifier",
-          "reason": "fs.readdirSync(dir, { withFileTypes: true }).sort receiver has no static definition"
+          "reason": "stat.isFile receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 298,
+          "line": 213,
           "pattern": "unresolved-identifier",
-          "reason": "excluded has no static definition"
+          "reason": "Error has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 299,
+          "line": 216,
           "pattern": "unresolved-identifier",
-          "reason": "entry.isDirectory receiver has no static definition"
+          "reason": "Error has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 300,
+          "line": 220,
           "pattern": "unresolved-identifier",
-          "reason": "ignored.has receiver has no static definition"
+          "reason": "JSON.parse receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 303,
+          "line": 222,
           "pattern": "unresolved-identifier",
-          "reason": "entry.isFile receiver has no static definition"
+          "reason": "Error has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 306,
-          "pattern": "unresolved-identifier",
-          "reason": "grouped.get receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 307,
-          "pattern": "unresolved-identifier",
-          "reason": "list.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 308,
-          "pattern": "unresolved-identifier",
-          "reason": "grouped.set receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 311,
-          "pattern": "unresolved-identifier",
-          "reason": "walk has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 313,
-          "pattern": "unresolved-identifier",
-          "reason": "[...grouped.entries()].map(([unitRoot, manifest]) => {\n    manifest.sort((a, b) => a.path.localeCompare(b.path));\n    const relative = normalize(path.relative(repositoryRoot, unitRoot));\n    const dependencyResult = parseManifestDependencies(manifest);\n    return {\n      id: relative || \".\",\n      root: unitRoot,\n      languages: languagesFor(unitRoot, manifest),\n      manifest,\n      ...dependencyResult,\n      qualityCommands: commandsForUnit(unitRoot, repositoryRoot, manifest),\n    };\n  }).sort receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 314,
-          "pattern": "unresolved-identifier",
-          "reason": "manifest.sort receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 325,
-          "pattern": "unresolved-identifier",
-          "reason": "a.id.localeCompare receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 329,
-          "pattern": "unresolved-identifier",
-          "reason": "units.flatMap receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 333,
-          "pattern": "unresolved-identifier",
-          "reason": "units.filter receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 334,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 335,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 337,
-          "pattern": "unresolved-identifier",
-          "reason": "languages.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 338,
-          "pattern": "unresolved-identifier",
-          "reason": "commandKinds.add receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 343,
-          "pattern": "unresolved-identifier",
-          "reason": "units.filter((unit) => unit.qualityCommands.length === 0).map receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 344,
-          "pattern": "unresolved-identifier",
-          "reason": "languages.has receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 345,
-          "pattern": "unresolved-identifier",
-          "reason": "commandKinds.has receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 346,
-          "pattern": "unresolved-identifier",
-          "reason": "Math.round receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 378,
-          "pattern": "unresolved-identifier",
-          "reason": "executable.trim receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 379,
-          "pattern": "unresolved-identifier",
-          "reason": "executable.includes receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 381,
-          "pattern": "unresolved-identifier",
-          "reason": "candidates.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 383,
-          "pattern": "unresolved-identifier",
-          "reason": "(process.env.PATH ?? \"\").split(path.delimiter).filter receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 385,
-          "pattern": "unresolved-identifier",
-          "reason": "(process.env.PATHEXT ?? \".EXE;.CMD;.BAT;.COM\").split(\";\").filter receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 388,
-          "pattern": "unresolved-identifier",
-          "reason": "candidates.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 389,
-          "pattern": "unresolved-identifier",
-          "reason": "candidates.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 392,
-          "pattern": "unresolved-identifier",
-          "reason": "candidates.some receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 395,
-          "pattern": "unresolved-identifier",
-          "reason": "st.isFile receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 405,
-          "pattern": "unresolved-identifier",
-          "reason": "item.command.trim receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 406,
+          "line": 224,
           "pattern": "unresolved-identifier",
           "reason": "Array.isArray receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
+          "line": 225,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 228,
+          "pattern": "unresolved-identifier",
+          "reason": "Set has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 229,
+          "pattern": "unresolved-identifier",
+          "reason": "Object.keys receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 230,
+          "pattern": "unresolved-identifier",
+          "reason": "allowed.has receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 233,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 236,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 238,
+          "pattern": "unresolved-identifier",
+          "reason": "value.reason.trim receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 239,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 241,
+          "pattern": "unresolved-identifier",
+          "reason": "value.reason.trim receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 248,
+          "pattern": "unresolved-identifier",
+          "reason": "Set has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 249,
+          "pattern": "unresolved-identifier",
+          "reason": "kinds.has receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 250,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 252,
+          "pattern": "unresolved-identifier",
+          "reason": "manifests.find receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 258,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 260,
+          "pattern": "unresolved-identifier",
+          "reason": "/^\\s*\\[tool\\.pytest(?:\\.ini_options)?\\]\\s*$/m.test receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 261,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 265,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 272,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 273,
+          "pattern": "unresolved-identifier",
+          "reason": "/^\\s*\\[(?:tool:)?pytest\\]\\s*$/m.test receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 274,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 283,
+          "pattern": "unresolved-identifier",
+          "reason": "manifests.find receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 286,
+          "pattern": "unresolved-identifier",
+          "reason": "process.env.PM_PYTHON_EXECUTABLE.trim receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 287,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 290,
+          "pattern": "unresolved-identifier",
+          "reason": "/^\\s*\\[build-system\\]\\s*$/m.test receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 291,
+          "pattern": "unresolved-identifier",
+          "reason": "/^\\s*\\[tool\\.ruff(?:\\.|\\])/.test receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 292,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 294,
+          "pattern": "unresolved-identifier",
+          "reason": "/^\\s*\\[tool\\.mypy(?:\\.|\\])/.test receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 295,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 297,
+          "pattern": "unresolved-identifier",
+          "reason": "/^\\s*\\[tool\\.coverage(?:\\.|\\])/m.test receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 298,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 300,
+          "pattern": "unresolved-identifier",
+          "reason": "/^\\s*\\[tool\\.bandit(?:\\.|\\])/m.test receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 301,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 308,
+          "pattern": "unresolved-identifier",
+          "reason": "manifests.filter receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 310,
+          "pattern": "unresolved-identifier",
+          "reason": "byKind has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 311,
+          "pattern": "unresolved-identifier",
+          "reason": "byKind has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 312,
+          "pattern": "unresolved-identifier",
+          "reason": "byKind has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 313,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 314,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 315,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 316,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 318,
+          "pattern": "unresolved-identifier",
+          "reason": "byKind has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 319,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 320,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 321,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 322,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 324,
+          "pattern": "unresolved-identifier",
+          "reason": "byKind has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 327,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 328,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 330,
+          "pattern": "unresolved-identifier",
+          "reason": "byKind has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 333,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 334,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 336,
+          "pattern": "unresolved-identifier",
+          "reason": "byKind has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 338,
+          "pattern": "unresolved-identifier",
+          "reason": "dotnet.find receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 340,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 341,
+          "pattern": "unresolved-identifier",
+          "reason": "out.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 344,
+          "pattern": "unresolved-identifier",
+          "reason": "Set has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 345,
+          "pattern": "unresolved-identifier",
+          "reason": "out.filter((item) => {\n    const key = JSON.stringify([item.kind, item.command, item.args, item.cwd]);\n    if (seen.has(key)) return false;\n    seen.add(key);\n    return true;\n  }).sort receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 346,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 347,
+          "pattern": "unresolved-identifier",
+          "reason": "seen.has receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 348,
+          "pattern": "unresolved-identifier",
+          "reason": "seen.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 354,
+          "pattern": "unresolved-identifier",
+          "reason": "Set has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 358,
+          "pattern": "unresolved-identifier",
+          "reason": "found.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 362,
+          "pattern": "unresolved-identifier",
+          "reason": "found.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 364,
+          "pattern": "unresolved-identifier",
+          "reason": "found.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 368,
+          "pattern": "unresolved-identifier",
+          "reason": "found.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 369,
+          "pattern": "unresolved-identifier",
+          "reason": "found.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 370,
+          "pattern": "unresolved-identifier",
+          "reason": "found.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 371,
+          "pattern": "unresolved-identifier",
+          "reason": "found.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 373,
+          "pattern": "unresolved-identifier",
+          "reason": "found.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 374,
+          "pattern": "unresolved-identifier",
+          "reason": "item.path.toLowerCase().endsWith receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 376,
+          "pattern": "unresolved-identifier",
+          "reason": "found.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 379,
+          "pattern": "unresolved-identifier",
+          "reason": "found.has receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 383,
+          "pattern": "unresolved-identifier",
+          "reason": "Array.isArray receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 393,
+          "pattern": "unresolved-identifier",
+          "reason": "stat.isDirectory receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 395,
+          "pattern": "unresolved-identifier",
+          "reason": "Number.isInteger receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 396,
+          "pattern": "unresolved-identifier",
+          "reason": "Set has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 398,
+          "pattern": "unresolved-identifier",
+          "reason": "Map has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 401,
+          "pattern": "unresolved-identifier",
+          "reason": "Error has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 402,
+          "pattern": "unresolved-identifier",
+          "reason": "fs.readdirSync(dir, { withFileTypes: true }).sort receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 405,
+          "pattern": "unresolved-identifier",
+          "reason": "excluded has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 406,
+          "pattern": "unresolved-identifier",
+          "reason": "entry.isDirectory receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
           "line": 407,
           "pattern": "unresolved-identifier",
-          "reason": "fs.statSync(item.cwd).isDirectory receiver has no static definition"
+          "reason": "ignored.has receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 408,
+          "line": 410,
           "pattern": "unresolved-identifier",
-          "reason": "Number.isFinite receiver has no static definition"
+          "reason": "entry.isFile receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 409,
+          "line": 413,
           "pattern": "unresolved-identifier",
-          "reason": "Number.isFinite receiver has no static definition"
+          "reason": "grouped.get receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 424,
+          "line": 414,
           "pattern": "unresolved-identifier",
-          "reason": "Date.now receiver has no static definition"
+          "reason": "list.push receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 425,
+          "line": 415,
           "pattern": "unresolved-identifier",
-          "reason": "Promise has no static definition"
+          "reason": "grouped.set receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 426,
+          "line": 418,
           "pattern": "unresolved-identifier",
-          "reason": "Buffer.alloc receiver has no static definition"
+          "reason": "walk has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 427,
+          "line": 420,
           "pattern": "unresolved-identifier",
-          "reason": "Buffer.alloc receiver has no static definition"
+          "reason": "[...grouped.entries()].map(([unitRoot, manifest]) => {\n    manifest.sort((a, b) => a.path.localeCompare(b.path));\n    const relative = normalize(path.relative(repositoryRoot, unitRoot));\n    const dependencyResult = parseManifestDependencies(manifest);\n    // Marker validation happens before any unit is emitted: a bad marker fails the whole discovery.\n    const exemption = pythonQualityExemption(unitRoot, manifest);\n    return {\n      id: relative || \".\",\n      root: unitRoot,\n      languages: languagesFor(unitRoot, manifest),\n      manifest,\n      ...dependencyResult,\n      qualityCommands: commandsForUnit(unitRoot, repositoryRoot, manifest, exemption),\n      ...(exemption === undefined ? {} : { qualityExemption: exemption }),\n    };\n  }).sort receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 433,
+          "line": 421,
           "pattern": "unresolved-identifier",
-          "reason": "Math.max receiver has no static definition"
+          "reason": "manifest.sort receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
           "line": 435,
           "pattern": "unresolved-identifier",
-          "reason": "chunk.subarray receiver has no static definition"
+          "reason": "a.id.localeCompare receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 437,
+          "line": 439,
           "pattern": "unresolved-identifier",
-          "reason": "Buffer.concat receiver has no static definition"
+          "reason": "units.flatMap receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 438,
+          "line": 443,
           "pattern": "unresolved-identifier",
-          "reason": "Buffer.concat receiver has no static definition"
+          "reason": "units.filter receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
           "line": 444,
           "pattern": "unresolved-identifier",
-          "reason": "clearTimeout has no static definition"
+          "reason": "Set has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
           "line": 445,
           "pattern": "unresolved-identifier",
-          "reason": "resolve has no static definition"
+          "reason": "Set has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 456,
+          "line": 448,
           "pattern": "unresolved-identifier",
-          "reason": "finish has no static definition"
+          "reason": "units.filter receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 449,
+          "pattern": "unresolved-identifier",
+          "reason": "units.filter receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 451,
+          "pattern": "unresolved-identifier",
+          "reason": "languages.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 452,
+          "pattern": "unresolved-identifier",
+          "reason": "commandKinds.add receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 457,
+          "pattern": "unresolved-identifier",
+          "reason": "executable.filter((unit) => unit.qualityCommands.length === 0).map receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 458,
+          "pattern": "unresolved-identifier",
+          "reason": "exempt.map receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
           "line": 459,
           "pattern": "unresolved-identifier",
-          "reason": "child.stdout.on receiver has no static definition"
+          "reason": "languages.has receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
           "line": 460,
           "pattern": "unresolved-identifier",
-          "reason": "child.stderr.on receiver has no static definition"
+          "reason": "commandKinds.has receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
           "line": 461,
           "pattern": "unresolved-identifier",
-          "reason": "child.once receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 462,
-          "pattern": "unresolved-identifier",
-          "reason": "finish has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 467,
-          "pattern": "unresolved-identifier",
-          "reason": "child.once receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 469,
-          "pattern": "unresolved-identifier",
-          "reason": "finish has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 471,
-          "pattern": "unresolved-identifier",
-          "reason": "setTimeout has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 473,
-          "pattern": "unresolved-identifier",
-          "reason": "child.kill receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 475,
-          "pattern": "unresolved-identifier",
-          "reason": "timer.unref receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 485,
-          "pattern": "unresolved-identifier",
-          "reason": "plan.map receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 491,
-          "pattern": "unresolved-identifier",
-          "reason": "results.push receiver has no static definition"
-        },
-        {
-          "file": "src/language-adapters.ts",
-          "line": 493,
-          "pattern": "unresolved-identifier",
-          "reason": "plan.slice receiver has no static definition"
+          "reason": "Math.round receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
           "line": 494,
           "pattern": "unresolved-identifier",
-          "reason": "results.push receiver has no static definition"
+          "reason": "executable.trim receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 495,
+          "pattern": "unresolved-identifier",
+          "reason": "executable.includes receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 497,
+          "pattern": "unresolved-identifier",
+          "reason": "candidates.push receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
           "line": 499,
           "pattern": "unresolved-identifier",
+          "reason": "(process.env.PATH ?? \"\").split(path.delimiter).filter receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 501,
+          "pattern": "unresolved-identifier",
+          "reason": "(process.env.PATHEXT ?? \".EXE;.CMD;.BAT;.COM\").split(\";\").filter receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 504,
+          "pattern": "unresolved-identifier",
+          "reason": "candidates.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 505,
+          "pattern": "unresolved-identifier",
+          "reason": "candidates.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 508,
+          "pattern": "unresolved-identifier",
+          "reason": "candidates.some receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 511,
+          "pattern": "unresolved-identifier",
+          "reason": "st.isFile receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 521,
+          "pattern": "unresolved-identifier",
+          "reason": "item.command.trim receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 522,
+          "pattern": "unresolved-identifier",
+          "reason": "Array.isArray receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 523,
+          "pattern": "unresolved-identifier",
+          "reason": "fs.statSync(item.cwd).isDirectory receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 524,
+          "pattern": "unresolved-identifier",
+          "reason": "Number.isFinite receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 525,
+          "pattern": "unresolved-identifier",
+          "reason": "Number.isFinite receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 540,
+          "pattern": "unresolved-identifier",
+          "reason": "Date.now receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 541,
+          "pattern": "unresolved-identifier",
+          "reason": "Promise has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 542,
+          "pattern": "unresolved-identifier",
+          "reason": "Buffer.alloc receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 543,
+          "pattern": "unresolved-identifier",
+          "reason": "Buffer.alloc receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 549,
+          "pattern": "unresolved-identifier",
+          "reason": "Math.max receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 551,
+          "pattern": "unresolved-identifier",
+          "reason": "chunk.subarray receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 553,
+          "pattern": "unresolved-identifier",
+          "reason": "Buffer.concat receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 554,
+          "pattern": "unresolved-identifier",
+          "reason": "Buffer.concat receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 560,
+          "pattern": "unresolved-identifier",
+          "reason": "clearTimeout has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 561,
+          "pattern": "unresolved-identifier",
+          "reason": "resolve has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 572,
+          "pattern": "unresolved-identifier",
+          "reason": "finish has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 575,
+          "pattern": "unresolved-identifier",
+          "reason": "child.stdout.on receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 576,
+          "pattern": "unresolved-identifier",
+          "reason": "child.stderr.on receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 577,
+          "pattern": "unresolved-identifier",
+          "reason": "child.once receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 578,
+          "pattern": "unresolved-identifier",
+          "reason": "finish has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 583,
+          "pattern": "unresolved-identifier",
+          "reason": "child.once receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 585,
+          "pattern": "unresolved-identifier",
+          "reason": "finish has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 587,
+          "pattern": "unresolved-identifier",
+          "reason": "setTimeout has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 589,
+          "pattern": "unresolved-identifier",
+          "reason": "child.kill receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 591,
+          "pattern": "unresolved-identifier",
+          "reason": "timer.unref receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 601,
+          "pattern": "unresolved-identifier",
+          "reason": "plan.map receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 607,
+          "pattern": "unresolved-identifier",
+          "reason": "results.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 609,
+          "pattern": "unresolved-identifier",
+          "reason": "plan.slice receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 610,
+          "pattern": "unresolved-identifier",
+          "reason": "results.push receiver has no static definition"
+        },
+        {
+          "file": "src/language-adapters.ts",
+          "line": 615,
+          "pattern": "unresolved-identifier",
           "reason": "results.every receiver has no static definition"
         },
         {
           "file": "src/language-adapters.ts",
-          "line": 295,
+          "line": 402,
           "pattern": "registry-scan",
           "reason": "directory scan can register modules at runtime"
         },
@@ -24157,6 +24427,168 @@
           "reason": "r.text.includes receiver has no static definition"
         },
         {
+          "file": "test/feature-update.test.ts",
+          "line": 17,
+          "pattern": "unresolved-identifier",
+          "reason": "t.after receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 18,
+          "pattern": "unresolved-identifier",
+          "reason": "Map has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 19,
+          "pattern": "unresolved-identifier",
+          "reason": "handlers.set receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 22,
+          "pattern": "unresolved-identifier",
+          "reason": "handlers.get receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 24,
+          "pattern": "unresolved-identifier",
+          "reason": "call has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 25,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 33,
+          "pattern": "unresolved-identifier",
+          "reason": "ok has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 41,
+          "pattern": "unresolved-identifier",
+          "reason": "ok has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 58,
+          "pattern": "unresolved-identifier",
+          "reason": "ok has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 59,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 61,
+          "pattern": "unresolved-identifier",
+          "reason": "call has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 63,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 64,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 69,
+          "pattern": "unresolved-identifier",
+          "reason": "ok has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 70,
+          "pattern": "unresolved-identifier",
+          "reason": "ok has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 81,
+          "pattern": "unresolved-identifier",
+          "reason": "t.after receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 82,
+          "pattern": "unresolved-identifier",
+          "reason": "Map has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 83,
+          "pattern": "unresolved-identifier",
+          "reason": "handlers.set receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 85,
+          "pattern": "unresolved-identifier",
+          "reason": "handlers.get receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 87,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 92,
+          "pattern": "unresolved-identifier",
+          "reason": "ok has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 94,
+          "pattern": "unresolved-identifier",
+          "reason": "call has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 95,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 96,
+          "pattern": "unresolved-identifier",
+          "reason": "call has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 97,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 105,
+          "pattern": "unresolved-identifier",
+          "reason": "ok has no static definition"
+        },
+        {
+          "file": "test/feature-update.test.ts",
+          "line": 107,
+          "pattern": "unresolved-identifier",
+          "reason": "ok has no static definition"
+        },
+        {
           "file": "test/fixtures/raw-mcp-server.mjs",
           "line": 9,
           "pattern": "unresolved-identifier",
@@ -26426,31 +26858,13 @@
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 75,
-          "pattern": "unresolved-identifier",
-          "reason": "byId.get receiver has no static definition"
-        },
-        {
-          "file": "test/language-adapters.test.ts",
           "line": 76,
           "pattern": "unresolved-identifier",
-          "reason": "byId.get receiver has no static definition"
+          "reason": "byId.get(\"services/python\")?.qualityCommands.map receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 77,
-          "pattern": "unresolved-identifier",
-          "reason": "byId.get receiver has no static definition"
-        },
-        {
-          "file": "test/language-adapters.test.ts",
-          "line": 78,
-          "pattern": "unresolved-identifier",
-          "reason": "byId.get receiver has no static definition"
-        },
-        {
-          "file": "test/language-adapters.test.ts",
-          "line": 79,
+          "line": 80,
           "pattern": "unresolved-identifier",
           "reason": "byId.get receiver has no static definition"
         },
@@ -26464,25 +26878,19 @@
           "file": "test/language-adapters.test.ts",
           "line": 82,
           "pattern": "unresolved-identifier",
-          "reason": "rootCommands.map receiver has no static definition"
+          "reason": "byId.get receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
           "line": 83,
           "pattern": "unresolved-identifier",
-          "reason": "rootCommands.every receiver has no static definition"
+          "reason": "byId.get receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
           "line": 84,
           "pattern": "unresolved-identifier",
-          "reason": "rootCommands.every receiver has no static definition"
-        },
-        {
-          "file": "test/language-adapters.test.ts",
-          "line": 85,
-          "pattern": "unresolved-identifier",
-          "reason": "byId.get(\"packages/web\")!.qualityCommands.map receiver has no static definition"
+          "reason": "byId.get receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
@@ -26494,13 +26902,25 @@
           "file": "test/language-adapters.test.ts",
           "line": 87,
           "pattern": "unresolved-identifier",
-          "reason": "byId.get(\"services/go\")!.qualityCommands.some receiver has no static definition"
+          "reason": "rootCommands.map receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
           "line": 88,
           "pattern": "unresolved-identifier",
-          "reason": "byId.get receiver has no static definition"
+          "reason": "rootCommands.every receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 89,
+          "pattern": "unresolved-identifier",
+          "reason": "rootCommands.every receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 90,
+          "pattern": "unresolved-identifier",
+          "reason": "byId.get(\"packages/web\")!.qualityCommands.map receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
@@ -26512,7 +26932,7 @@
           "file": "test/language-adapters.test.ts",
           "line": 92,
           "pattern": "unresolved-identifier",
-          "reason": "byId.get receiver has no static definition"
+          "reason": "byId.get(\"services/go\")!.qualityCommands.some receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
@@ -26522,21 +26942,15 @@
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 94,
-          "pattern": "unresolved-identifier",
-          "reason": "byId.get receiver has no static definition"
-        },
-        {
-          "file": "test/language-adapters.test.ts",
-          "line": 95,
-          "pattern": "unresolved-identifier",
-          "reason": "byId.get receiver has no static definition"
-        },
-        {
-          "file": "test/language-adapters.test.ts",
           "line": 96,
           "pattern": "unresolved-identifier",
-          "reason": "createQualityPlan(units).every receiver has no static definition"
+          "reason": "byId.get receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 97,
+          "pattern": "unresolved-identifier",
+          "reason": "byId.get receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
@@ -26548,107 +26962,281 @@
           "file": "test/language-adapters.test.ts",
           "line": 99,
           "pattern": "unresolved-identifier",
-          "reason": "rootDeps.map receiver has no static definition"
+          "reason": "byId.get receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 102,
+          "line": 100,
           "pattern": "unresolved-identifier",
-          "reason": "rootDeps.every receiver has no static definition"
+          "reason": "byId.get receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 101,
+          "pattern": "unresolved-identifier",
+          "reason": "createQualityPlan(units).every receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
           "line": 103,
           "pattern": "unresolved-identifier",
-          "reason": "byId.get(\"services/python\")!.dependencies.map receiver has no static definition"
+          "reason": "byId.get receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 106,
+          "line": 104,
           "pattern": "unresolved-identifier",
-          "reason": "byId.get receiver has no static definition"
+          "reason": "rootDeps.map receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
           "line": 107,
           "pattern": "unresolved-identifier",
+          "reason": "rootDeps.every receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 108,
+          "pattern": "unresolved-identifier",
+          "reason": "byId.get(\"services/python\")!.dependencies.map receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 111,
+          "pattern": "unresolved-identifier",
+          "reason": "byId.get receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 112,
+          "pattern": "unresolved-identifier",
           "reason": "byId.get(\"services/go\")!.dependencies.map receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 110,
+          "line": 115,
           "pattern": "unresolved-identifier",
           "reason": "byId.get(\"crates/core\")!.dependencies.map receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 113,
+          "line": 118,
           "pattern": "unresolved-identifier",
           "reason": "byId.get(\"jvm/maven\")!.dependencies.map receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 114,
+          "line": 119,
           "pattern": "unresolved-identifier",
           "reason": "byId.get(\"jvm/gradle\")!.dependencies.map receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 117,
+          "line": 122,
           "pattern": "unresolved-identifier",
           "reason": "byId.get receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 118,
+          "line": 123,
           "pattern": "unresolved-identifier",
           "reason": "byId.get(\"dotnet/src/App\")!.dependencies.map receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 121,
+          "line": 126,
           "pattern": "unresolved-identifier",
           "reason": "byId.get receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 140,
+          "line": 144,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 150,
+          "pattern": "unresolved-identifier",
+          "reason": "discoverProjectUnits(root).find receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 164,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 166,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 175,
+          "pattern": "unresolved-identifier",
+          "reason": "Map has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 176,
+          "pattern": "unresolved-identifier",
+          "reason": "byId.get receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 179,
+          "pattern": "unresolved-identifier",
+          "reason": "byId.get receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 180,
+          "pattern": "unresolved-identifier",
+          "reason": "go.qualityCommands.map receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 186,
+          "pattern": "unresolved-identifier",
+          "reason": "createQualityPlan(units).some receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 194,
+          "pattern": "unresolved-identifier",
+          "reason": "unmarked.qualityCommands.map receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 200,
+          "pattern": "unresolved-identifier",
+          "reason": "discoverProjectUnits(rootTests)[0]!.qualityCommands.map receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 205,
+          "pattern": "unresolved-identifier",
+          "reason": "discoverProjectUnits(customConfig)[0]!.qualityCommands.map receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 211,
+          "pattern": "unresolved-identifier",
+          "reason": "emptyUnit.qualityCommands.map receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 223,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 228,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 233,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 238,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 243,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 249,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 255,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 256,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 261,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 267,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 273,
+          "pattern": "unresolved-identifier",
+          "reason": "JSON.stringify receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 280,
+          "pattern": "unresolved-identifier",
+          "reason": "clean.qualityCommands.map receiver has no static definition"
+        },
+        {
+          "file": "test/language-adapters.test.ts",
+          "line": 290,
           "pattern": "unresolved-identifier",
           "reason": "t.after receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 146,
+          "line": 296,
           "pattern": "unresolved-identifier",
           "reason": "unit.qualityCommands.find receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 151,
+          "line": 301,
           "pattern": "unresolved-identifier",
           "reason": "discoverProjectUnits(root)[0]!.qualityCommands.find receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 161,
+          "line": 311,
           "pattern": "unresolved-identifier",
           "reason": "JSON.stringify receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 182,
+          "line": 332,
           "pattern": "unresolved-identifier",
           "reason": "JSON.stringify receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 184,
+          "line": 334,
           "pattern": "unresolved-identifier",
           "reason": "Date.now receiver has no static definition"
         },
         {
           "file": "test/language-adapters.test.ts",
-          "line": 187,
+          "line": 337,
           "pattern": "unresolved-identifier",
           "reason": "missingResult.results.map receiver has no static definition"
         },
@@ -29987,594 +30575,6 @@
           "line": 103,
           "pattern": "unresolved-identifier",
           "reason": "JSON.stringify receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence-store.test.ts",
-          "line": 117,
-          "pattern": "unresolved-identifier",
-          "reason": "String has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence-store.test.ts",
-          "line": 58,
-          "pattern": "registry-scan",
-          "reason": "directory scan can register modules at runtime"
-        },
-        {
-          "file": "test/semantic-evidence-store.test.ts",
-          "line": 63,
-          "pattern": "registry-scan",
-          "reason": "directory scan can register modules at runtime"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 13,
-          "pattern": "unresolved-identifier",
-          "reason": "[\n    \"import DefaultThing, { remote as invoke, type Shape } from './dep.ts';\",\n    \"import * as ns from './ns.ts';\",\n    \"import type { OnlyType } from './types.ts';\",\n    \"invoke(); new DefaultThing(); ns.run();\",\n    \"function shadow(invoke: () => void) { invoke(); }\",\n    \"const text = 'ns.fake()'; // invoke()\",\n    \"void import('./lazy.ts');\",\n    \"export { publicApi as exposed } from './public.ts';\",\n    \"export type { Contract } from './contract.ts';\",\n    \"export const own = 1;\",\n    \"fetch('https://api.example.test/v1');\",\n  ].join receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 32,
-          "pattern": "unresolved-identifier",
-          "reason": "result.references.map((item) => `${item.kind}|${item.specifier}|${item.symbol ?? \"\"}|${item.line}`).sort receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 33,
-          "pattern": "unresolved-identifier",
-          "reason": "[\n      \"call|./dep.ts|default|4\",\n      \"call|./dep.ts|remote|4\",\n      \"call|./ns.ts|*|4\",\n      \"export|./contract.ts||9\",\n      \"export|./public.ts||8\",\n      \"http|https://api.example.test/v1||11\",\n      \"import|./dep.ts||1\",\n      \"import|./lazy.ts||7\",\n      \"import|./ns.ts||2\",\n      \"import|./types.ts||3\",\n    ].sort receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 48,
-          "pattern": "unresolved-identifier",
-          "reason": "result.exports.map((item) => `${item.name}|${item.sourceSpecifier ?? \"\"}|${item.isTypeOnly}|${item.line}`).sort receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 49,
-          "pattern": "unresolved-identifier",
-          "reason": "[\"Contract|./contract.ts|true|9\", \"exposed|./public.ts|false|8\", \"own||false|10\"].sort receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 114,
-          "pattern": "unresolved-identifier",
-          "reason": "builtIn.files.every receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 115,
-          "pattern": "unresolved-identifier",
-          "reason": "builtIn.violations.filter receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 135,
-          "pattern": "unresolved-identifier",
-          "reason": "accepted.fileEdges.map((edge) => `${edge.kind}|${edge.from}|${edge.to}|${edge.symbol ?? \"\"}`).sort receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 141,
-          "pattern": "unresolved-identifier",
-          "reason": "accepted.exports.map receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 142,
-          "pattern": "unresolved-identifier",
-          "reason": "accepted.violations.filter receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 155,
-          "pattern": "unresolved-identifier",
-          "reason": "\"0\".repeat receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 164,
-          "pattern": "unresolved-identifier",
-          "reason": "staleGraph.analysis.evidenceErrors.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 166,
-          "pattern": "unresolved-identifier",
-          "reason": "staleGraph.files.find receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 167,
-          "pattern": "unresolved-identifier",
-          "reason": "staleGraph.fileEdges.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 168,
-          "pattern": "unresolved-identifier",
-          "reason": "staleGraph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 182,
-          "pattern": "unresolved-identifier",
-          "reason": "runtime.fileEdges.find receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-evidence.test.ts",
-          "line": 210,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.filter receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 13,
-          "pattern": "unresolved-identifier",
-          "reason": "[\n      \"import { b } from '../../../packages/b/index.ts';\",\n      \"const lazy = import('../../../python/worker.py');\",\n      \"fetch('https://api.example.test/v1');\",\n      \"const contract = '../../../contracts/service.proto';\",\n    ].join receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 21,
-          "pattern": "unresolved-identifier",
-          "reason": "[\n      \"import Worker, { b as invokeB } from '../../../packages/b/index.ts';\",\n      \"import * as bns from '../../../packages/b/index.ts';\",\n      \"invokeB(); Worker(); bns.b();\",\n      \"const text = 'invokeB('; // string/comment must not create calls\",\n    ].join receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 29,
-          "pattern": "unresolved-identifier",
-          "reason": "[\n      \"from .helper import value as invoke\",\n      \"import worker as worker_alias\",\n      \"invoke()\",\n      \"worker_alias.run()\",\n      \"text = 'invoke('\",\n    ].join receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 71,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 72,
-          "pattern": "unresolved-identifier",
-          "reason": "[...parsers].some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 74,
-          "pattern": "unresolved-identifier",
-          "reason": "parsers.has receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 78,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.analysis.analyzers.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 79,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.analysis.analyzers.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 80,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.analysis.fallbackFiles.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 81,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.analysis.fallbackFiles.every receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 82,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.files.find receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 83,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.files.find receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 84,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.every receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 85,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.coverage.unknownFiles.includes receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 90,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 91,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 92,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 93,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 94,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 95,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.cycles.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 96,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 97,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 98,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 99,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 106,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.unresolved.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 110,
-          "pattern": "unresolved-identifier",
-          "reason": "contractImpact.dependentFiles.includes receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 111,
-          "pattern": "unresolved-identifier",
-          "reason": "contractImpact.impactedModules.includes receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 113,
-          "pattern": "unresolved-identifier",
-          "reason": "nativeImpact.dependentFiles.includes receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 119,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.filter receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 121,
-          "pattern": "unresolved-identifier",
-          "reason": "tsCalls.every receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 122,
-          "pattern": "unresolved-identifier",
-          "reason": "tsCalls.map((edge) => edge.symbol).sort receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 123,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.filter receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 125,
-          "pattern": "unresolved-identifier",
-          "reason": "pyCalls.map((edge) => `${edge.to}|${edge.line}`).sort receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 129,
-          "pattern": "unresolved-identifier",
-          "reason": "pyCalls.every receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 130,
-          "pattern": "unresolved-identifier",
-          "reason": "[...tsCalls, ...pyCalls].every receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 131,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.moduleEdges.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 147,
-          "pattern": "unresolved-identifier",
-          "reason": "Object.entries receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 149,
-          "pattern": "unresolved-identifier",
-          "reason": "abs.slice receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 153,
-          "pattern": "unresolved-identifier",
-          "reason": "governance.modules.map receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 172,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.find receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 174,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 175,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 176,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 177,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 178,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 181,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 182,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileEdges.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 183,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.violations.every receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 198,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.files.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 213,
-          "pattern": "unresolved-identifier",
-          "reason": "JSON.stringify receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 221,
-          "pattern": "unresolved-identifier",
-          "reason": "graph.fileCycles.some receiver has no static definition"
-        },
-        {
-          "file": "test/semantic-graph.test.ts",
-          "line": 222,
-          "pattern": "unresolved-identifier",
-          "reason": "JSON.stringify receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 35,
-          "pattern": "unresolved-identifier",
-          "reason": "[\"项目甲\", \"项目乙\", \"a/demo\", \"b/demo\"].map receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 41,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 42,
-          "pattern": "unresolved-identifier",
-          "reason": "config.includes receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 61,
-          "pattern": "unresolved-identifier",
-          "reason": "JSON.stringify receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 69,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 70,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 74,
-          "pattern": "unresolved-identifier",
-          "reason": "commands.has receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 75,
-          "pattern": "unresolved-identifier",
-          "reason": "existing.has receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 95,
-          "pattern": "unresolved-identifier",
-          "reason": "JSON.stringify receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 98,
-          "pattern": "unresolved-identifier",
-          "reason": "JSON.parse receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 104,
-          "pattern": "unresolved-identifier",
-          "reason": "t.mock.timers.enable receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 106,
-          "pattern": "unresolved-identifier",
-          "reason": "t.after receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 108,
-          "pattern": "unresolved-identifier",
-          "reason": "JSON.stringify receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 109,
-          "pattern": "unresolved-identifier",
-          "reason": "Set has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 115,
-          "pattern": "unresolved-identifier",
-          "reason": "backups.add receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 137,
-          "pattern": "unresolved-identifier",
-          "reason": "logs.push receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 140,
-          "pattern": "unresolved-identifier",
-          "reason": "logs.some receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 156,
-          "pattern": "unresolved-identifier",
-          "reason": "t.after receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 157,
-          "pattern": "unresolved-identifier",
-          "reason": "JSON.parse receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 164,
-          "pattern": "unresolved-identifier",
-          "reason": "result.stdout.includes receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 189,
-          "pattern": "unresolved-identifier",
-          "reason": "t.after receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 199,
-          "pattern": "unresolved-identifier",
-          "reason": "logs.push receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 203,
-          "pattern": "unresolved-identifier",
-          "reason": "run has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 206,
-          "pattern": "unresolved-identifier",
-          "reason": "config.includes receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 208,
-          "pattern": "unresolved-identifier",
-          "reason": "config.includes receiver has no static definition"
-        },
-        {
-          "file": "test/setup.test.ts",
-          "line": 210,
-          "pattern": "unresolved-identifier",
-          "reason": "fs.readdirSync(codexHome).filter receiver has no static definition"
         }
       ],
       "dynamicLoadKinds": {

@@ -9,7 +9,7 @@ import type { OnlineScanner } from '../audit/types.ts';
 import { doctor } from './doctor.ts';
 import { decidePreTool } from '../hooks/pre-tool.ts';
 import { readConfig } from '../core/config.ts';
-import { runSetup } from '../core/setup.ts';
+import { runSetup } from './setup.ts';
 import { onSessionStart, onStop } from '../hooks/session.ts';
 import { GraphStore } from '../structure/store.ts';
 import { Ledger } from '../ledger/ledger.ts';

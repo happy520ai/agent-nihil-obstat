@@ -91,7 +91,7 @@ const DANGEROUS_RULES: ScanRule[] = [
     description: 'Shell/process execution helper is used',
     // Match imported/bare process helpers and conventional child-process namespace calls.
     // Do not confuse SQLite/RegExp/String.prototype.exec members or quoted examples with process execution.
-    pattern: /(?<![.$\w'"`])(?:exec|execSync|execFile|execFileSync|spawnSync)\s*\(|\b(?:child_process|childProcess)\s*\.\s*(?:exec|execSync|execFile|execFileSync|spawnSync)\s*\(/g,
+    pattern: /(?<![.$\w'"`])(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(|(?<![.$\w'"`])(?:child_process|childProcess)\s*\.\s*(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(|(?<![.$\w'"`])require\s*\(\s*['"](?:node:)?child_process['"]\s*\)\s*\.\s*(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(/g,
   },
   { id: 'danger/tls-verification-disabled', severity: 'high', description: 'TLS certificate verification is disabled', pattern: /rejectUnauthorized\s*:\s*false/g },
   { id: 'danger/tls-env-disabled', severity: 'high', description: 'TLS verification is disabled through the environment', pattern: /NODE_TLS_REJECT_UNAUTHORIZED\s*[:=]\s*['"]?0/g },

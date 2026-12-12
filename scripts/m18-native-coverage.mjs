@@ -20,8 +20,15 @@ const fullRun = files.length === 0;
 if (fullRun) process.env.M18_COVERAGE_STRICT_MANIFEST = '1';
 const selected = fullRun ? [...globSync('test/**/*.test.ts')].sort() : files;
 if (selected.length === 0) throw new Error('no test files selected');
+// Match the core-suite file concurrency cap; keep every selected test and the
+// strict source-manifest gate unchanged.
+const coverageConcurrency = Number(process.env.M18_COVERAGE_CONCURRENCY ?? '4');
+if (!Number.isSafeInteger(coverageConcurrency) || coverageConcurrency < 1) {
+  throw new Error('M18_COVERAGE_CONCURRENCY must be a positive integer');
+}
 const tests = run({
   files: selected,
+  concurrency: coverageConcurrency,
   coverage: true,
   coverageIncludeGlobs: ['src/**/*.ts'],
   coverageExcludeGlobs: [],

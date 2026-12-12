@@ -238,6 +238,10 @@ test('MCP keeps exactly seven tools and rejects unknown connection operations', 
     assert.equal(trackSchema.safeParse({ idem_key: 'k', kind: 'connection', operation: 'plan', payload: { expected_digest: 7 } }).success, false);
     assert.equal(trackSchema.safeParse({ idem_key: 'k', kind: 'task', operation: 'create', payload: { expected_digest: 'a' } }).success, false);
     assert.equal(trackSchema.safeParse({ idem_key: 'k', kind: 'task', operation: 'create', payload: {} }).success, true, 'old task/create input stays valid');
+    assert.equal(trackSchema.safeParse({ idem_key: 'k', kind: 'task', operation: 'update', payload: { id: 'T-1', owned_files: [{ path: 'src/a.ts', sha256: 'a'.repeat(64) }] } }).success, true, 'task ownership may be added without a status change');
+    assert.equal(trackSchema.safeParse({ idem_key: 'k', kind: 'task', operation: 'update', payload: { id: 'T-1', owned_files: [{ path: 'src/a.ts', sha256: 'bad' }] } }).success, false, 'malformed ownership hashes are rejected');
+    assert.equal(trackSchema.safeParse({ idem_key: 'k', kind: 'task', operation: 'update', payload: { id: 'T-1', owned_files: [] } }).success, false, 'an empty ownership claim cannot narrow scope');
+    assert.equal(trackSchema.safeParse({ idem_key: 'k', kind: 'task', operation: 'create', payload: { owned_files: [{ path: 'src/a.ts', sha256: 'a'.repeat(64) }] } }).success, false, 'ownership claims cannot be added during task creation');
 
     const recallSchema = toolCatalog.find((tool) => tool.name === 'recall')!.input;
     assert.equal(recallSchema.safeParse({ keyword: '账本' }).success, true, 'old recall filters stay valid');

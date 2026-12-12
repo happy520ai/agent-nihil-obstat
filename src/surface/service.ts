@@ -972,7 +972,7 @@ export async function trackTaskUpdate(root: string, input: Record<string, unknow
 function readOwnedFilesClaim(input: Record<string, unknown>): { path: string; sha256: string }[] | undefined {
   const value = input.owned_files;
   if (value === undefined) return undefined;
-  if (!Array.isArray(value)) throw new Error('owned_files must be an array');
+  if (!Array.isArray(value) || value.length === 0) throw new Error('owned_files must be a non-empty array');
   const owned: { path: string; sha256: string }[] = [];
   const seen = new Set<string>();
   for (const item of value) {
