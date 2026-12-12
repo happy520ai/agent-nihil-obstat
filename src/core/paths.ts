@@ -1,5 +1,27 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/**
+ * True when `invokedPath` (process.argv[1]) refers to this module. The module
+ * URL can stay lexical when the entrypoint is reached through an ancestor link
+ * (macOS `/var` -> `/private/var`, Windows junctions), while argv[1] may be
+ * given in another spelling; canonicalize such paths on both sides before
+ * deciding, or a real invocation silently runs nothing.
+ */
+export function isDirectInvocation(invokedPath: string | undefined, moduleUrl: string): boolean {
+  if (invokedPath === undefined || invokedPath.length === 0) return false;
+  if (pathToFileURL(resolve(invokedPath)).href === moduleUrl) return true;
+  try {
+    const actual = realpathSync(invokedPath);
+    const modulePath = fileURLToPath(moduleUrl);
+    let self = modulePath;
+    try { self = realpathSync(modulePath); } catch { /* keep the lexical module path */ }
+    return process.platform === 'win32' ? actual.toLowerCase() === self.toLowerCase() : actual === self;
+  } catch {
+    return false;
+  }
+}
 
 export function projectPath(root: string, absolutePath: string): string {
   const path = relative(root, absolutePath);

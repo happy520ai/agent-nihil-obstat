@@ -27,7 +27,7 @@ test('real tarball self-host launches workspace MCP config and exercises track/b
   assert.equal(report.checks.build.status, 'passed');
   assert.equal(report.checks.pack.status, 'passed');
   assert.equal(report.checks.install.status, 'passed');
-  assert.equal(report.checks.cliVersion.status, 'passed');
+  assert.equal(report.checks.cliVersion.status, 'passed', JSON.stringify(report.checks.cliVersion));
   assert.equal(report.checks.graphRebuild.status, 'passed');
   assert.equal(report.checks.workspaceConfig.status, 'passed', JSON.stringify(report.checks.workspaceConfig));
   assert.equal(report.checks.workspaceConfig.registrationScope, 'user', 'the deduped workspace must inherit the user-scope ano registration');

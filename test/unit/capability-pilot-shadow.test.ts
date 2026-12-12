@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +18,9 @@ import { createToolRuntime } from '../../src/capabilities/tool-runtime.ts';
 import { canonicalJson } from '../../src/core/canonical.ts';
 
 function projectIdOf(root: string): string {
-  return createHash('sha256').update(root.toLowerCase()).digest('hex');
+  // The catalog hashes realpath(root); macOS /var and Windows 8.3 temp paths
+  // differ lexically, so hash the same canonical root.
+  return createHash('sha256').update(realpathSync(root).toLowerCase()).digest('hex');
 }
 
 async function writeAsset(root: string, asset: CapabilityAsset): Promise<void> {

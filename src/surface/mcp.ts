@@ -2,8 +2,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { toolCatalogForProfile } from './tool-catalog.ts';
+import { isDirectInvocation } from '../core/paths.ts';
 import { readConfig } from '../core/config.ts';
 import { auditSurface, assertLegacyConnectWriteAllowed, brief, defaultRoot, explore, migrateApplySurface, migratePlanSurface, migrateReconcileSurface, note, noteRelate, noteRevise, recall, recallProbe, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface } from './service.ts';
 import { connectProject, connectionStatus, exportConnection, handoffReadiness, planConnection } from '../connect/index.ts';
@@ -184,4 +184,4 @@ export async function startMcpServer(): Promise<void> {
   await server.connect(new StdioServerTransport());
 }
 const invokedPath = process.argv[1];
-if (invokedPath && pathToFileURL(resolve(invokedPath)).href === import.meta.url) await startMcpServer();
+if (isDirectInvocation(invokedPath, import.meta.url)) await startMcpServer();

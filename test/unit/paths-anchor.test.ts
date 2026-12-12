@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { assertSafeTargetPath } from '../../src/clients/config.ts';
 import { ensureSafeDirectory } from '../../src/connect/paths.ts';
-import { anchoredPath } from '../../src/core/paths.ts';
+import { anchoredPath, isDirectInvocation } from '../../src/core/paths.ts';
 
 /**
  * Regression coverage for the macOS `/var` -> `/private/var` system symlink:
@@ -97,4 +98,24 @@ test('client config scope anchoring accepts a link above allowedRoot and refuses
     () => assertSafeTargetPath({ ...target, path: join(allowedRoot, 'linked-dir', 'config.json') }),
     /Refusing to traverse a symbolic link\/junction/u,
   );
+});
+
+test('entrypoint detection recognizes a module reached through a link above it', (t) => {
+  const base = fixture(t);
+  const realDir = join(base, 'real-entry');
+  mkdirSync(realDir);
+  const realFile = join(realDir, 'cli.js');
+  writeFileSync(realFile, 'export const loaded = true;\n');
+  const alias = join(base, 'alias-entry');
+  if (!linkDirectory(realDir, alias)) {
+    t.skip('platform cannot create a directory link');
+    return;
+  }
+  // The module URL may stay lexical when the entrypoint is reached through an
+  // ancestor link; argv[1] may use either spelling. Both must be recognized.
+  const moduleUrl = pathToFileURL(realpathSync(realFile)).href;
+  assert.equal(isDirectInvocation(join(alias, 'cli.js'), moduleUrl), true);
+  assert.equal(isDirectInvocation(realFile, moduleUrl), true);
+  assert.equal(isDirectInvocation(join(realDir, 'other.js'), moduleUrl), false);
+  assert.equal(isDirectInvocation(undefined, moduleUrl), false);
 });

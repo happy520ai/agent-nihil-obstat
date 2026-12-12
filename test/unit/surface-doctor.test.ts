@@ -101,7 +101,16 @@ test('doctor reports fallbacks when the package manifest is unreadable', async (
 test('doctor classifies supported, unsupported and unparsable node engine ranges', async () => {
   const root = await gitProject();
   try {
-    for (const [engine, expected] of [['>=1.0.0', 'ok'], ['>=99.0.0', 'fail'], ['~1.2.3', 'warn'], ['>=24.0', 'ok']] as const) {
+    // The >=24.0 case is classified against the Node that actually runs the
+    // suite, so the 22.x CI leg must expect "fail" rather than "ok".
+    const runtimeMajor = Number(process.versions.node.split('.')[0]);
+    const cases: readonly (readonly [string, 'ok' | 'fail' | 'warn'])[] = [
+      ['>=1.0.0', 'ok'],
+      ['>=99.0.0', 'fail'],
+      ['~1.2.3', 'warn'],
+      ['>=24.0', runtimeMajor >= 24 ? 'ok' : 'fail'],
+    ];
+    for (const [engine, expected] of cases) {
       const packageRoot = await temp('ano doctor engine ');
       try {
         await write(packageRoot, 'package.json', JSON.stringify({ name: 'engine-fixture', version: '2.0.0', engines: { node: engine } }));

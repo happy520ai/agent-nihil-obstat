@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { canonicalJson } from '../core/canonical.ts';
 import type { CapabilityAssetStatus } from './asset-contract.ts';
@@ -66,6 +66,18 @@ function ledgerPath(root: string): string {
 
 function projectIdOf(root: string): string {
   return createHash('sha256').update(resolve(root).toLowerCase()).digest('hex');
+}
+
+/**
+ * Canonicalize the project root the same way the asset catalog does. macOS
+ * system links (`/var` -> `/private/var`) and Windows 8.3 temp names otherwise
+ * yield a different project id for the same directory and the runtime cannot
+ * find records written by the file-backed ledger.
+ */
+async function canonicalRoot(root: string): Promise<string> {
+  const absolute = resolve(root);
+  try { return await realpath(absolute); }
+  catch { return absolute; }
 }
 
 async function persistAtomically(path: string, doc: AssetLifecycleLedgerDoc): Promise<void> {
@@ -148,9 +160,10 @@ function normalizeBinding(input: AssetLifecycleDecisionInput, projectId: string)
  */
 export async function createAssetLifecycleLedger(options: AssetLifecycleLedgerOptions): Promise<AssetLifecycleLedger> {
   const fileBacked = options.root !== undefined;
+  const root = fileBacked ? await canonicalRoot(options.root!) : '';
   let projectId: string;
   if (fileBacked) {
-    projectId = projectIdOf(resolve(options.root!));
+    projectId = projectIdOf(root);
   } else if (options.project_id !== undefined) {
     if (!sha256HexSchema.safeParse(options.project_id).success) {
       throw new AssetLifecycleError('LIFECYCLE_INVALID', 'in-memory ledger requires a valid project_id');
@@ -160,7 +173,6 @@ export async function createAssetLifecycleLedger(options: AssetLifecycleLedgerOp
     throw new AssetLifecycleError('LIFECYCLE_INVALID', 'a project_id or file-backed root is required');
   }
 
-  const root = fileBacked ? resolve(options.root!) : '';
   const records: AssetLifecycleRecord[] = fileBacked ? await loadFromDisk(root) : [];
   const now = options.now ?? (() => new Date().toISOString());
 

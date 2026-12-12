@@ -2,13 +2,13 @@
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { auditSurface, brief, clientAccessPlanReport, clientDoctorReport, clientDoctorSingle, clientInstallSurface, clientRestoreSurface, createClientAuthorization, cutoverConfirmSurface, cutoverStatusSurface, defaultRoot, explore, migrateApplySurface, migrateBackupSurface, migrateBackupsSurface, migratePlanSurface, migrateReconcileSurface, migrateRestoreSurface, note, noteRelate, noteRevise, recall, recallProbe, rebuildGraph, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface, type ClientSurfaceEnvironment, type RecallProbeSurfaceInput } from './service.ts';
 import { createOsvOnlineScanner } from '../audit/osv.ts';
 import type { OnlineScanner } from '../audit/types.ts';
 import { doctor } from './doctor.ts';
 import { decidePreTool } from '../hooks/pre-tool.ts';
 import { readConfig } from '../core/config.ts';
+import { isDirectInvocation } from '../core/paths.ts';
 import { runSetup } from './setup.ts';
 import { onSessionStart, onStop } from '../hooks/session.ts';
 import { GraphStore } from '../structure/store.ts';
@@ -1468,7 +1468,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
   return { code: 2, output: `Command is not implemented in the P7 slice: ${argv.join(' ')}\n${help}` };
 }
 const invokedPath = process.argv[1];
-if (invokedPath && pathToFileURL(resolve(invokedPath)).href === import.meta.url) {
+if (invokedPath !== undefined && isDirectInvocation(invokedPath, import.meta.url)) {
   try {
     const argv = process.argv.slice(2);
     const result = await runCli(argv, { invokedPath });
