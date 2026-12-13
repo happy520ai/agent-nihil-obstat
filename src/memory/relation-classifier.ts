@@ -997,3 +997,37 @@ export async function evaluateRelationCalibration(
     ],
   };
 }
+
+export interface DualTrackConfidence {
+  readonly eligibility: RelationEligibility;
+  readonly confidence: number | null;
+  readonly confidence_basis: RelationConfidenceBasis | string;
+  readonly review_status: 'pass' | 'needs_review';
+  readonly reasons: readonly string[];
+}
+
+/**
+ * S2-03 unified dual-track confidence output:
+ * - Track 1 (`eligibility`): discrete governance status (`governed` / `legacy_unreviewed` / `unknown`), never promoted by score.
+ * - Track 2 (`confidence` + `confidence_basis`): numeric [0, 1] or explicit `null` when unknown; never fabricated.
+ */
+export function dualTrackForDecision(
+  decision: RelationDecision,
+  eligibility: RelationEligibility,
+  lowConfidenceThreshold = DEFAULT_LOW_CONFIDENCE_THRESHOLD,
+): DualTrackConfidence {
+  const confidence = decision.confidence_basis === 'unknown' ? null : decision.confidence;
+  const lowScore = confidence !== null && confidence < lowConfidenceThreshold;
+  const unverifiedEligibility = eligibility !== 'governed';
+  const needsReviewFlag = decision.status === 'needs_review' || lowScore || unverifiedEligibility;
+  const reasons = [...decision.reasons];
+  if (lowScore) reasons.push('below_confidence_threshold');
+  if (unverifiedEligibility) reasons.push(`eligibility:${eligibility}`);
+  return {
+    eligibility,
+    confidence,
+    confidence_basis: decision.confidence_basis,
+    review_status: needsReviewFlag ? 'needs_review' : 'pass',
+    reasons,
+  };
+}

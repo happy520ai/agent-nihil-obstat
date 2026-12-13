@@ -444,3 +444,38 @@ export function compileContextPacket(input: ContextCompilerInput): ContextPacket
   };
   return packet;
 }
+
+export interface ContextMicroCard {
+  readonly id: string;
+  readonly ver: number | null;
+  readonly elig: 'governed' | 'legacy_unreviewed' | 'unknown';
+  readonly conf: number | null;
+  readonly fresh: ContextFreshness;
+  readonly gist: string;
+  readonly anchor: string | null;
+}
+
+export function compileMicroProtocolCards(packet: ContextPacket, maxGistChars = 96): ContextMicroCard[] {
+  return packet.items.map((item) => {
+    const clean = item.text.replace(/\s+/gu, ' ').trim();
+    const chars = Array.from(clean);
+    const gist = chars.length <= maxGistChars ? clean : `${chars.slice(0, Math.max(1, maxGistChars - 1)).join('')}…`;
+    return {
+      id: item.id,
+      ver: null,
+      elig: item.kind === 'decision' || item.kind === 'fact' ? 'governed' : 'unknown',
+      conf: null,
+      fresh: item.freshness,
+      gist,
+      anchor: item.file ?? null,
+    };
+  });
+}
+
+export function expandMicroProtocolItems(
+  packet: ContextPacket,
+  recordIds: readonly string[],
+): ContextPacketItem[] {
+  const wanted = new Set(recordIds);
+  return packet.items.filter((item) => wanted.has(item.id));
+}

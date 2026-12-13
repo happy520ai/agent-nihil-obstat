@@ -82,6 +82,7 @@ const recallSchema = z.object({
   provider: z.string().min(1).optional(),
   query: z.string().min(1).optional(),
   limit: z.number().int().positive().max(100).optional(),
+  record_ids: z.array(z.string().min(1).max(128)).min(1).max(64).optional(),
   source: z.enum(['connected']).optional(),
   mode: z.enum(['probe']).optional(),
   project_scope: z.string().min(1).max(128).optional(),
@@ -94,10 +95,13 @@ const recallSchema = z.object({
   if (value.mode === 'probe') {
     if (!value.project_scope) context.addIssue({ code: 'custom', path: ['project_scope'], message: 'probe requires project_scope' });
     if (!value.query && !(value.requirements?.length)) context.addIssue({ code: 'custom', path: ['query'], message: 'probe requires query or requirements' });
-    for (const key of ['session', 'from', 'to', 'file', 'symbol', 'keyword', 'provider', 'source', 'limit'] as const) {
+    for (const key of ['session', 'from', 'to', 'file', 'symbol', 'keyword', 'provider', 'source', 'limit', 'record_ids'] as const) {
       if (value[key] !== undefined) context.addIssue({ code: 'custom', path: [key], message: `${key} is a legacy recall field and cannot be mixed with mode=probe` });
     }
     return;
+  }
+  if (value.record_ids !== undefined && value.source === 'connected') {
+    context.addIssue({ code: 'custom', path: ['record_ids'], message: 'record_ids is not allowed with source=connected' });
   }
   for (const key of probeOnly) {
     if (value[key] !== undefined) context.addIssue({ code: 'custom', path: [key], message: `${key} requires mode=probe` });
@@ -108,6 +112,7 @@ const briefSchema = z.object({
   root,
   include_memory_context: z.literal(true).optional(),
   context_budget: z.number().int().positive().max(10_000).optional(),
+  micro_protocol: z.literal(true).optional(),
   source_read: z.literal(true).optional(),
   source_snapshot_id: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   source_cursor: z.string().min(1).max(4096).optional(),
@@ -126,8 +131,8 @@ const briefSchema = z.object({
   source_pm_task_ids: z.array(z.string().min(1).max(128)).max(256).optional(),
   source_newest_first: z.boolean().optional(),
 }).strict().superRefine((value, context) => {
-  if (value.context_budget !== undefined && value.include_memory_context !== true) {
-    context.addIssue({ code: 'custom', path: ['context_budget'], message: 'context_budget requires include_memory_context=true' });
+  if (value.context_budget !== undefined && value.include_memory_context !== true && value.micro_protocol !== true) {
+    context.addIssue({ code: 'custom', path: ['context_budget'], message: 'context_budget requires include_memory_context=true or micro_protocol=true' });
   }
   const sourceOptions = value.source_snapshot_id !== undefined || value.source_cursor !== undefined || value.source_page_bytes !== undefined
     || value.source_task_ids !== undefined || value.source_all_events !== undefined || value.source_files !== undefined
@@ -138,7 +143,7 @@ const briefSchema = z.object({
   if (value.source_read !== true && sourceOptions) {
     context.addIssue({ code: 'custom', path: ['source_read'], message: 'source-read options require source_read=true' });
   }
-  if (value.source_read === true && (value.include_memory_context !== undefined || value.context_budget !== undefined)) {
+  if (value.source_read === true && (value.include_memory_context !== undefined || value.context_budget !== undefined || value.micro_protocol !== undefined)) {
     context.addIssue({ code: 'custom', path: ['source_read'], message: 'source_read cannot be combined with memory-context fields' });
   }
   if (value.source_all_events === true && (value.source_task_ids !== undefined || value.source_files !== undefined)) {

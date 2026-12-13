@@ -178,6 +178,50 @@ export function codePointLength(text: string): number {
   return [...text].length;
 }
 
+const BILINGUAL_CONCEPTS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ['concept:memory_heap', ['内存', '堆内存', '堆', 'heap', 'memory', 'rss', 'buffer']],
+  ['concept:ledger_log', ['账本', '日志', '段文件', '文件', 'ledger', 'segment', 'jsonl', 'log', 'file']],
+  ['concept:streaming_chunk', ['流式', '分块', '滑动', '一次性', '装进', 'stream', 'streaming', 'chunk', 'whole', 'sliding']],
+  ['concept:untrusted', ['未核验', '不可信', 'untrusted', 'unverified']],
+  ['concept:model', ['模型', 'model']],
+  ['concept:proposal_draft', ['草稿', '暂存', '提案', 'proposal', 'staging', 'draft', 'ttl']],
+  ['concept:isolation', ['隔离', '屏蔽', 'quarantine', 'quarantined', 'isolation', 'isolate']],
+  ['concept:hash_digest', ['指纹', '摘要', '哈希', 'sha256', 'sha-256', 'digest', 'hash', 'fingerprint']],
+  ['concept:drift_stale', ['漂移', '过期', '失效', '变动', 'drift', 'stale', 'expired']],
+  ['concept:block', ['阻断', '拦截', '拒绝', 'block', 'blocked', 'reject', 'refuse']],
+  ['concept:authorization', ['授权', '批准', '立项', 'authorization', 'authorize', 'authorizes', 'approved']],
+  ['concept:milestone', ['里程碑', '阶段', 'milestone', 'm33', 'm34', 'm35', 'm36', 'm37', 'm18']],
+  ['concept:current_fact', ['current_fact', '现行事实', '权威事实']],
+  ['concept:verify_evidence', ['核验', '验证', '证据', 'verify', 'verification', 'evidence', 'gate']],
+];
+
+/**
+ * S3-01 additive semantic signal extractor: combines B+ tokens, CJK bigrams,
+ * and bilingual engineering concept buckets for zero-dependency cross-language matching.
+ */
+export function extractSemanticSignals(text: string): string[] {
+  const lower = text.toLowerCase();
+  const signals = new Set<string>();
+  for (const token of tokenizeText(text)) {
+    signals.add(token);
+    if (CJK.test(token)) {
+      const chars = [...token];
+      for (let i = 0; i < chars.length - 1; i += 1) {
+        signals.add(`bg:${chars[i]}${chars[i + 1]}`);
+      }
+    }
+  }
+  for (const [concept, triggers] of BILINGUAL_CONCEPTS) {
+    for (const trigger of triggers) {
+      if (lower.includes(trigger)) {
+        signals.add(concept);
+        break;
+      }
+    }
+  }
+  return [...signals];
+}
+
 export function containsCjk(text: string): boolean {
   return CJK.test(text);
 }

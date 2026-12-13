@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-12T16:54:57.067Z",
+  "environment": {
+    "node": "v24.14.0",
+    "platform": "win32",
+    "arch": "x64",
+    "release": "10.0.19041",
+    "cpuCount": 20,
+    "totalMemBytes": 34187595776
+  },
+  "scales": [
+    {
+      "scale": "1k",
+      "eventCount": 1000,
+      "segmentFiles": 4,
+      "ledgerBytes": 564562,
+      "replayMs": 24.13,
+      "storeBuildMs": 137.744,
+      "probeLatencyMs": {
+        "iterations": 20,
+        "p50": 0.309,
+        "p95": 0.556,
+        "p99": 5.725
+      },
+      "briefColdMs": 447.503,
+      "memoryBytes": {
+        "rssBefore": 112316416,
+        "rssAfterReplay": 122748928,
+        "rssAfterStore": 132898816,
+        "heapBefore": 24341488,
+        "heapAfterReplay": 32180272,
+        "heapAfterStore": 28655208
+      }
+    },
+    {
+      "scale": "10k",
+      "eventCount": 10000,
+      "segmentFiles": 4,
+      "ledgerBytes": 5689078,
+      "replayMs": 123.113,
+      "storeBuildMs": 1127.453,
+      "probeLatencyMs": {
+        "iterations": 20,
+        "p50": 3.141,
+        "p95": 8.234,
+        "p99": 28.981
+      },
+      "briefColdMs": 1643.512,
+      "memoryBytes": {
+        "rssBefore": 186277888,
+        "rssAfterReplay": 202141696,
+        "rssAfterStore": 255135744,
+        "heapBefore": 37541048,
+        "heapAfterReplay": 57427904,
+        "heapAfterStore": 46188904
+      }
+    },
+    {
+      "scale": "100k",
+      "eventCount": 100000,
+      "segmentFiles": 4,
+      "ledgerBytes": 57103132,
+      "replayMs": 1278.883,
+      "storeBuildMs": 17505.252,
+      "probeLatencyMs": {
+        "iterations": 20,
+        "p50": 45.747,
+        "p95": 56.457,
+        "p99": 364.414
+      },
+      "briefColdMs": 16084.524,
+      "memoryBytes": {
+        "rssBefore": 432906240,
+        "rssAfterReplay": 485654528,
+        "rssAfterStore": 1005252608,
+        "heapBefore": 159235688,
+        "heapAfterReplay": 152336400,
+        "heapAfterStore": 163297912
+      }
+    }
+  ],
+  "lexicalRecall": {
+    "totalCases": 6,
+    "recallAt5": 0.3333,
+    "hits": 2,
+    "forbiddenLeakCount": 0,
+    "byCategory": {
+      "exact_lexical": {
+        "cases": 1,
+        "hits": 1,
+        "forbiddenLeaks": 0
+      },
+      "synonym_paraphrase": {
+        "cases": 1,
+        "hits": 0,
+        "forbiddenLeaks": 0
+      },
+      "cross_language": {
+        "cases": 2,
+        "hits": 0,
+        "forbiddenLeaks": 0
+      },
+      "stale_anchored": {
+        "cases": 1,
+        "hits": 1,
+        "forbiddenLeaks": 0
+      },
+      "superseded_history": {
+        "cases": 1,
+        "hits": 0,
+        "forbiddenLeaks": 0
+      }
+    }
+  }
+}

@@ -64,7 +64,7 @@ import {
   type ClientConfigChange,
   type ClientConfigTarget,
 } from './config.ts';
-import { verifyStdioMcp } from './doctor.ts';
+import { verifyStdioMcp } from './types.ts';
 import { redactClientConfigEntry } from './redact.ts';
 
 // ---------------------------------------------------------------------------

@@ -37,7 +37,7 @@ import {
   type VerifyInput,
   type VerifyResult,
 } from './types.ts';
-import { unavailableLayerReports, verifyStdioMcp } from './doctor.ts';
+import { unavailableLayerReports, verifyStdioMcp } from './types.ts';
 
 export const CODEGEEX_CLIENT_ID: ClientId = 'codegeex';
 

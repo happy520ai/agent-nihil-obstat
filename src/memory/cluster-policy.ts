@@ -1162,3 +1162,55 @@ export function containsExecutableMarker(value: unknown): boolean {
   if (isPlainObject(value)) return Object.values(value).some(containsExecutableMarker);
   return false;
 }
+
+export const TENANT_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
+export const PROJECT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+
+export interface TenantIsolationBinding {
+  readonly tenant_id: string;
+  readonly project_id: string;
+}
+
+export function validateTenantBinding(binding: TenantIsolationBinding): TenantIsolationBinding {
+  if (!binding || typeof binding !== 'object') {
+    throw new ClusterPolicyError('CONFIG_INVALID', 'tenant isolation binding must be an object');
+  }
+  if (typeof binding.tenant_id !== 'string' || !TENANT_ID_PATTERN.test(binding.tenant_id)) {
+    throw new ClusterPolicyError('CONFIG_INVALID', `invalid tenant_id: ${String(binding.tenant_id)}`);
+  }
+  if (typeof binding.project_id !== 'string' || !PROJECT_ID_PATTERN.test(binding.project_id)) {
+    throw new ClusterPolicyError('CONFIG_INVALID', `invalid project_id: ${String(binding.project_id)}`);
+  }
+  return { tenant_id: binding.tenant_id, project_id: binding.project_id };
+}
+
+export function tenantShardKey(binding: TenantIsolationBinding): string {
+  const valid = validateTenantBinding(binding);
+  return `shard_${createHash('sha256').update(`${valid.tenant_id}\0${valid.project_id}`).digest('hex').slice(0, 16)}`;
+}
+
+/**
+ * S4-01 fail-closed tenant/project isolation check. Cross-tenant or missing
+ * bindings throw `SCOPE_DENIED` rather than filtering or silently degrading.
+ */
+export function assertTenantScopeMatch(
+  expected: TenantIsolationBinding,
+  actual: Partial<TenantIsolationBinding> | null | undefined,
+): void {
+  const validExpected = validateTenantBinding(expected);
+  if (!actual || typeof actual !== 'object') {
+    throw new ClusterPolicyError('SCOPE_DENIED', 'missing tenant/project scope binding');
+  }
+  if (actual.tenant_id !== validExpected.tenant_id) {
+    throw new ClusterPolicyError(
+      'SCOPE_DENIED',
+      `cross-tenant access denied: expected tenant ${validExpected.tenant_id}, got ${String(actual.tenant_id)}`,
+    );
+  }
+  if (actual.project_id !== validExpected.project_id) {
+    throw new ClusterPolicyError(
+      'SCOPE_DENIED',
+      `cross-project access denied: expected project ${validExpected.project_id}, got ${String(actual.project_id)}`,
+    );
+  }
+}

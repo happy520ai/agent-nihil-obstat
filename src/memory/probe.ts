@@ -16,89 +16,27 @@ import {
   type AnchorProbeRecordStatus,
   type AnchorProbeStopReason,
   type AnchorProbeTombstone,
+  type ProbeAnchorHealth,
+  type ProbeCandidate,
+  type ProbeCandidateSource,
+  type ProbeEdge,
+  type ProbeEdgeKind,
+  type ProbeEdgeProvenance,
+  type ProbeEntryDimension,
+  type ProbeEntryQuery,
 } from './probe-contract.ts';
 import { toProbeStore, type ProbeStore } from './probe-store.ts';
 
-/**
- * AnchorProbe read-only core (P0 / AP-03).
- *
- * This module routes candidate memory records by fact/task/file/symbol, filters
- * them by version, effective interval, source eligibility and anchor health,
- * walks typed relations under an explicit budget, then freezes a deterministic
- * evidence set with request-local aliases. It never writes the ledger, never
- * builds a manifest and never validates an answer; it only reports what the
- * injected source could prove at the sampled snapshot.
- *
- * Everything is injected: the caller supplies the request, a candidate source
- * and an optional clock/deadline. The same request against the same snapshot
- * therefore produces the same response, which is what makes a probe result
- * reviewable. `now` is part of the input for CURRENT reads, so callers that
- * need reproducibility must pass it explicitly.
- */
-
-export type ProbeEntryDimension = 'fact' | 'task' | 'file' | 'symbol';
-
-/** Routing dimensions. All fields are optional; `{}` means "every record". */
-export interface ProbeEntryQuery {
-  readonly fact_key?: string;
-  readonly task_id?: string;
-  readonly file?: string;
-  readonly symbol?: string;
-}
-
-export type ProbeEdgeKind =
-  | 'depends_on'
-  | 'explains'
-  | 'related_to'
-  | 'supersedes'
-  | 'conflicts_with'
-  | 'unknown';
-
-export type ProbeEdgeProvenance = 'confirmed' | 'heuristic' | 'unknown';
-
-/**
- * A typed relation between two records. `heuristic`/`unknown` provenance is
- * preserved verbatim: a static code relation is never promoted to a confirmed
- * business fact just because traversal reached it.
- */
-export interface ProbeEdge {
-  readonly from: string;
-  readonly to: string;
-  readonly kind: ProbeEdgeKind;
-  readonly provenance: ProbeEdgeProvenance;
-}
-
-export interface ProbeAnchorHealth {
-  readonly status: 'exact' | 'relocated' | 'stale' | 'none';
-  readonly file: string | null;
-}
-
-/**
- * One candidate record as offered by the source. `source_health` is the
- * adapter's claim; the core may only downgrade it to `stale`, never upgrade a
- * history/code/unknown source into an approved fact.
- */
-export interface ProbeCandidate {
-  readonly record_ref: string;
-  readonly fact_key: string | null;
-  readonly task_id: string | null;
-  readonly file: string | null;
-  readonly symbol: string | null;
-  readonly source: AnchorProbeSource;
-  readonly source_health: AnchorProbeSourceHealth;
-  readonly status: AnchorProbeRecordStatus;
-  readonly content: string;
-  readonly content_hash: string;
-  readonly recorded_at: string;
-  /** Null means the effective interval is unknown, not that it began at the epoch. */
-  readonly effective_from: string | null;
-  readonly effective_to: string | null;
-  readonly superseded_by: string | null;
-  readonly version: number | null;
-  readonly anchor: ProbeAnchorHealth;
-  /** Read-side provenance qualifiers; they never upgrade business status. */
-  readonly qualifiers: readonly string[];
-}
+export type {
+  ProbeAnchorHealth,
+  ProbeCandidate,
+  ProbeCandidateSource,
+  ProbeEdge,
+  ProbeEdgeKind,
+  ProbeEdgeProvenance,
+  ProbeEntryDimension,
+  ProbeEntryQuery,
+};
 
 /** Thrown by a source when an index lookup fails. Never reported as "no hit". */
 export class ProbeIndexError extends Error {
@@ -114,20 +52,6 @@ export class ProbeRequestError extends Error {
     super(message, options);
     this.name = 'ProbeRequestError';
   }
-}
-
-/**
- * The narrow read port older callers inject. Every probe run reads through a
- * `ProbeStore` (see `probe-store.ts`); a bare candidate source is adapted into
- * that port, so the traversal semantics below are identical for an in-memory
- * test double and for a storage backend. `entries` routes by the supplied
- * dimensions and `entries({})` returns the full record set used for edge
- * resolution and the slow path.
- */
-export interface ProbeCandidateSource {
-  readonly snapshot: AnchorProbeSnapshot;
-  entries(query?: ProbeEntryQuery): readonly ProbeCandidate[];
-  edges(): readonly ProbeEdge[];
 }
 
 export interface ProbeRunOptions {
@@ -671,4 +595,52 @@ function compareStrings(left: string, right: string): number {
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+export interface ProbeEvidenceDualTrack {
+  readonly ref: string;
+  readonly record_ref: string;
+  readonly eligibility: 'governed' | 'legacy_unreviewed' | 'unknown';
+  readonly confidence: number | null;
+  readonly confidence_basis: string;
+  readonly review_status: 'pass' | 'needs_review';
+  readonly reasons: readonly string[];
+}
+
+export function assessProbeEvidenceConfidence(
+  response: AnchorProbeResponse,
+  source: ProbeCandidateSource | ProbeStore,
+  options: {
+    readonly lowConfidenceThreshold?: number;
+    readonly scoreByRecordRef?: ReadonlyMap<string, number>;
+    readonly scoreBasis?: string;
+  } = {},
+): ProbeEvidenceDualTrack[] {
+  const store = toProbeStore(source);
+  const threshold = options.lowConfidenceThreshold ?? 0.65;
+  return response.active_evidence.map((item) => {
+    const rawEligibility = store.status(item.record_ref)?.eligibility ?? 'unknown';
+    const eligibility: 'governed' | 'legacy_unreviewed' | 'unknown' = item.source.kind === 'native_note'
+      ? rawEligibility
+      : rawEligibility === 'governed' ? 'legacy_unreviewed' : rawEligibility;
+    const rawScore = options.scoreByRecordRef?.get(item.record_ref);
+    const confidence = rawScore !== undefined && Number.isFinite(rawScore)
+      ? Math.min(1, Math.max(0, rawScore))
+      : null;
+    const confidenceBasis = confidence === null ? 'unknown' : (options.scoreBasis ?? 'lexical+graph');
+    const reasons: string[] = [];
+    if (item.source_health !== 'verified_at_snapshot') reasons.push(`source_health:${item.source_health}`);
+    if (eligibility !== 'governed') reasons.push(`eligibility:${eligibility}`);
+    if (confidence !== null && confidence < threshold) reasons.push('below_confidence_threshold');
+    const reviewStatus: 'pass' | 'needs_review' = reasons.length > 0 ? 'needs_review' : 'pass';
+    return {
+      ref: item.ref,
+      record_ref: item.record_ref,
+      eligibility,
+      confidence,
+      confidence_basis: confidenceBasis,
+      review_status: reviewStatus,
+      reasons,
+    };
+  });
 }

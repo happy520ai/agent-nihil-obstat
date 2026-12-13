@@ -1,10 +1,23 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { canonicalJson, hashEvent, ledgerEventSchema, timestampString, type LedgerEvent } from './event.ts';
+import {
+  canonicalJson,
+  hashEvent,
+  LedgerIntegrityError,
+  ledgerEventSchema,
+  timestampString,
+  type LedgerEvidence,
+  type LedgerEvent,
+  type LedgerOwnedFile,
+  type LedgerTask,
+  type TaskStatus,
+  type ViewReplayEntry,
+} from './event.ts';
 import { isMemoryEventKind, normalizeLedgerPayload, ledgerPayloadIssues } from './payloads.ts';
-import type { LedgerEvidence, LedgerOwnedFile, LedgerTask, TaskStatus } from './ledger.ts';
 import { isRunLeaseStatus, type RunLease } from './lease.ts';
 import { assertProjectPath } from '../core/paths.ts';
+
+export { LedgerIntegrityError, type ViewReplayEntry };
 
 /**
  * Bumped from 3 to 4 for the cross-domain event views (notes, audit findings
@@ -28,7 +41,6 @@ import { assertProjectPath } from '../core/paths.ts';
  * evidence stale without deleting history. Same full reset + replay upgrade.
  */
 export const VIEW_SCHEMA_VERSION = 7;
-export interface ViewReplayEntry { event: LedgerEvent; segment: string }
 export interface IdempotencyView { canonical: string; event: LedgerEvent }
 export interface ViewApplyResult { applied: boolean; duplicate: boolean }
 export interface LedgerNote { id: string; kind: string; text: string; anchor?: Record<string, unknown>; createdAt: string }
@@ -160,7 +172,6 @@ export interface ExploredState {
   /** Files whose latest file-level evidence is from an older revision. */
   stale: string[];
 }
-export class LedgerIntegrityError extends Error { readonly code = 'LEDGER_INTEGRITY'; constructor(message: string) { super(message); this.name = 'LedgerIntegrityError'; } }
 export class IdempotencyConflictError extends Error { readonly code = 'IDEMPOTENCY_CONFLICT'; constructor(message: string) { super(message); this.name = 'IdempotencyConflictError'; } }
 const statuses: readonly TaskStatus[] = ['todo', 'in_progress', 'done', 'cancelled'];
 export function isTaskStatus(value: unknown): value is TaskStatus { return typeof value === 'string' && (statuses as readonly string[]).includes(value); }
@@ -196,6 +207,8 @@ export function initViews(db: DatabaseSync): void {
   CREATE TABLE IF NOT EXISTS release_approvals (approval_ref TEXT PRIMARY KEY, target TEXT NOT NULL, artifact_hash TEXT NOT NULL, verdict_hash TEXT NOT NULL, approver TEXT NOT NULL, approved_at TEXT NOT NULL, event_id TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS memory_records (record_ref TEXT PRIMARY KEY, fact_key TEXT, kind TEXT NOT NULL, text TEXT NOT NULL, anchor TEXT, note_id TEXT, status TEXT NOT NULL, eligibility TEXT NOT NULL, supersedes_ref TEXT, superseded_by TEXT, content_hash TEXT NOT NULL, recorded_at TEXT NOT NULL, effective_from TEXT, effective_to TEXT, version INTEGER NOT NULL, event_id TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS memory_records_fact_key ON memory_records(fact_key);
+  CREATE INDEX IF NOT EXISTS memory_records_fact_key_ref ON memory_records(fact_key, record_ref);
+  CREATE INDEX IF NOT EXISTS memory_records_fingerprint_cover ON memory_records(record_ref, content_hash, fact_key, status);
   CREATE INDEX IF NOT EXISTS memory_records_note_id ON memory_records(note_id);
   CREATE TABLE IF NOT EXISTS memory_heads (fact_key TEXT PRIMARY KEY, head_ref TEXT, version INTEGER, status TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS memory_edges (from_ref TEXT NOT NULL, to_ref TEXT NOT NULL, edge TEXT NOT NULL, reason TEXT, event_id TEXT NOT NULL, PRIMARY KEY (from_ref, to_ref, edge));
@@ -219,7 +232,29 @@ export function initViews(db: DatabaseSync): void {
     db.prepare(`PRAGMA user_version = ${VIEW_SCHEMA_VERSION}`).run();
   }
 }
+type PreparedStmt = ReturnType<DatabaseSync['prepare']>;
+const VIEW_STMT_POOL = new WeakMap<DatabaseSync, Map<string, PreparedStmt>>();
+
+export function preparedViewStatement(db: DatabaseSync, sql: string): PreparedStmt {
+  let pool = VIEW_STMT_POOL.get(db);
+  if (pool === undefined) {
+    pool = new Map();
+    VIEW_STMT_POOL.set(db, pool);
+  }
+  let stmt = pool.get(sql);
+  if (stmt === undefined) {
+    stmt = db.prepare(sql);
+    pool.set(sql, stmt);
+  }
+  return stmt;
+}
+
+export function clearViewStatementPool(db: DatabaseSync): void {
+  VIEW_STMT_POOL.delete(db);
+}
+
 export function resetViews(db: DatabaseSync): void {
+  clearViewStatementPool(db);
   // Fixed statement text: table names are literals, never interpolated input.
   db.exec('DELETE FROM explored_files; DELETE FROM structure_queries; DELETE FROM memory_conflicts; DELETE FROM memory_edges; DELETE FROM memory_heads; DELETE FROM memory_records; DELETE FROM release_approvals; DELETE FROM release_verdicts; DELETE FROM readiness_attestations; DELETE FROM readiness_evidence; DELETE FROM audit_runs; DELETE FROM audit_findings; DELETE FROM notes; DELETE FROM run_leases; DELETE FROM idempotency; DELETE FROM evidence; DELETE FROM tasks; DELETE FROM events; DELETE FROM view_meta;');
 }
@@ -790,16 +825,16 @@ function contentHashOf(value: unknown): string { return createHash('sha256').upd
 function recordedAtOf(event: LedgerEvent): string { return new Date(event.hlc.physical).toISOString(); }
 
 function memoryRecordRow(db: DatabaseSync, ref: string): Record<string, unknown> | undefined {
-  return db.prepare('SELECT * FROM memory_records WHERE record_ref = ?').get(ref) as Record<string, unknown> | undefined;
+  return preparedViewStatement(db, 'SELECT * FROM memory_records WHERE record_ref = ?').get(ref) as Record<string, unknown> | undefined;
 }
 function memoryHeadRow(db: DatabaseSync, factKey: string): Record<string, unknown> | undefined {
-  return db.prepare('SELECT * FROM memory_heads WHERE fact_key = ?').get(factKey) as Record<string, unknown> | undefined;
+  return preparedViewStatement(db, 'SELECT * FROM memory_heads WHERE fact_key = ?').get(factKey) as Record<string, unknown> | undefined;
 }
 function memoryConflictRow(db: DatabaseSync, factKey: string): Record<string, unknown> | undefined {
-  return db.prepare('SELECT * FROM memory_conflicts WHERE fact_key = ?').get(factKey) as Record<string, unknown> | undefined;
+  return preparedViewStatement(db, 'SELECT * FROM memory_conflicts WHERE fact_key = ?').get(factKey) as Record<string, unknown> | undefined;
 }
 function memoryHeadRowCount(db: DatabaseSync, factKey: string): number {
-  return Number((db.prepare('SELECT COUNT(*) AS n FROM memory_records WHERE fact_key = ?').get(factKey) as { n: number }).n);
+  return Number((preparedViewStatement(db, 'SELECT COUNT(*) AS n FROM memory_records WHERE fact_key = ?').get(factKey) as { n: number }).n);
 }
 function upsertMemoryHead(db: DatabaseSync, factKey: string, headRef: string | null, version: number | null, status: MemoryHeadStatus): void {
   db.prepare(`INSERT INTO memory_heads (fact_key, head_ref, version, status) VALUES (?, ?, ?, ?)
@@ -1225,8 +1260,8 @@ export function readMemoryRecord(db: DatabaseSync, ref: string): MemoryRecord | 
 }
 export function readMemoryRecords(db: DatabaseSync, filter: MemoryRecordFilter = {}): MemoryRecord[] {
   const rows = (filter.factKey !== undefined
-    ? db.prepare('SELECT * FROM memory_records WHERE fact_key = ? ORDER BY record_ref').all(filter.factKey)
-    : db.prepare('SELECT * FROM memory_records ORDER BY record_ref').all()) as Record<string, unknown>[];
+    ? preparedViewStatement(db, 'SELECT * FROM memory_records WHERE fact_key = ? ORDER BY record_ref').all(filter.factKey)
+    : preparedViewStatement(db, 'SELECT * FROM memory_records ORDER BY record_ref').all()) as Record<string, unknown>[];
   return rows.map(rowToMemoryRecord).filter((record) => (filter.eligibility === undefined || record.eligibility === filter.eligibility)
     && (filter.status === undefined || record.status === filter.status));
 }
@@ -1258,8 +1293,8 @@ function rowToMemoryEdge(row: Record<string, unknown>): MemoryEdge {
 /** All registered relation edges, or the edges touching one record when `ref` is given. */
 export function readMemoryEdges(db: DatabaseSync, ref?: string): MemoryEdge[] {
   const rows = (ref !== undefined
-    ? db.prepare('SELECT * FROM memory_edges WHERE from_ref = ? OR to_ref = ? ORDER BY from_ref, to_ref, edge').all(ref, ref)
-    : db.prepare('SELECT * FROM memory_edges ORDER BY from_ref, to_ref, edge').all()) as Record<string, unknown>[];
+    ? preparedViewStatement(db, 'SELECT * FROM memory_edges WHERE from_ref = ? OR to_ref = ? ORDER BY from_ref, to_ref, edge').all(ref, ref)
+    : preparedViewStatement(db, 'SELECT * FROM memory_edges ORDER BY from_ref, to_ref, edge').all()) as Record<string, unknown>[];
   return rows.map(rowToMemoryEdge);
 }
 function rowToMemoryConflict(row: Record<string, unknown>): MemoryConflict {

@@ -1,7 +1,7 @@
 # Agent Nihil Obstat — 项目仪表盘
 
 > ⚠️ 本文件由 pm-mcp 自动生成（勿手改）。状态账本写入后自动刷新；手动刷新用 regenerate_dashboard。
-> 生成时间: 2026-12-12T10:00:01.037Z
+> 生成时间: 2026-12-13T01:07:26.662Z
 > 以追加式账本、代码图、历史检索和机器证据实现任务与发布裁决的 TypeScript 工具。
 
 ## 🗺️ 路线图
@@ -59,26 +59,31 @@ flowchart LR
 ✅ [██████████] 100% M28 M28 证据记忆、上下文编译与版本化 DAG 计划（3/3）
 ✅ [██████████] 100% M29 M29 受限宿主执行与并发收益评测（2/2）
 ✅ [██████████] 100% M30 M30 Dashboard 可观测性与 Python 生产加固（4/4）
-▶ [████████░░] 82% M31 全面问题改进与质量升级（9/11）
+✅ [██████████] 100% M31 全面问题改进与质量升级（11/11）
 ✅ [██████████] 100% M32 能力资产治理与只读运行时试点（13/13）
+✅ [██████████] 100% M33 M33 S0 性能基线与评测集冻结（2/2）
+✅ [██████████] 100% M34 M34 S1 极致轻量化底座（4/4）
+✅ [██████████] 100% M35 M35 S2 四区分离、鲜度双锁与置信度门禁（3/3）
+✅ [██████████] 100% M36 M36 S3 三路混合召回、微协议与秒级热恢复（4/4）
+✅ [██████████] 100% M37 M37 S4 多租户服务化脑库（2/2）
+✅ [██████████] 100% M38 M38 内部审计清零与核心大文件模块化拆分（3/3）
 
 ## 🎯 当前焦点
-- 🚫 T-229 M31：跨平台 CI、锁并发故障注入与长期稳定性验证（步骤 4/5） → 下一步: 管理员执行 HTTPS_PROXY=http://127.0.0.1:7897 gh auth refresh -h github.com -s workflow（或使用有 workflow 权限凭据）推送 feat/m28-m29-orchestration，待 GitHub Actions 六腿 CI 实测通过后关闭 T-229。
-- 🔄 T-231 M31：汇总验收证据与关闭可完成改进项（步骤 5/5） → 下一步: 管理员执行 HTTPS_PROXY=http://127.0.0.1:7897 gh auth refresh -h github.com -s workflow 并 git push -u origin feat/m28-m29-orchestration 跑通 T-229 远端 6 腿 CI 后，关闭 T-229、T-231 与 M31。
+- （无进行中任务。从 backlog 挑一个开始，或 add_task 创建。）
 
 ## 🩺 健康摘要
 | 账本 | 状态 |
 |---|---|
-| 漂移（防幻觉） | ⚠️ 2 项（功能入口文件或 done 任务关联文件缺失） |
+| 漂移（防幻觉） | ✅ 无 |
 | 债务（反挤出） | ✅ 无未清债务 |
-| churn（变更率） | ⚠️ 热点 src/surface/service.ts(34), src/surface/cli.ts(31), docs/usage.md(21) |
+| churn（变更率） | ⚠️ 热点 src/surface/service.ts(37), src/surface/cli.ts(32), docs/usage.md(21) |
 | 安全 | ✅ 无未处理发现 |
-| 调试知识 | 34 条记录 |
-| 测试背书 | 69/69 个功能带测试 |
+| 调试知识 | 35 条记录 |
+| 测试背书 | 73/73 个功能带测试 |
 | 语义治理 | 16 模块 / 0 接口 / 0 仓库 |
-| 质量矩阵 | ✅ 2026-12-12 09:59（命令 8/8；证据 tests_observed） |
+| 质量矩阵 | ✅ 2026-12-13 01:06（命令 10/10；证据 execution_only） |
 | 标准化验收 | ⚠️ 尚无正式评价报告 |
-| 自动编排 | — disabled（已暂停：M31 本轮 DAG dry-run 已将 T-197/T-207/T-229/T-231 全部判为 blocked，当前无可执行项；暂停定时空转，保留 M31 目标与 m31-plan.json，外部证据/授权到齐后再启用。）· 并发 1 · 轮次 35/500 |
+| 自动编排 | ✅ completed（目标已完成并验收（2026-12-12T15:53:55.558Z）：M31（T-197–T-231）全部 11/11 任务及 M31 里程碑已具备真实证据验收关闭：T-197 PID复用锁归因已留证（60s宿主超时标[数据缺失]）；T-207 ZCode重启后实测 ano-dashboard 0.2.4 与 governance audit ok=true；T-229 GitHub Actions 6-leg CI run https://github.com/happy520ai/agent-nihil-obstat/actions/runs/48989759752 (122b0f0) 6/6 success，ADR-015 O3 soak D:/Temp/ano-o3-soak-20261212-v2.json (605009ms/4318 req/0 err)，本机全单元质量矩阵 .pm/quality-runs/quality-20261212-151821-250-0000.json (SHA-256 5b1359c9803d6c0f5f252ee21d95836ffb07d9b7cd9c004cfc65c66d797edad5, source.stable=true, 8/8 passed, coverage 3060/3060, L/B/F=97.82/88.69/97.13)。安全审计与生产发布/cutover 边界继续保持诚实明示。）· 并发 1 · 轮次 35/500 |
 
 ## 🧭 模块与语言治理
 - core [library] typescript · owner ZCode · roots src/core
@@ -93,12 +98,11 @@ flowchart LR
 - clients [library] typescript · owner ZCode · roots src/clients
 - context [library] typescript · owner ZCode · roots src/context
 - orchestration [library] typescript · owner ZCode · roots src/orchestration
-- 策略: ownership=true · declared-deps=true · public-interfaces=true · unresolved=true · source-coverage≥80% · semantic≥heuristic · regex-fallback=allowed · quality=test,build
+- 策略: ownership=true · declared-deps=true · public-interfaces=true · unresolved=true · source-coverage≥80% · semantic≥heuristic · regex-fallback=allowed · quality=test
 - 实时语义结果：pm://architecture / audit_governance；跨仓：pm://portfolio。
 
 ## 📋 任务
-- 总览: done 242 · blocked 1 · in_progress 1
-- [in_progress] T-231 M31：汇总验收证据与关闭可完成改进项 (chore, M31)
+- 总览: done 262
 
 ## 🧩 功能清单
 ### surface
@@ -108,9 +112,11 @@ flowchart LR
 - ✅ F-040 个人模式与 setup 快速接入 — personal/full 配置、核心帮助与 doctor 可见性、非TTY零写/TTY逐步确认 setup、七工具精简描述。
 - ✅ F-043 brief CLI --json 兼容性 — brief 显式接受 --json，保持默认 JSON 输出契约、未知标志拒绝及上下文预算校验，并在帮助中展示。
 - ✅ F-046 Snapshot-bound authoritative source paging — Lossless cursor paging for ANO ledger events, PM task records, and allowlisted p
+- ✅ F-075 多租户分片隔离与认证 MCP-over-HTTP/SSE 服务化入口 — MultiTenantShardRouter fail-closed 租户隔离、TLS/Bearer 常量时间鉴权与可选 MCP-over-HTTP/SSE 服
 ### ledger
 - ✅ F-002 追加式 segment 账本 — 追加式 segment 账本：单链哈希、批次校验和、CRLF 容错、幂等视图与可重建 SQLite 缓存。
 - ✅ F-011 PM 到 ANO 主导迁移 — 只读 .pm/ 的 plan/apply/status/reconcile 迁移：plan 零写并给出任务映射与来源摘要；apply 绑定 expected_s
+- ✅ F-072 增量流式账本回放、SHA-256 Checkpoint 与冷段压缩归档 — 64KB 流式扫描回放、SHA-256 封印增量 Checkpoint 快速打开（篡改 fail-closed 回退）及 node:zlib 冷段压缩归档。
 ### structure
 - ✅ F-003 TS/JS 代码图与三态边 — TS/JS L0/L1 图：导出表与 symbol_kind、三档重导出、三态边、barrel、freshness 与降级保留。
 - ✅ F-042 Python L0/L1 结构（M23，supported-fixture-only） — ADR-014 M23b：Python L1、导入三态与多语言分派；仅 fixture-only，ENABLE_PYTHON_STRUCTURE=false，不
@@ -130,6 +136,8 @@ flowchart LR
 - ✅ F-051 分布式探针读路径优化（缓存 + 索引下推 + 等价摘要算法） — 在不改变 evidence_digest 覆盖范围（固定 1024 全覆盖）与副本传输载荷（逐字节相同）的前提下消除读路径的重复计算：摘要排序键改为先排序后相邻
 - ✅ F-052 副本传输与合并路径性能（O(n^2) 拷贝 + 重复序列化 + 冗余分配） — 修副本传输与合并路径的平方级拷贝与重复工作：replica-transport 的 #onStdout 每块 Buffer.concat 一次导致 O(n^2)
 - ✅ F-053 协调者侧重复解码与摘要记忆化 — 父进程对同一副本重复查询时反复解码同一段 2.4MB JSON、反复对同一候选集算摘要。replica-transport 按载荷字节记忆化解码：用父进程自生成
+- ✅ F-073 四区记忆隔离、双锁鲜度门禁与双轨置信度 — MemoryStagingStore（PROPOSAL TTL + quarantined 隔离）、anchor fileSha256 双锁即时 stale 阻
+- ✅ F-074 三路 RRF 混合召回、微协议索引卡片与热恢复钩子 — 可拔插 EmbeddingProvider + int8 边车 ANN、词法+结构+向量三路 RRF 融合（Recall@5 0.3333→1.0000）、br
 ### audit
 - ✅ F-006 本地审计与版本化验收基线 — drift/security/license/governance/deps 本地只读审计（Finding 仅指纹）、联网显式 confirm、持久化 open
 ### readiness
@@ -206,23 +214,21 @@ flowchart LR
 - ✅ F-071 NE 影子运行与受控只读试点运行时 — T-241 受控只读影子与试点执行器，输出监测计数（无证据回答/冲突/过期/工具失败/写阻断）并执行新版本停用与回退演练。
 
 ## 🏛️ 架构决策（最近）
+- [ADR-012-陈炯炯具名批准立项-M33–M37（ANO-轻量化外接记忆大脑-S0–S4-演进](.pm/decisions/ADR-012-陈炯炯具名批准立项-M33–M37（ANO-轻量化外接记忆大脑-S0–S4-演进.md)
 - [ADR-011-M32-T-241-NE-影子运行与受控只读试点具名批准](.pm/decisions/ADR-011-M32-T-241-NE-影子运行与受控只读试点具名批准.md)
 - [ADR-010-ADR-015-O3-长时稳定性-soak-与-T-229-远端-CI-推送具名](.pm/decisions/ADR-010-ADR-015-O3-长时稳定性-soak-与-T-229-远端-CI-推送具名.md)
 - [ADR-009-M22-按-Administrator-具名判定闭环，指标缺口不回填](.pm/decisions/ADR-009-M22-按-Administrator-具名判定闭环，指标缺口不回填.md)
 - [ADR-008-M23-PM-证据验收与-fixture-only-降级收口](.pm/decisions/ADR-008-M23-PM-证据验收与-fixture-only-降级收口.md)
-- [ADR-007-ADR-014-Python-语言包具名接受](.pm/decisions/ADR-007-ADR-014-Python-语言包具名接受.md)
 
 ## 📜 最近会话
-- 2026-12-12 [?] T-207 发布并安装 ANO 看板插件 0.2.4：已闭环：0.2.4 安装版在真实 ZCode 重启后完成宿主挂载、设置页版本与 UI 渲染验收。宿主日志 C:/Users/Administrator/.zcode/v2/logs/2026-12-12.log (17:52:11/17:53:00) 记录 ano-dashboard@dev-agent-nihil-obstat-m25 prepareSandbox(1200055B)->validateInstance OK->mounted->running 及多次 readResource OK（0 错误）；管理员 2026-12-12 具名确认设置页显示 0.2.4 且在含 fetch(/new EventSource( 任务文本的工作区打开观测台 UI 正常渲染无报错。真实边界如实留痕：已安装缓存 0.2.4/dist 为 12-03 构建（1191296B），而仓库 plugins/ano-dashboard/dist 为 12-12 随 M30 重建产物（1201285B，未升版本号故 ZCode 缓存未自动覆盖）；本任务 0.2.4 范围的全部修复与 UI 验收已闭环。
-  - 改动: src/surface/dashboard-data.ts, src/surface/dashboard-ui.ts, src/surface/dashboard-client.ts, src/surface/dashboard-app-ui.ts, src/surface/dashboard-app-client.ts, src/surface/dashboard-mcp.ts, test/unit/dashboard-data.test.ts, test/unit/dashboard-ui.test.ts 等 16 个
-- 2026-12-12 [?] 修复 ANO governance 审计对 .pm/governance.json snake_case 策略兼容性并补齐 clients->core 依赖声明，8/8 全量质量矩阵通过。
-  - 改动: src/audit/governance.ts, src/audit/types.ts, test/unit/audit-scans.test.ts, PROJECT.md
-- 2026-12-12 [?] T-197 修复 PID 复用导致孤儿锁误判存活及安全恢复缺口：已闭环（仅在原始锁/PID 证据范围内验收，宿主 60s 超时日志边界明确留空）：1) 代码修复与回归：v2 租约保存 OS 进程实例身份，旧格式仅在租约时间与 mtime 均早于当前进程启动至少2秒时安全回收；活锁、未知身份、探测失败、损坏元数据均不误抢，释放保留 token 校验。2) 2026-11-29 15:22:20 原始现场溯源已核验：物理文件 D:/电商表格工具/.ano/cache/.views.lock.4a4364b7-6ca2-491d-92a3-0d32a2acc20a.reclaimed (sha256=d6c877e650f504e4903faab9e0ac8c1c3153348cdcead86477d9cab9a4a0edaa, 86B, pid=17072, startedAt=1795936940736 / 2026-11-29T07:22:20.736Z)，于 2026-11-29T09:16:54.517Z 被 .views.lock.94408ebb-1da0-4154-ab80-01a1ba8d1ad5.reclaimed (v2, pid=31788, sha256=7e5bccd834f6df70f0610eb225135d33406d810d027c24e2cf0c15cec18374a1) 隔离回收；来源会话 sess_025bf9bd-f9f8-4e78-b605-46a2e4a84fb6 (D:/电商表格工具) 与 sess_a5d770b4-9b11-40ad-8dbc-396640844870 (F:/Agent Nihil Obstat)。3) ANO 登记与验收：pitfall note 8e0e285b0e24c04dc501e4373b798fb684d3504c13b262f24554896388789c17 (eventId=01M9M7K9TSD74NPMMB812SD144)，ANO task T-197 status=done (T0 evidenceId=9f25fbae-e7b8-4a19-a9b8-afa6fba816a1)，连续两次真实 mcp__ano__brief 正常响应 (2026-12-12T04:21:28.033Z / 04:21:33.458Z)。4) 未验证边界：2026-11-30 宿主约 60s timeout 的阶段耗时日志经排查 v2/logs/2026-11-29.log、2026-11-30.log、cli/log、.ano/runtime 及 .ano/ledger 均 0 命中，诚实标为 [数据缺失] / 未验证，未予补造或跨事件归因；Linux/macOS 未现场实测。
-  - 改动: src/core/lock.ts, src/core/process-identity.ts, test/lock-process-identity.test.ts, test/integration/lock-process-contention.test.ts
-- 2026-12-12 [?] T-229 M31：跨平台 CI、锁并发故障注入与长期稳定性验证：ADR-015 O3 长时 soak 已按 Administrator 2026-12-12 具名批准（ADR-010）实测通过：605,009ms 完成，4318 次请求 0 错误，.pm SHA-256 不变，cleanup=done（报告 D:/Temp/ano-o3-soak-20261212-v2.json，SHA-256=1061bc1250805b372ee10b47d6d32223d34bc331c99a36e120ff03574e98a92e）。本地改动已提交 feat/m28-m29-orchestration (a5dfa8b)，但 gh OAuth token 缺 workflow scope 无法推送 .github/workflows/ci.yml。
-  - 改动: .github/workflows/ci.yml, scripts/soak-dashboard.ts, test/unit/dashboard-soak-runner.test.ts, test/integration/lock-process-contention.test.ts, test/fixtures/lock-process-worker.ts
-- 2026-12-12 [?] T-241 M32-10 执行影子运行与受控只读试点：依据 Administrator 2026-12-12 具名批准（ADR-011），完成 NE 只读影子运行与受控只读试点（pilot-shadow.ts）：真实 NE 只读快照（query_only=ON）执行 67 条用例（32 shadow + 35 controlled-readonly），64/64 命中且引用全绑定、0 无证据回答、0 副作用、写/外发/冲突/过期全拦截（另独立冲突探针 1/1 拦截），并完成新版本停用（ASSET_LIFECYCLE_BLOCKED）与稳定版本原子回退演练；快照与 fixture SHA-256 运行前后不变，脱敏证据归档于 docs/evidence/m32-t241-shadow-pilot.json。ANO Gate T0 evidence_id=7d5bdd07-dfa5-4c85-83c1-e4170143b16a，8/8 全量质量矩阵通过。
-  - 改动: src/capabilities/pilot-shadow.ts, src/index.ts, test/unit/capability-pilot-shadow.test.ts, test/acceptance/m32-ne-shadow-pilot.acceptance.ts, docs/evidence/m32-t241-shadow-pilot.json
+- 2026-12-13 [?] T-262 M38-03 拆分超 500 行核心大文件 src/surface/service.ts 与 src/memory/ha-cluster.ts：将 src/surface/service.ts（2230行）拆分为 service-shared/brief/structure/migration/ops/clients + service.ts（均 <500 LOC），将 src/memory/ha-cluster.ts（1791行）拆分为 ha-wire/ha-tcp/ha-node/ha-cluster（均 <500 LOC），保持全部公开导出兼容且零新增循环依赖。
+  - 改动: src/surface/service.ts, src/surface/service-shared.ts, src/surface/service-brief.ts, src/surface/service-structure.ts, src/surface/service-migration.ts, src/surface/service-ops.ts, src/surface/service-clients.ts, src/memory/ha-cluster.ts 等 11 个
+- 2026-12-13 [?] T-261 M38-02 消除全部 5 处同模块文件级循环依赖（file-cycle = 0）：下沉 clients/types.ts 注册委托与不可用层骨架、ledger/event.ts 共享错误与类型、memory/probe-contract.ts 探针基础接口、memory/probe-merge.ts 与 memory/leader-state.ts 共享结构接口，使 audit_governance 的模块环（cycles=0）与文件环（file cycles=0）全部清零。
+  - 改动: src/clients/types.ts, src/clients/doctor.ts, src/ledger/event.ts, src/ledger/append.ts, src/ledger/views.ts, src/ledger/source-read.ts, src/memory/probe-contract.ts, src/memory/probe.ts 等 13 个
+- 2026-12-13 [?] T-260 M38-01 清零 PM 结构漂移（T-173/T-177）、治理门禁错误与安全规则字符串假阳性：修正 T-173/T-177 历史关联路径（src/core/setup.ts -> src/surface/setup.ts），补齐子包 test/build 脚本与治理策略消除 3 项 quality-kind-missing error，排除 s5-atomic-append.json 超限扫描告警，并为 src/audit/security.ts 的 danger/eval 与 danger/new-function 增加字面量引号边界守卫消除 src/ 假阳性。
+  - 改动: src/audit/security.ts, test/unit/audit-security.test.ts, plugins/ano-dashboard/package.json, scripts/package.json
+- 2026-12-13 [?] T-262 M38-03 拆分超 500 行核心大文件 src/surface/service.ts 与 src/memory/ha-cluster.ts：T-261 完成(audit_governance errors=0, warnings=0, cycles=0, file cycles=0)，开始 M38-03 拆分 ha-cluster.ts 与 service.ts (<500 LOC)
+- 2026-12-13 [?] T-261 M38-02 消除全部 5 处同模块文件级循环依赖（file-cycle = 0）：T-260 完成(src high/med=0, T-173/177 已修复)，开始 M38-02 消除全部 5 处同模块文件级循环依赖
 
 ---
 stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, connect, clients, context, orchestration, capabilities, memory, gate, audit, readiness, surface, index, plugins, scripts · exposure: local · license: MIT

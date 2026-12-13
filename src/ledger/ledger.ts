@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hlc } from '../core/hlc.ts';
@@ -16,6 +16,17 @@ import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './
 import { encodeBatch, encodeEvents } from './segment.ts';
 import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, truncateSegmentFile } from './append.ts';
 import { prepareReplaySnapshot, replayLedger, replaySnapshotMatches, type ReplayResult, type ReplaySnapshot } from './replay.ts';
+import {
+  CHECKPOINT_FILENAME,
+  archiveColdSegments,
+  buildLedgerCheckpoint,
+  listArchivedSegmentNames,
+  readVerifiedCheckpoint,
+  verifyCheckpointAgainstDisk,
+  writeLedgerCheckpoint,
+  type ArchivedSegmentRecord,
+  type LedgerCheckpoint,
+} from './checkpoint.ts';
 import { ledgerSourceCursorKey, readLedgerSourcePage, type LedgerSourceReadPage, type LedgerSourceReadRequest } from './source-read.ts';
 import {
   assertLeaseId,
@@ -34,7 +45,7 @@ import {
   type ReleaseLeaseOptions,
   type RunLease,
 } from './lease.ts';
-import { IdempotencyConflictError, LedgerIntegrityError, applyEventToDb, canonicalForEvent, findIdempotency, initViews, isTaskStatus, listEvidence as listEvidenceRows, prepareViewSync, readAuditFinding, readAuditFindings, readAuditRuns, readEvidence, readEventById, readNote, readNotes, readReadinessAttestation, readReadinessAttestations, readReadinessEvidence, readReadinessEvidenceList, readReleaseApproval, readReleaseApprovals, readReleaseVerdict, readReleaseVerdicts, readRunLease, readRunLeases, readTask, readTaskCreatedEventId, readTaskCreationCanonical, readTasks, recordViewAppend, syncViews } from './views.ts';
+import { IdempotencyConflictError, LedgerIntegrityError, applyEventToDb, canonicalForEvent, findIdempotency, initViews, isTaskStatus, listEvidence as listEvidenceRows, prepareViewSync, readAuditFinding, readAuditFindings, readAuditRuns, readEvidence, readEventById, readNote, readNotes, readReadinessAttestation, readReadinessAttestations, readReadinessEvidence, readReadinessEvidenceList, readReleaseApproval, readReleaseApprovals, readReleaseVerdict, readReleaseVerdicts, readRunLease, readRunLeases, readTask, readTaskCreatedEventId, readTaskCreationCanonical, readTasks, recordViewAppend, syncViews, viewDigest } from './views.ts';
 import type { LedgerAuditFinding, LedgerAuditRun, LedgerNote, LedgerReadinessAttestation, LedgerReadinessEvidence, LedgerReleaseApproval, LedgerReleaseVerdict, ViewReplayEntry, ViewSyncPrepared } from './views.ts';
 
 export { LeaseExpiredError, LeaseHeldError, LeaseMismatchError, LeaseUnknownError } from './lease.ts';
@@ -436,6 +447,7 @@ export class Ledger {
   readonly ledgerDir: string;
   readonly cacheDir: string;
   readonly viewsPath: string;
+  readonly checkpointPath: string;
   #clock: () => number;
   #hlc: Hlc;
   #segmentName: string;
@@ -460,6 +472,7 @@ export class Ledger {
     this.ledgerDir = join(this.root, '.ano', 'ledger');
     this.cacheDir = join(this.root, '.ano', 'cache');
     this.viewsPath = join(this.cacheDir, 'views.db');
+    this.checkpointPath = join(this.cacheDir, CHECKPOINT_FILENAME);
     this.#segmentName = segmentFileName(this.#now(), this.sessionId);
     this.#segmentPath = join(this.ledgerDir, this.#segmentName);
     this.#lockPath = join(this.ledgerDir, `.${sanitizeSessionId(this.sessionId)}.lock`);
@@ -473,11 +486,79 @@ export class Ledger {
   static async open(root: string, options: LedgerOpenOptions = {}): Promise<Ledger> {
     const ledger = new Ledger(root, options);
     try {
+      if (await ledger.#tryOpenFromCheckpoint()) return ledger;
       await ledger.#withLocks(() => {
         if (ledger.#replay.entries.length) ledger.#ensureViewsUnlocked();
       });
       return ledger;
     } catch (error) { ledger.close(); throw error; }
+  }
+
+  async #tryOpenFromCheckpoint(): Promise<boolean> {
+    if (!existsSync(this.viewsPath) || !existsSync(this.checkpointPath)) return false;
+    const checkpoint = readVerifiedCheckpoint(this.checkpointPath);
+    if (!checkpoint) return false;
+    return withFileLock(this.#viewsLock, async () => {
+      if (!existsSync(this.viewsPath)) return false;
+      const db = new DatabaseSync(this.viewsPath);
+      try {
+        db.exec('PRAGMA busy_timeout = 5000');
+        if (!verifyCheckpointAgainstDisk(this.ledgerDir, checkpoint, db)) {
+          db.close();
+          return false;
+        }
+        this.#db = db;
+        return true;
+      } catch {
+        db.close();
+        return false;
+      }
+    }, this.#lockOptions);
+  }
+
+  async saveCheckpoint(): Promise<LedgerCheckpoint> {
+    this.#assertOpen();
+    return this.#withLocks((snapshot) => {
+      this.#ensureViewsUnlocked();
+      this.#resyncViewsUnlocked();
+      const archived = new Set(listArchivedSegmentNames(this.ledgerDir));
+      const archivedHashes = new Map<string, string>();
+      for (const name of archived) {
+        const hash = snapshot.fileHashes.get(name);
+        if (hash) archivedHashes.set(name, hash);
+      }
+      const digest = this.#viewPreparation?.digest ?? viewDigest(snapshot.replay.entries);
+      const checkpoint = buildLedgerCheckpoint(snapshot, digest, archivedHashes, new Date(this.#now()).toISOString());
+      writeLedgerCheckpoint(this.checkpointPath, checkpoint);
+      return checkpoint;
+    });
+  }
+
+  async archiveColdSegments(segmentNames: readonly string[]): Promise<{
+    archived: ArchivedSegmentRecord[];
+    checkpoint: LedgerCheckpoint;
+  }> {
+    this.#assertOpen();
+    return this.#withLocks(() => {
+      const archived = archiveColdSegments(this.ledgerDir, segmentNames, { ownSegment: this.#segmentName });
+      replayCache = undefined;
+      const refreshed = prepareReplaySnapshot(this.ledgerDir);
+      const preparedViews = prepareViewSync(refreshed.replay.entries);
+      replayCache = { directory: this.ledgerDir, snapshot: refreshed, views: preparedViews, verified: true };
+      this.#installSnapshotUnlocked(refreshed);
+      this.#viewPreparation = preparedViews;
+      this.#ensureViewsUnlocked();
+      this.#resyncViewsUnlocked();
+      const archivedSet = new Set(listArchivedSegmentNames(this.ledgerDir));
+      const archivedHashes = new Map<string, string>();
+      for (const name of archivedSet) {
+        const hash = refreshed.fileHashes.get(name);
+        if (hash) archivedHashes.set(name, hash);
+      }
+      const checkpoint = buildLedgerCheckpoint(refreshed, preparedViews.digest, archivedHashes, new Date(this.#now()).toISOString());
+      writeLedgerCheckpoint(this.checkpointPath, checkpoint);
+      return { archived, checkpoint };
+    });
   }
 
   static async readSourcePage(root: string, request: LedgerSourceReadRequest, options: LedgerOpenOptions = {}): Promise<LedgerSourceReadPage> {

@@ -59,7 +59,7 @@ import {
   weakestVerdict,
 } from './types.ts';
 import { defaultRegistry } from './registry.ts';
-import { unavailableLayerReports, verifyStdioMcp } from './doctor.ts';
+import { unavailableLayerReports, verifyStdioMcp } from './types.ts';
 
 export const DEEPSEEK_HARNESS_ID = 'deepseek-harness' as const;
 export const DEEPSEEK_HARNESS_ALIAS = 'dsh' as const;

@@ -8,25 +8,147 @@ import {
   type AnchorProbeRequest,
   type AnchorProbeResponse,
   type AnchorProbeSnapshot,
+  type ProbeCandidate,
+  type ProbeEdge,
+  type ProbeEntryQuery,
   type ProbeEvidenceFingerprint,
 } from './probe-contract.ts';
-import type { ProbeCandidate, ProbeEdge, ProbeEntryQuery } from './probe.ts';
 import type { ProbeStore } from './probe-store.ts';
-import type {
-  DistributedCandidateFingerprint,
-  DistributedNodeOutcome,
-  DistributedNodeReport,
-  DistributedProbeAnswer,
-  DistributedProbeConflict,
-  DistributedProbeConsistency,
-  DistributedProbeMetadata,
-  DistributedProbeMode,
-  DistributedProbeOutcome,
-  DistributedProbePartial,
-  DistributedProbeStopReason,
-  DistributedReplicaNode,
-  DistributedReplicaState,
-} from './distributed-probe.ts';
+
+export type DistributedProbeMode = 'LOCAL' | 'AS_OF' | 'COMMITTED' | 'QUORUM';
+export type DistributedReplicaState = 'ACTIVE' | 'LAGGING' | 'JOINING' | 'SUSPECT' | 'FAILED' | 'REVOKED';
+export type DistributedProbeConsistency = 'CONSISTENT' | 'PARTIAL' | 'UNKNOWN' | 'DEGRADED';
+export type DistributedProbeOutcome = 'CONSISTENT' | 'PARTIAL' | 'UNKNOWN' | 'CANCELLED' | 'FAILED';
+export type DistributedProbeStopReason =
+  | 'NONE'
+  | 'TIMEOUT'
+  | 'CANCELLED'
+  | 'NODE_UNAVAILABLE'
+  | 'NODE_LAGGING'
+  | 'QUORUM_UNMET'
+  | 'SCOPE_DENIED';
+export type DistributedNodeOutcome =
+  | 'OK'
+  | 'SCOPE_DENIED'
+  | 'CLUSTER_EPOCH_MISMATCH'
+  | 'VIEW_DIGEST_MISMATCH'
+  | 'NODE_UNAVAILABLE'
+  | 'TIMEOUT'
+  | 'CANCELLED'
+  | 'NOT_QUERIED'
+  | 'LATE_DISCARDED';
+
+export interface DistributedNodeQueryContext {
+  readonly request: AnchorProbeRequest;
+  readonly signal: AbortSignal;
+  readonly nodeTimeoutMs: number;
+}
+
+export interface DistributedNodeResponse {
+  readonly candidates: readonly ProbeCandidate[];
+  readonly edges?: readonly ProbeEdge[];
+  readonly commitIndex?: number;
+  readonly viewDigest?: string;
+  readonly evidenceDigest?: string;
+  readonly state?: DistributedReplicaState;
+  readonly clusterEpoch?: string | number;
+}
+
+export type DistributedNodeQuery = (
+  request: AnchorProbeRequest,
+  context: DistributedNodeQueryContext,
+) => DistributedNodeResponse | Promise<DistributedNodeResponse>;
+
+export interface DistributedReplicaNode {
+  readonly replicaId: string;
+  readonly store: ProbeStore;
+  readonly projectScope?: string;
+  readonly clusterEpoch?: string | number;
+  readonly commitIndex?: number;
+  readonly viewDigest?: string;
+  readonly state?: DistributedReplicaState;
+  readonly evidenceDigest?: string;
+  readonly query?: DistributedNodeQuery;
+}
+
+export interface DistributedProbePartial {
+  readonly coverage: number;
+  readonly considered: number;
+  readonly requested: number;
+  readonly gaps: readonly string[];
+  readonly failed_nodes: readonly string[];
+  readonly stop_reason: DistributedProbeStopReason;
+}
+
+export interface DistributedProbeConflict {
+  readonly conflict_id: string;
+  readonly kind: 'content_hash' | 'status' | 'commit' | 'cluster_epoch';
+  readonly fact_key: string | null;
+  readonly record_ref: string | null;
+  readonly nodes: readonly string[];
+  readonly content_hashes: readonly string[];
+  readonly statuses: readonly string[];
+  readonly commits: readonly number[];
+  readonly epochs: readonly string[];
+  readonly status: 'unresolved';
+}
+
+export interface DistributedCandidateFingerprint {
+  readonly record_ref: string;
+  readonly content_hash: string;
+  readonly fact_key: string | null;
+  readonly status: AnchorProbeRecordStatus;
+  readonly sources: readonly string[];
+}
+
+export interface DistributedNodeReport {
+  readonly replica_id: string;
+  readonly outcome: DistributedNodeOutcome;
+  readonly commit_index: number | null;
+  readonly evidence_digest: string | null;
+  readonly latency_ms: number;
+  readonly detail: string;
+  readonly used: boolean;
+}
+
+export interface DistributedProbeMetadata {
+  readonly mode: DistributedProbeMode;
+  readonly requested_mode: DistributedProbeMode;
+  readonly consistency: DistributedProbeConsistency;
+  readonly evidence_origin: 'local' | 'primary' | 'replica';
+  readonly cluster_epoch: string | number;
+  readonly commit_index?: number;
+  readonly primary_commit_index?: number;
+  readonly evidence_digest: string;
+  readonly quorum_size: number;
+  readonly quorum_count: number;
+  readonly quorum_digests: readonly string[];
+  readonly stale: boolean;
+  readonly historical: boolean;
+  readonly degraded: boolean;
+  readonly degradation_reason?: string;
+  readonly max_lag: number | null;
+  readonly partial: boolean;
+  readonly stop_reason: DistributedProbeStopReason;
+}
+
+export interface DistributedProbeAnswer {
+  readonly request_id: string;
+  readonly outcome: DistributedProbeOutcome;
+  readonly mode: DistributedProbeMode;
+  readonly requested_mode: DistributedProbeMode;
+  readonly consistency: DistributedProbeConsistency;
+  readonly degraded: boolean;
+  readonly evidence_origin: 'local' | 'primary' | 'replica';
+  readonly metadata: DistributedProbeMetadata;
+  readonly response: AnchorProbeResponse;
+  readonly candidates: readonly DistributedCandidateFingerprint[];
+  readonly conflicts: readonly DistributedProbeConflict[];
+  readonly partial: DistributedProbePartial;
+  readonly nodes: readonly DistributedNodeReport[];
+  readonly elapsed_ms: number;
+  readonly resources_released: boolean;
+}
 
 /**
  * T-147 / CV-05 extraction: scatter/gather merge, dedupe, conflict detection,

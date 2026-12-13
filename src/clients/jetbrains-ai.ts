@@ -41,7 +41,7 @@ import {
   type VerifyInput,
   type VerifyResult,
 } from './types.ts';
-import { verifyStdioMcp } from './doctor.ts';
+import { verifyStdioMcp } from './types.ts';
 
 export const JETBRAINS_AI_SERVER_NAME = 'ano';
 

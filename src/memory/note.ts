@@ -1,6 +1,13 @@
 import { assertProjectPath } from '../core/paths.ts';
 import { canonicalJson } from '../ledger/event.ts';
 import { sha256, type MemoryAnchor } from './anchor.ts';
+import {
+  detectPromptInjectionSignal,
+  MemoryStagingStore,
+  type QuarantineReasonCode,
+  type QuarantinedRecord,
+  type StagedProposal,
+} from './staging-store.ts';
 
 /**
  * Persistent memory (Decision / Pitfall / Memory) is a ledger fact, not a
@@ -202,3 +209,80 @@ export class MemoryNoteBook {
     return this.notes.get(id);
   }
 }
+
+export type NoteRouteResult =
+  | { readonly zone: 'authoritative_ready'; readonly note: MemoryNote }
+  | { readonly zone: 'proposal'; readonly proposal: StagedProposal }
+  | { readonly zone: 'quarantined'; readonly quarantined: QuarantinedRecord };
+
+function quarantineReasonForError(error: unknown, rawInput: unknown): QuarantineReasonCode {
+  if (typeof rawInput === 'string') return 'corrupt_json';
+  const msg = error instanceof Error ? error.message : String(error);
+  if (msg.includes('project-relative path')) return 'path_traversal';
+  if (msg.includes('contentFragmentHash does not match')) return 'digest_mismatch';
+  return 'validation_failed';
+}
+
+/**
+ * Four-zone intake router:
+ * - Corrupt/traversal/digest-mismatch/injection inputs route to `quarantined`.
+ * - Untrusted or `hook:auto` candidates route to TTL `proposal` staging.
+ * - Only verified explicit notes return `authoritative_ready`.
+ */
+export function validateAndRouteNote(
+  rawInput: unknown,
+  options: {
+    readonly stagingStore: MemoryStagingStore;
+    readonly sourceTag: string;
+    readonly untrustedProposal?: boolean;
+    readonly ttlMs?: number;
+    readonly now?: string;
+    readonly nowMs?: number;
+  },
+): NoteRouteResult {
+  let validated: MemoryNote;
+  try {
+    validated = validateMemoryNote(rawInput as MemoryNoteInput, options.now);
+  } catch (error) {
+    const quarantined = options.stagingStore.quarantineEntry({
+      reasonCode: quarantineReasonForError(error, rawInput),
+      detail: error instanceof Error ? error.message : String(error),
+      rawPayload: rawInput,
+      sourceTag: options.sourceTag,
+      ...(options.nowMs === undefined ? {} : { nowMs: options.nowMs }),
+    });
+    return { zone: 'quarantined', quarantined };
+  }
+
+  if (detectPromptInjectionSignal(validated.text)) {
+    const quarantined = options.stagingStore.quarantineEntry({
+      reasonCode: 'prompt_injection_suspected',
+      detail: 'Note text triggered directive override / forced promotion guard',
+      rawPayload: rawInput,
+      sourceTag: options.sourceTag,
+      ...(options.nowMs === undefined ? {} : { nowMs: options.nowMs }),
+    });
+    return { zone: 'quarantined', quarantined };
+  }
+
+  if (options.untrustedProposal === true || options.sourceTag.startsWith('hook:auto')) {
+    const staged = options.stagingStore.stageProposal(
+      {
+        kind: validated.kind,
+        text: validated.text,
+        ...(validated.anchor === undefined ? {} : { anchor: validated.anchor }),
+        sourceTag: options.sourceTag,
+      },
+      {
+        ...(options.ttlMs === undefined ? {} : { ttlMs: options.ttlMs }),
+        ...(options.nowMs === undefined ? {} : { nowMs: options.nowMs }),
+      },
+    );
+    return staged.accepted
+      ? { zone: 'proposal', proposal: staged.proposal }
+      : { zone: 'quarantined', quarantined: staged.quarantined };
+  }
+
+  return { zone: 'authoritative_ready', note: validated };
+}
+

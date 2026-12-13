@@ -83,8 +83,8 @@ const SECRET_RULES: ScanRule[] = [
 ];
 
 const DANGEROUS_RULES: ScanRule[] = [
-  { id: 'danger/eval', severity: 'medium', description: 'Dynamic code evaluation is used', pattern: /\beval\s*\(/g },
-  { id: 'danger/new-function', severity: 'medium', description: 'Runtime code construction is used', pattern: /\bnew\s+Function\s*\(/g },
+  { id: 'danger/eval', severity: 'medium', description: 'Dynamic code evaluation is used', pattern: /(?<![.$\w'"`])eval\s*\(/g },
+  { id: 'danger/new-function', severity: 'medium', description: 'Runtime code construction is used', pattern: /(?<![.$\w'"`])new\s+Function\s*\(/g },
   {
     id: 'danger/shell-exec',
     severity: 'low',

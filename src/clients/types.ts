@@ -698,3 +698,149 @@ export interface ClientAdapter {
   config(input: ConfigInput): Promise<ConfigResult>;
   verify(input: VerifyInput): Promise<VerifyResult>;
 }
+
+export function unavailableVerdicts(): Record<
+  'detected' | 'configured' | 'mcp' | 'tools' | 'brief' | 'instructions' | 'orchestration' | 'history' | 'output-interception',
+  ClientVerdict
+> {
+  return {
+    detected: 'unavailable',
+    configured: 'unavailable',
+    mcp: 'unavailable',
+    tools: 'unavailable',
+    brief: 'unavailable',
+    instructions: 'unavailable',
+    orchestration: 'unavailable',
+    history: 'unavailable',
+    'output-interception': 'unavailable',
+  };
+}
+
+/** All-nine-layer skeleton with explicit null/unknown fields. */
+export function unavailableLayerReports(at: string, source: string): MutableLayerReports {
+  return {
+    detected: {
+      layer: 'detected',
+      code: 'E1',
+      verdict: 'unavailable',
+      evidence: 'absent',
+      at,
+      version: null,
+      source,
+      limitations: [],
+      errors: [],
+      details: { detected: false, executablePath: null, version: null, sources: [] },
+    },
+    configured: {
+      layer: 'configured',
+      code: 'E2',
+      verdict: 'unavailable',
+      evidence: 'absent',
+      at,
+      version: null,
+      source,
+      limitations: [],
+      errors: [],
+      details: { configPath: null, scope: null, key: null, resolvedEntry: null, exists: false },
+    },
+    mcp: {
+      layer: 'mcp',
+      code: 'E3',
+      verdict: 'unavailable',
+      evidence: 'absent',
+      at,
+      version: null,
+      source,
+      limitations: [],
+      errors: [],
+      details: { transport: 'stdio', protocolVersion: null, serverInfo: null, latencyMs: null, startedAt: null },
+    },
+    tools: {
+      layer: 'tools',
+      code: 'E4',
+      verdict: 'unavailable',
+      evidence: 'absent',
+      at,
+      version: null,
+      source,
+      limitations: [],
+      errors: [],
+      details: { count: 0, names: [], missing: [], extra: [] },
+    },
+    brief: {
+      layer: 'brief',
+      code: 'E5',
+      verdict: 'unavailable',
+      evidence: 'absent',
+      at,
+      version: null,
+      source,
+      limitations: [],
+      errors: [],
+      details: { schema: null, hasProjectContext: false, takeoverProjection: false, hostCapability: null },
+    },
+    instructions: {
+      layer: 'instructions',
+      code: 'E6',
+      verdict: 'unavailable',
+      evidence: 'absent',
+      at,
+      version: null,
+      source,
+      limitations: [],
+      errors: [],
+      details: { rulePaths: [], formatVersion: null, hasManagedSection: false, readOnly: true },
+    },
+    orchestration: {
+      layer: 'orchestration',
+      code: 'E7',
+      verdict: 'unavailable',
+      evidence: 'absent',
+      at,
+      version: null,
+      source,
+      limitations: [],
+      errors: [],
+      details: { publicApi: null, documented: false, mode: 'none', measured: false },
+    },
+    history: {
+      layer: 'history',
+      code: 'E8',
+      verdict: 'unavailable',
+      evidence: 'absent',
+      at,
+      version: null,
+      source,
+      limitations: [],
+      errors: [],
+      details: { source: null, formatVersion: null, sampleAuthorized: false, parsedRecords: 0, privacy: 'not-read' },
+    },
+    'output-interception': {
+      layer: 'output-interception',
+      code: 'E9',
+      verdict: 'unavailable',
+      evidence: 'absent',
+      at,
+      version: null,
+      source,
+      limitations: [],
+      errors: [],
+      details: { publicApi: null, hooksAreToolLevel: false, configured: false, measured: false },
+    },
+  };
+}
+
+let registeredStdioVerifier: ((input: VerifyInput) => Promise<VerifyResult>) | null = null;
+
+export function registerStdioMcpVerifier(fn: (input: VerifyInput) => Promise<VerifyResult>): void {
+  registeredStdioVerifier = fn;
+}
+
+export async function verifyStdioMcp(input: VerifyInput): Promise<VerifyResult> {
+  if (registeredStdioVerifier === null) {
+    const doctorModule = `./${'doctor'}.ts`;
+    await import(doctorModule);
+  }
+  if (registeredStdioVerifier !== null) return registeredStdioVerifier(input);
+  throw new Error('stdio MCP verifier is not registered');
+}

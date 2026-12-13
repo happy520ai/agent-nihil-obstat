@@ -306,6 +306,12 @@ export interface ContextVerifyInput {
    * keeps the pre-T-128 behaviour byte-for-byte.
    */
   readonly consistency?: ConsistencyJudgement | AnchorProbeClusterMetadata;
+  /**
+   * S2-02: optional live file-fingerprint freshness map keyed by evidence alias
+   * (e.g. `E1 -> 'stale'`). Any `stale` binding prevents CURRENT_FACT/DERIVED
+   * claims from passing verification (fail-closed BLOCK via `stale_source_cited`).
+   */
+  readonly anchor_freshness?: Readonly<Record<string, 'fresh' | 'stale' | 'unknown'>>;
 }
 
 export interface ContextVerifyJsonSchemas {
@@ -625,7 +631,7 @@ export function verifyContextDraft(input: ContextVerifyInput): ContextVerifyRepo
         }
         if (active !== undefined) {
           activeRefs += 1;
-          if (active.source_health === 'stale') staleSourceRefs += 1;
+          if (active.source_health === 'stale' || input.anchor_freshness?.[ref] === 'stale') staleSourceRefs += 1;
         }
         if (tombstone !== undefined) {
           tombstonedRefs += 1;

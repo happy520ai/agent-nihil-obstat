@@ -2,6 +2,7 @@ import { canonicalJson } from '../core/canonical.ts';
 import { noteSurface } from '../surface/memory.ts';
 import type { Ledger } from '../ledger/ledger.ts';
 import type { SessionSummary, SessionSummaryTask, SessionSummaryVerify } from '../memory/session-continuity.ts';
+import { MemoryStagingStore, type QuarantinedRecord, type StagedProposal } from '../memory/staging-store.ts';
 
 export type { SessionSummary, SessionSummaryTask, SessionSummaryVerify };
 
@@ -107,4 +108,61 @@ export function nextSessionSummarySeq(ledger: Ledger, hostSessionId: string): nu
     }
   }
   return count + 1;
+}
+
+export interface HookProposalExtractionResult {
+  readonly staged: readonly StagedProposal[];
+  readonly quarantined: readonly QuarantinedRecord[];
+}
+
+/**
+ * S3-04: extract bounded `hook:auto` candidates into Zone 2 TTL `PROPOSAL`
+ * staging only. Never writes authoritative ledger facts (`memory.revised` or
+ * `CURRENT_FACT`).
+ */
+export function stageHookProposalCandidates(
+  root: string,
+  summary: SessionSummary,
+  options: { readonly ttlMs?: number; readonly nowMs?: number } = {},
+): HookProposalExtractionResult {
+  const store = MemoryStagingStore.open(root);
+  const staged: StagedProposal[] = [];
+  const quarantined: QuarantinedRecord[] = [];
+  try {
+    if (summary.files_changed_count > 0) {
+      const sampleFile = summary.files_changed[0];
+      const out = store.stageProposal(
+        {
+          factKey: `hook.session.${summary.host_session_id}.touched`,
+          kind: 'memory',
+          text: `Session ${summary.host_session_id} modified ${summary.files_changed_count} file(s): ${summary.files_changed.slice(0, 5).join(', ')}`,
+          ...(sampleFile ? { anchor: { file: sampleFile } } : {}),
+          sourceTag: 'hook:auto:precompact',
+          confidence: 0.55,
+          confidenceBasis: 'hook_mechanical_summary',
+        },
+        options,
+      );
+      if (out.accepted) staged.push(out.proposal);
+      else quarantined.push(out.quarantined);
+    }
+    if (summary.unmet_checks.length > 0) {
+      const out = store.stageProposal(
+        {
+          factKey: `hook.session.${summary.host_session_id}.unmet`,
+          kind: 'pitfall',
+          text: `Unmet closeout checks detected: ${summary.unmet_checks.join('; ')}`,
+          sourceTag: 'hook:auto:precompact',
+          confidence: 0.85,
+          confidenceBasis: 'hook_mechanical_summary',
+        },
+        options,
+      );
+      if (out.accepted) staged.push(out.proposal);
+      else quarantined.push(out.quarantined);
+    }
+    return { staged, quarantined };
+  } finally {
+    store.close();
+  }
 }

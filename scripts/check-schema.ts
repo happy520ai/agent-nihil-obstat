@@ -47,14 +47,15 @@ export function currentPins(): SchemaPins {
 export const PINNED: SchemaPins = {
   tools: {
     // T-202 adds opt-in raw source paging for ledger events, PM task records
-    // and project files.
-    brief: 'ec69b18ee723a8e7f1468fe8884bad36f2a7c99b30101ba32ab542e369384f0d',
+    // and project files; T-256 adds opt-in micro_protocol index card projection.
+    brief: '824755a7b57dde36084ae8c9e0aa600617b3bade9f3aa553718cf43212e2909d',
     explore: 'cb3ae02fc86590300f507d6d5ada9045af904f92879c93606102b8705a418fcd',
     // Connect v1 adds opt-in source/query/limit and connection lifecycle operations.
     // The seven tool names and Gate/ledger event contracts remain unchanged.
     // AP-13 (T-050) adds the opt-in include_memory_context branch; task/release
     // verification fields are unchanged and mutually exclusive with scope=context.
-    recall: 'a963c7d99d57ad4c10415fad99c80c65547c198eaf8e56c70f10bfe86e21dbf2',
+    // T-256 adds opt-in record_ids lazy body fetch for micro-protocol cards.
+    recall: '64ce5db42381da94b72b0372ec7e937edd7a847f750a82cf6ceddb7f00a6a64c',
     // M7 adds native task update/complete/cancel/reopen and PM->ANO migration
     // operations. The seven tool names and Gate/ledger event contracts are unchanged.
     // T-072 adds the strict takeover lifecycle branch (grant/apply/status/recover/

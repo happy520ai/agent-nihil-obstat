@@ -52,7 +52,7 @@ import {
   type VerifyInput,
   type VerifyResult,
 } from './types.ts';
-import { verifyStdioMcp } from './doctor.ts';
+import { verifyStdioMcp } from './types.ts';
 import { defaultRegistry } from './registry.ts';
 import {
   MANAGED_INSTRUCTIONS_BEGIN,

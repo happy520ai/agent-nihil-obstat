@@ -4,7 +4,20 @@ import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, ren
 import { join, resolve } from 'node:path';
 import { withFileLockSync } from '../core/lock.ts';
 import { canonicalJson, hashEvent, type LedgerEvent } from './event.ts';
-import type { ReplayResult } from './replay.ts';
+
+interface ReplaySegmentLike {
+  readonly name: string;
+  readonly events: readonly LedgerEvent[];
+  readonly rawEventLines: readonly Buffer[];
+  readonly committedBytes: number;
+  readonly rawSha256: string;
+}
+
+interface ReplayResult {
+  readonly segments: readonly ReplaySegmentLike[];
+  readonly entries: ReadonlyArray<{ readonly event: LedgerEvent; readonly segment: string }>;
+  readonly rawEventsById: ReadonlyMap<string, Buffer>;
+}
 
 export const LEDGER_SOURCE_PAGE_DEFAULT_BYTES = 16_384;
 export const LEDGER_SOURCE_PAGE_MIN_BYTES = 128;

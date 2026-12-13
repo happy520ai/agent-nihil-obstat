@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
-import { closeSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, statSync, writeSync } from 'node:fs';
+import { closeSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { ledgerEventSchema, type LedgerEvent } from './event.ts';
+import { LedgerIntegrityError, ledgerEventSchema, type LedgerEvent } from './event.ts';
 import { normalizeLineEnding } from './segment.ts';
-import { LedgerIntegrityError } from './views.ts';
 
 const batchBeginSchema = z.object({
   record: z.literal('batch.begin'),
@@ -23,6 +22,204 @@ export interface ScannedSegment {
   rawEventLines: Buffer[];
   committedBytes: number;
   ignoredTail: boolean;
+}
+
+export interface StreamingScannedSegment extends ScannedSegment {
+  bytesRead: number;
+  fileSha256: string;
+  committedSha256: string;
+}
+
+export interface ScanSegmentFileOptions {
+  readonly chunkBytes?: number;
+  readonly startOffset?: number;
+  readonly prefixSha256?: ReturnType<typeof createHash>;
+}
+
+export const DEFAULT_SEGMENT_STREAM_CHUNK_BYTES = 64 * 1024;
+
+export interface SegmentStreamScanner {
+  push(chunk: Buffer): void;
+  finish(): ScannedSegment & { bytesRead: number; committedSha256: string };
+}
+
+export function createSegmentScanner(
+  options: { readonly initialCommittedSha256?: ReturnType<typeof createHash> } = {},
+): SegmentStreamScanner {
+  const events: LedgerEvent[] = [];
+  const rawEventLines: Buffer[] = [];
+  const committedHasher = options.initialCommittedSha256 ? options.initialCommittedSha256.copy() : createHash('sha256');
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let offset = 0;
+  let committed = 0;
+  let totalBytes = 0;
+  let stopped = false;
+  let remainder = Buffer.alloc(0);
+  let active: {
+    id: string;
+    expected: number;
+    events: LedgerEvent[];
+    rawEventLines: Buffer[];
+    rawBatchLines: Buffer[];
+    checksum: ReturnType<typeof createHash>;
+  } | undefined;
+
+  function processLine(rawLineBytes: Buffer): void {
+    const lineBytes = rawLineBytes.length;
+    let rawLine: string;
+    try {
+      rawLine = decoder.decode(rawLineBytes);
+    } catch {
+      throw new LedgerIntegrityError(`Invalid UTF-8 in committed ledger line at byte ${offset}`);
+    }
+    const line = normalizeLineEnding(rawLine);
+    let value: unknown;
+    try {
+      value = JSON.parse(line);
+    } catch {
+      if (active) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: invalid JSON at byte ${offset}`);
+      if (committed === offset) {
+        stopped = true;
+        return;
+      }
+      throw new LedgerIntegrityError(`Invalid JSON in committed ledger line at byte ${offset}`);
+    }
+
+    const event = ledgerEventSchema.safeParse(value);
+    if (active) {
+      if (event.success) {
+        const lineCopy = Buffer.from(rawLineBytes);
+        active.events.push(event.data);
+        active.rawEventLines.push(lineCopy);
+        active.rawBatchLines.push(lineCopy);
+        active.checksum.update(line);
+        offset += lineBytes;
+        return;
+      }
+      const end = batchEndSchema.safeParse(value);
+      if (!end.success) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: unexpected record at byte ${offset}`);
+      if (end.data.batch_id !== active.id || end.data.event_count !== active.expected || active.events.length !== active.expected) {
+        throw new LedgerIntegrityError(`Corrupt batch ${active.id}: header and end disagree on event count`);
+      }
+      const checksum = active.checksum.digest('hex');
+      if (checksum !== end.data.checksum) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: checksum mismatch`);
+      for (const batchLine of active.rawBatchLines) committedHasher.update(batchLine);
+      committedHasher.update(rawLineBytes);
+      events.push(...active.events);
+      rawEventLines.push(...active.rawEventLines);
+      offset += lineBytes;
+      committed = offset;
+      active = undefined;
+      return;
+    }
+
+    if (event.success) {
+      const lineCopy = Buffer.from(rawLineBytes);
+      events.push(event.data);
+      rawEventLines.push(lineCopy);
+      committedHasher.update(lineCopy);
+      offset += lineBytes;
+      committed = offset;
+      return;
+    }
+    const begin = batchBeginSchema.safeParse(value);
+    if (begin.success) {
+      active = {
+        id: begin.data.batch_id,
+        expected: begin.data.event_count,
+        events: [],
+        rawEventLines: [],
+        rawBatchLines: [Buffer.from(rawLineBytes)],
+        checksum: createHash('sha256'),
+      };
+      offset += lineBytes;
+      return;
+    }
+    const end = batchEndSchema.safeParse(value);
+    if (end.success) throw new LedgerIntegrityError(`Corrupt batch ${end.data.batch_id}: end without begin`);
+    throw new LedgerIntegrityError(`Unknown committed record at byte ${offset}`);
+  }
+
+  return {
+    push(chunk: Buffer): void {
+      if (chunk.length === 0) return;
+      totalBytes += chunk.length;
+      if (stopped) return;
+      let cursor = 0;
+      if (remainder.length > 0) {
+        const newline = chunk.indexOf(0x0a, 0);
+        if (newline < 0) {
+          remainder = Buffer.concat([remainder, chunk]);
+          return;
+        }
+        const combined = Buffer.concat([remainder, chunk.subarray(0, newline + 1)]);
+        remainder = Buffer.alloc(0);
+        cursor = newline + 1;
+        processLine(combined);
+        if (stopped) return;
+      }
+      while (cursor < chunk.length) {
+        const newline = chunk.indexOf(0x0a, cursor);
+        if (newline < 0) {
+          remainder = Buffer.from(chunk.subarray(cursor));
+          break;
+        }
+        processLine(chunk.subarray(cursor, newline + 1));
+        cursor = newline + 1;
+        if (stopped) break;
+      }
+    },
+    finish() {
+      return {
+        events,
+        rawEventLines,
+        committedBytes: committed,
+        ignoredTail: committed < totalBytes,
+        bytesRead: totalBytes,
+        committedSha256: committedHasher.digest('hex'),
+      };
+    },
+  };
+}
+
+/**
+ * Stream-scan a segment file in bounded chunks (default 64 KiB) without
+ * materializing the entire file in a single V8 Buffer.
+ */
+export function scanSegmentFile(path: string, options: ScanSegmentFileOptions = {}): StreamingScannedSegment {
+  const chunkBytes = options.chunkBytes ?? DEFAULT_SEGMENT_STREAM_CHUNK_BYTES;
+  if (!Number.isSafeInteger(chunkBytes) || chunkBytes < 64) {
+    throw new RangeError('chunkBytes must be an integer >= 64');
+  }
+  const startOffset = options.startOffset ?? 0;
+  const fileHasher = options.prefixSha256 ? options.prefixSha256.copy() : createHash('sha256');
+  const scanner = createSegmentScanner(
+    options.prefixSha256 ? { initialCommittedSha256: options.prefixSha256 } : {},
+  );
+  const buffer = Buffer.allocUnsafe(chunkBytes);
+  const fd = openSync(path, 'r');
+  let position = startOffset;
+  try {
+    let length: number;
+    while ((length = readSync(fd, buffer, 0, buffer.length, position)) !== 0) {
+      const chunk = buffer.subarray(0, length);
+      fileHasher.update(chunk);
+      scanner.push(chunk);
+      position += length;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  const finished = scanner.finish();
+  return {
+    events: finished.events,
+    rawEventLines: finished.rawEventLines,
+    committedBytes: finished.committedBytes,
+    ignoredTail: finished.ignoredTail,
+    bytesRead: finished.bytesRead,
+    fileSha256: fileHasher.digest('hex'),
+    committedSha256: finished.committedSha256,
+  };
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -83,72 +280,17 @@ export function segmentDirectorySignature(directory: string): string {
  *   committed data instead of being silently treated as a tail.
  */
 export function scanSegment(bytes: Buffer): ScannedSegment {
-  const events: LedgerEvent[] = [];
-  const rawEventLines: Buffer[] = [];
-  let offset = 0;
-  let committed = 0;
-  let active: { id: string; expected: number; events: LedgerEvent[]; rawEventLines: Buffer[]; checksum: ReturnType<typeof createHash> } | undefined;
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  while (offset < bytes.length) {
-    const newline = bytes.indexOf(0x0a, offset);
-    if (newline < 0) break;
-    const rawLineBytes = bytes.subarray(offset, newline + 1);
-    let rawLine: string;
-    try { rawLine = decoder.decode(rawLineBytes); }
-    catch { throw new LedgerIntegrityError(`Invalid UTF-8 in committed ledger line at byte ${offset}`); }
-    const line = normalizeLineEnding(rawLine);
-    const lineBytes = rawLineBytes.length;
-    let value: unknown;
-    try {
-      value = JSON.parse(line);
-    } catch {
-      if (active) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: invalid JSON at byte ${offset}`);
-      if (committed === offset) break;
-      throw new LedgerIntegrityError(`Invalid JSON in committed ledger line at byte ${offset}`);
-    }
-
-    const event = ledgerEventSchema.safeParse(value);
-    if (active) {
-      if (event.success) {
-        active.events.push(event.data);
-        active.rawEventLines.push(Buffer.from(rawLineBytes));
-        active.checksum.update(line);
-        offset += lineBytes;
-        continue;
-      }
-      const end = batchEndSchema.safeParse(value);
-      if (!end.success) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: unexpected record at byte ${offset}`);
-      if (end.data.batch_id !== active.id || end.data.event_count !== active.expected || active.events.length !== active.expected) {
-        throw new LedgerIntegrityError(`Corrupt batch ${active.id}: header and end disagree on event count`);
-      }
-      const checksum = active.checksum.digest('hex');
-      if (checksum !== end.data.checksum) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: checksum mismatch`);
-      events.push(...active.events);
-      rawEventLines.push(...active.rawEventLines);
-      offset += lineBytes;
-      committed = offset;
-      active = undefined;
-      continue;
-    }
-
-    if (event.success) {
-      events.push(event.data);
-      rawEventLines.push(Buffer.from(rawLineBytes));
-      offset += lineBytes;
-      committed = offset;
-      continue;
-    }
-    const begin = batchBeginSchema.safeParse(value);
-    if (begin.success) {
-      active = { id: begin.data.batch_id, expected: begin.data.event_count, events: [], rawEventLines: [], checksum: createHash('sha256') };
-      offset += lineBytes;
-      continue;
-    }
-    const end = batchEndSchema.safeParse(value);
-    if (end.success) throw new LedgerIntegrityError(`Corrupt batch ${end.data.batch_id}: end without begin`);
-    throw new LedgerIntegrityError(`Unknown committed record at byte ${offset}`);
+  const scanner = createSegmentScanner();
+  for (let offset = 0; offset < bytes.length; offset += DEFAULT_SEGMENT_STREAM_CHUNK_BYTES) {
+    scanner.push(bytes.subarray(offset, Math.min(bytes.length, offset + DEFAULT_SEGMENT_STREAM_CHUNK_BYTES)));
   }
-  return { events, rawEventLines, committedBytes: committed, ignoredTail: committed < bytes.length };
+  const finished = scanner.finish();
+  return {
+    events: finished.events,
+    rawEventLines: finished.rawEventLines,
+    committedBytes: finished.committedBytes,
+    ignoredTail: finished.ignoredTail,
+  };
 }
 
 export function truncateSegmentFile(path: string, length: number): void {

@@ -50,8 +50,13 @@ import {
   type ToolsLayerReport,
   type VerifyInput,
   type VerifyResult,
+  registerStdioMcpVerifier,
+  unavailableLayerReports,
+  unavailableVerdicts,
   weakestVerdict,
 } from './types.ts';
+
+export { unavailableLayerReports };
 import { defaultRegistry, type ClientRegistry } from './registry.ts';
 import { redactClientConfigEntry } from './redact.ts';
 import { createAmazonQAdapter } from './amazon-q.ts';
@@ -326,141 +331,6 @@ function inspectInput(options: ResolvedOptions): InspectInput {
     ...(options.cwd !== null ? { cwd: options.cwd } : {}),
     timeoutMs: options.timeoutMs,
     ...(options.signal !== null ? { signal: options.signal } : {}),
-  };
-}
-
-function unavailableVerdicts(): Record<
-  'detected' | 'configured' | 'mcp' | 'tools' | 'brief' | 'instructions' | 'orchestration' | 'history' | 'output-interception',
-  ClientVerdict
-> {
-  return {
-    detected: 'unavailable',
-    configured: 'unavailable',
-    mcp: 'unavailable',
-    tools: 'unavailable',
-    brief: 'unavailable',
-    instructions: 'unavailable',
-    orchestration: 'unavailable',
-    history: 'unavailable',
-    'output-interception': 'unavailable',
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Default layer reports
-// ---------------------------------------------------------------------------
-
-/** All-nine-layer skeleton with explicit null/unknown fields. */
-export function unavailableLayerReports(at: string, source: string): MutableLayerReports {
-  return {
-    detected: {
-      layer: 'detected',
-      code: 'E1',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { detected: false, executablePath: null, version: null, sources: [] },
-    },
-    configured: {
-      layer: 'configured',
-      code: 'E2',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { configPath: null, scope: null, key: null, resolvedEntry: null, exists: false },
-    },
-    mcp: {
-      layer: 'mcp',
-      code: 'E3',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { transport: 'stdio', protocolVersion: null, serverInfo: null, latencyMs: null, startedAt: null },
-    },
-    tools: {
-      layer: 'tools',
-      code: 'E4',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { count: 0, names: [], missing: [], extra: [] },
-    },
-    brief: {
-      layer: 'brief',
-      code: 'E5',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { schema: null, hasProjectContext: false, takeoverProjection: false, hostCapability: null },
-    },
-    instructions: {
-      layer: 'instructions',
-      code: 'E6',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { rulePaths: [], formatVersion: null, hasManagedSection: false, readOnly: true },
-    },
-    orchestration: {
-      layer: 'orchestration',
-      code: 'E7',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { publicApi: null, documented: false, mode: 'none', measured: false },
-    },
-    history: {
-      layer: 'history',
-      code: 'E8',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { source: null, formatVersion: null, sampleAuthorized: false, parsedRecords: 0, privacy: 'not-read' },
-    },
-    'output-interception': {
-      layer: 'output-interception',
-      code: 'E9',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { publicApi: null, hooksAreToolLevel: false, configured: false, measured: false },
-    },
   };
 }
 
@@ -1653,3 +1523,5 @@ export async function doctorClients(options: DoctorRunOptions = {}): Promise<Doc
     limitations: GLOBAL_LIMITATIONS,
   };
 }
+
+registerStdioMcpVerifier(verifyStdioMcp);

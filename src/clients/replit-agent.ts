@@ -44,7 +44,7 @@ import {
   type VerifyInput,
   type VerifyResult,
 } from './types.ts';
-import { verifyStdioMcp } from './doctor.ts';
+import { verifyStdioMcp } from './types.ts';
 
 // ---------------------------------------------------------------------------
 // Declared identity and configuration metadata

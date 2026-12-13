@@ -46,7 +46,7 @@ import {
   weakestVerdict,
 } from './types.ts';
 import { defaultRegistry } from './registry.ts';
-import { unavailableLayerReports, verifyStdioMcp } from './doctor.ts';
+import { unavailableLayerReports, verifyStdioMcp } from './types.ts';
 import { redactClientConfigEntry } from './redact.ts';
 import {
   applyClientConfig,

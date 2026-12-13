@@ -49,7 +49,7 @@ import {
   weakestVerdict,
 } from './types.ts';
 import { isClientId } from './registry.ts';
-import { unavailableLayerReports } from './doctor.ts';
+import { unavailableLayerReports } from './types.ts';
 import { createDeepSeekHarnessAdapter } from './deepseek-harness.ts';
 
 // ---------------------------------------------------------------------------

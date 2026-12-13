@@ -14,7 +14,17 @@ import {
   type MwhaMultipleLeader,
   type MwhaTopology,
 } from './ha-protocol.ts';
-import type { LeaderLeaseCommitRecord, VoterRpc } from './leader-lease.ts';
+
+interface VoterRpc {
+  readonly target_id: string;
+}
+
+interface LeaderLeaseCommitRecord {
+  readonly identity: MwhaEventIdentity;
+  readonly commit_index: number;
+  readonly leader: MwhaLeaderLease;
+  readonly version: MwhaLogicalVersion;
+}
 
 /**
  * T-147 / CV-05 extraction: pure leader-lease state computations.
@@ -84,7 +94,11 @@ export function validateTopology(members: readonly MwhaMember[]): MwhaTopology {
   }
 }
 
-export function validateVoters(voters: readonly VoterRpc[], votingMembers: readonly MwhaMember[], selfId: string): readonly VoterRpc[] {
+export function validateVoters<T extends VoterRpc>(
+  voters: readonly T[],
+  votingMembers: readonly MwhaMember[],
+  selfId: string,
+): readonly T[] {
   if (!Array.isArray(voters)) {
     throw new HaProtocolError('TOPOLOGY_INVALID', 'voters must be an array of VoterRpc channels');
   }

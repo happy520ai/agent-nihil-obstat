@@ -121,3 +121,112 @@ export function compactBrief(full: BriefRecord, budgetChars = 6000): BriefRecord
   }
   return mergeSections([], [...upstream, 'all']);
 }
+
+export interface MicroProtocolCard {
+  readonly id: string;
+  readonly ver: number | null;
+  readonly elig: 'governed' | 'legacy_unreviewed' | 'unknown';
+  readonly conf: number | null;
+  readonly fresh: 'fresh' | 'stale' | 'unknown';
+  readonly gist: string;
+  readonly anchor: string | null;
+}
+
+export interface MicroProtocolBrief {
+  readonly protocol: 'ano.micro.v1';
+  readonly focus: string | null;
+  readonly tasks: ReadonlyArray<{ readonly id: string; readonly status: string; readonly title: string }>;
+  readonly cards: readonly MicroProtocolCard[];
+  readonly unmet_checks: readonly string[];
+  readonly lazy_fetch: { readonly tool: 'recall'; readonly field: 'record_ids' };
+  readonly truncated: boolean;
+}
+
+function truncateGist(text: string, maxChars: number): string {
+  const clean = text.replace(/\s+/gu, ' ').trim();
+  const chars = Array.from(clean);
+  return chars.length <= maxChars ? clean : `${chars.slice(0, Math.max(1, maxChars - 1)).join('')}…`;
+}
+
+/**
+ * S3-03 micro-protocol projection: index cards first (`id|ver|elig|conf|fresh|gist|anchor`),
+ * leaving full record bodies for lazy on-demand `recall(record_ids=...)`.
+ */
+export function toMicroProtocolBrief(
+  full: BriefRecord,
+  options: { readonly budgetChars?: number; readonly maxGistChars?: number } = {},
+): MicroProtocolBrief {
+  const budgetChars = options.budgetChars ?? 2500;
+  const maxGistChars = options.maxGistChars ?? 96;
+  const rawTasks = Array.isArray(full['tasks']) ? (full['tasks'] as BriefRecord[]) : [];
+  const focusTasks = rawTasks.filter((t) => t['status'] === 'in_progress');
+  const selectedTasks = (focusTasks.length > 0 ? focusTasks : rawTasks.slice(0, 5)).map((t) => ({
+    id: String(t['id'] ?? ''),
+    status: String(t['status'] ?? 'unknown'),
+    title: truncateGist(String(t['title'] ?? ''), 64),
+  }));
+
+  const memory = full['memory'] !== null && typeof full['memory'] === 'object' ? (full['memory'] as BriefRecord) : {};
+  const knowledge = memory['knowledge'] !== null && typeof memory['knowledge'] === 'object'
+    ? (memory['knowledge'] as BriefRecord)
+    : {};
+  const relevant = Array.isArray(knowledge['relevant']) ? (knowledge['relevant'] as BriefRecord[]) : [];
+  const stale = Array.isArray(knowledge['stale']) ? (knowledge['stale'] as BriefRecord[]) : [];
+
+  const allNotes = [
+    ...relevant.map((n) => ({ note: n, fresh: 'fresh' as const })),
+    ...stale.map((n) => ({ note: n, fresh: 'stale' as const })),
+  ];
+
+  const cards: MicroProtocolCard[] = [];
+  let truncated = false;
+
+  const sessions = full['last_sessions'] !== null && typeof full['last_sessions'] === 'object'
+    ? (full['last_sessions'] as BriefRecord)
+    : {};
+  const unmet = Array.isArray(sessions['unmet_checks'])
+    ? (sessions['unmet_checks'] as unknown[]).map((item) => (
+      typeof item === 'string' ? item : JSON.stringify(item)
+    ))
+    : [];
+
+  for (const entry of allNotes) {
+    const n = entry.note;
+    const anchorObj = n['anchor'] !== null && typeof n['anchor'] === 'object' ? (n['anchor'] as BriefRecord) : null;
+    const anchorFile = anchorObj && typeof anchorObj['file'] === 'string' ? anchorObj['file'] : null;
+    const resolution = n['resolution'] !== null && typeof n['resolution'] === 'object' ? (n['resolution'] as BriefRecord) : null;
+    const card: MicroProtocolCard = {
+      id: String(n['id'] ?? ''),
+      ver: typeof n['version'] === 'number' ? n['version'] : null,
+      elig: n['eligibility'] === 'governed' ? 'governed' : n['eligibility'] === 'legacy_unreviewed' ? 'legacy_unreviewed' : 'unknown',
+      conf: typeof n['confidence'] === 'number' ? n['confidence'] : null,
+      fresh: resolution?.['status'] === 'stale' ? 'stale' : entry.fresh,
+      gist: truncateGist(String(n['text'] ?? ''), maxGistChars),
+      anchor: anchorFile,
+    };
+    const candidate: MicroProtocolBrief = {
+      protocol: 'ano.micro.v1',
+      focus: typeof memory['focus'] === 'string' ? memory['focus'] : (selectedTasks[0]?.id ?? null),
+      tasks: selectedTasks,
+      cards: [...cards, card],
+      unmet_checks: unmet,
+      lazy_fetch: { tool: 'recall', field: 'record_ids' },
+      truncated: false,
+    };
+    if (codePoints(JSON.stringify(candidate)) > budgetChars) {
+      truncated = true;
+      break;
+    }
+    cards.push(card);
+  }
+
+  return {
+    protocol: 'ano.micro.v1',
+    focus: typeof memory['focus'] === 'string' ? memory['focus'] : (selectedTasks[0]?.id ?? null),
+    tasks: selectedTasks,
+    cards,
+    unmet_checks: unmet,
+    lazy_fetch: { tool: 'recall', field: 'record_ids' },
+    truncated,
+  };
+}
