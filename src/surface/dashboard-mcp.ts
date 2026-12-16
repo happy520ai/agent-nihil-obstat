@@ -94,7 +94,6 @@ export function createDashboardResourceServer(options: DashboardResourceServerOp
     throw new Error(`Dashboard resource not found: ${request.params.uri}`);
   });
   registerAppResource(server, 'ANO Task Dashboard', DASHBOARD_APP_URI, {
-    description: '只读项目任务与历史性能看板（ZCode Desktop 本地工作区）',
     _meta: { ui: { prefersBorder: true } },
   }, async () => ({ contents: [{ uri: DASHBOARD_APP_URI, mimeType: RESOURCE_MIME_TYPE, text: readAppHtml() }] }));
 
