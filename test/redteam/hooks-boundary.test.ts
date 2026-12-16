@@ -215,17 +215,28 @@ test('T-167/01b 攻击：ZCode 适配器对缺字段/未知字段直接抛错，
 // ---------------------------------------------------------------------------
 
 test('T-167/02 攻击：..、绝对路径、UNC 路径在 advisory/strict 都 ask，且带 HOOK_ROOT_AMBIGUOUS', () => {
-  const root = 'F:\\ano-redteam-root';
+  // Windows treats `..\\outside.ts` as traversal; on POSIX the backslash is an
+  // ordinary filename character, so the same attack is written with `/`.
+  const isWindows = process.platform === 'win32';
+  const root = isWindows ? 'F:\\ano-redteam-root' : '/ano-redteam-root';
   const backslash = String.fromCharCode(92);
-  const targets = [
-    '..' + backslash + 'outside.ts',
-    'src' + backslash + '..' + backslash + '..' + backslash + 'escape.ts',
-    'F:' + backslash + 'outside' + backslash + 'secret.ts',
-    'C:' + backslash + 'windows.ts',
-    backslash + backslash + 'server' + backslash + 'share' + backslash + 'file.ts',
-    '//server/share/file.ts',
-    '',
-  ];
+  const targets = isWindows
+    ? [
+      '..' + backslash + 'outside.ts',
+      'src' + backslash + '..' + backslash + '..' + backslash + 'escape.ts',
+      'F:' + backslash + 'outside' + backslash + 'secret.ts',
+      'C:' + backslash + 'windows.ts',
+      backslash + backslash + 'server' + backslash + 'share' + backslash + 'file.ts',
+      '//server/share/file.ts',
+      '',
+    ]
+    : [
+      '../outside.ts',
+      'src/../../escape.ts',
+      '/outside/secret.ts',
+      '//server/share/file.ts',
+      '',
+    ];
   for (const mode of ['advisory', 'strict'] as HookMode[]) {
     for (const target of targets) {
       const decision = decidePreTool(hookInput([target]), preCtx(root, { mode }));

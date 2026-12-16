@@ -1,7 +1,8 @@
 import { analyzeStructure } from '../structure/analysis.ts';
 import { assessRisk, type ReviewItem, type RiskPlan, type RiskThresholdOptions, type RiskWeightOptions } from '../structure/risk.ts';
-import { blastRadius, testCoverage, type BlastRiskSummary, type CoveragePolicy } from './blast.ts';
-import type { StructureEvidence } from './types.ts';
+import { blastRadius, testCoverage, type BlastRiskSummary, type CoveragePolicy, type AssetHashes } from './blast.ts';
+import type { OwnedFileClaim } from './owned-files.ts';
+import type { OwnershipResolution, StructureEvidence } from './types.ts';
 import type { Evidence, TaskVerdict } from './types.ts';
 import type { GraphSnapshot, Freshness } from '../structure/types.ts';
 
@@ -9,6 +10,8 @@ export interface TaskState {
   id: string;
   status: 'todo' | 'in_progress' | 'done' | 'cancelled';
   declaredFiles: string[];
+  /** Files the task claims to own, with the digest they had at claim time. */
+  ownedFiles?: readonly OwnedFileClaim[];
 }
 
 /**
@@ -67,11 +70,22 @@ export function verdictForTask(input: {
   structure?: StructureRiskRequest;
   /** Caller-supplied review claims are counted and ignored; they never gate. */
   untrustedReviewItems?: readonly unknown[];
+  /** Current project content hashes, used to verify `asset_read` coverage. */
+  assetHashes?: AssetHashes;
+  /** Resolved ownership of the task's own file set, when it claimed one. */
+  ownership?: OwnershipResolution;
+  /** Ownership problems that must block completion. */
+  ownershipIssues?: readonly string[];
 }): TaskVerdict {
   const touched = [...new Set([...input.task.declaredFiles, ...input.touched])].sort();
   const executedTests = [...new Set(input.executedTests)].sort();
-  let blast = blastRadius(input.graph, touched, executedTests, input.policy);
+  let blast = blastRadius(input.graph, touched, executedTests, input.policy, {
+    ...(input.assetHashes !== undefined ? { assetHashes: input.assetHashes } : {}),
+  });
   const reasons: string[] = [];
+  // A stale ownership claim is never a reason to look away: it means the task
+  // no longer describes the bytes it is verifying, so it blocks completion.
+  for (const issue of input.ownershipIssues ?? []) reasons.push(issue);
   if (!input.evidence) reasons.push('No execution evidence was recorded.');
   if (input.evidence && !input.evidence.ok) reasons.push('The latest execution failed, timed out, or reported skipped/cancelled/todo work.');
   if (input.evidence && input.evidence.sourceFingerprint !== input.graph.sourceFingerprint) reasons.push('Evidence source fingerprint does not match current source.');
@@ -99,12 +113,13 @@ export function verdictForTask(input: {
         ...(riskRequest.thresholds !== undefined ? { thresholds: riskRequest.thresholds } : {}),
         ...(riskRequest.testFiles !== undefined ? { testFiles: riskRequest.testFiles } : {}),
       },
+      ...(input.assetHashes !== undefined ? { assetHashes: input.assetHashes } : {}),
     });
 
     // Actual test coverage versus the structurally high-risk set. `testCoverage`
     // starts from the executed tests themselves, so a high-risk file is covered
     // only when a real executed test reaches it through resolved imports.
-    const reachable = testCoverage(input.graph, executedTests);
+    const reachable = testCoverage(input.graph, executedTests, input.assetHashes);
     const highRiskFiles = plan.rows.filter((row) => row.level === 'high').map((row) => row.file);
     const coveredHighRisk = highRiskFiles.filter((file) => reachable.has(file));
     const uncoveredHighRisk = highRiskFiles.filter((file) => !reachable.has(file));
@@ -140,7 +155,9 @@ export function verdictForTask(input: {
     };
   }
 
-  const level = input.policy.minimum === 'T1' && input.evidence?.ok && blast.uncovered.length === 0 ? 'T1' : input.evidence?.ok ? 'T0' : 'none';
+  const level = input.policy.minimum === 'T1' && input.evidence?.ok && blast.uncovered.length === 0 && (input.ownershipIssues ?? []).length === 0
+    ? 'T1'
+    : input.evidence?.ok ? 'T0' : 'none';
   return {
     taskId: input.task.id,
     status: reasons.length === 0 ? 'done' : 'blocked',
@@ -153,6 +170,7 @@ export function verdictForTask(input: {
     policy: input.policy,
     caveats: input.graph.caveats,
     reasons,
+    ...(input.ownership !== undefined ? { ownership: input.ownership } : {}),
     ...(structure !== undefined ? { structure } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
   };

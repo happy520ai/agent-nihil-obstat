@@ -11,7 +11,6 @@ import { MCP_TOOL_COUNT, MCP_TOOL_NAMES } from '../../src/clients/types.ts';
 
 async function fixture(t: { after(callback: () => void | Promise<void>): void }, options: { appScript?: string; taskTitle?: string } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'ano-dashboard-resource-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, '.pm'), { recursive: true });
   await writeFile(join(root, '.pm', 'tasks.json'), JSON.stringify({ seq: 2, tasks: [
     { id: 'T-UI', title: options.taskTitle ?? 'Resource dashboard', status: 'in_progress', type: 'feature', priority: 'P1', milestone: 'M25', author: 'Ada', files: ['src/surface/dashboard-mcp.ts'], steps: [{ text: 'bridge', done: true }], created: '2026-11-30T08:00:00.000Z', updated: '2026-11-30T10:00:00.000Z', started_at: '2026-11-30T08:30:00.000Z', verification: '', result_note: '' },
@@ -24,7 +23,7 @@ async function fixture(t: { after(callback: () => void | Promise<void>): void },
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'dashboard-test', version: '1.0.0' });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  t.after(async () => { await Promise.all([client.close(), server.close()]); });
+  t.after(async () => { await client.close(); await server.close(); await rm(root, { recursive: true, force: true }); });
   return { root, client };
 }
 

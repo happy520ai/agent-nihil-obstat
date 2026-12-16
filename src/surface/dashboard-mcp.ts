@@ -9,6 +9,7 @@ import { DASHBOARD_FILTER_KEYS, parseDashboardFilters } from './dashboard-filter
 import { renderDashboardApp } from './dashboard-app-ui.ts';
 import { resolveRoot } from '../connect/paths.ts';
 import { DashboardObservability, type DashboardOperationSample } from './dashboard-observability.ts';
+import { DashboardOperationStore } from './dashboard-operation-store.ts';
 
 export const DASHBOARD_APP_URI = 'ui://ano-dashboard/dashboard.html';
 export const DASHBOARD_CURRENT_URI = 'ano://dashboard/current';
@@ -24,6 +25,8 @@ export interface DashboardResourceServerOptions {
   observability?: DashboardObservability;
   /** Test hook: when supplied, the current shared dashboard UI renders a temporary project snapshot. */
   appScript?: string;
+  /** Optional persistence sink for versioned operation telemetry. */
+  operationStore?: DashboardOperationStore;
 }
 
 export function resolveDashboardRoot(input?: string): string {
@@ -64,8 +67,11 @@ function appHtmlFor(root: string, clientScript: string): string {
 /** A companion MCP server with UI/data resources and zero tools. */
 export function createDashboardResourceServer(options: DashboardResourceServerOptions = {}): McpServer {
   const root = resolveDashboardRoot(options.root);
-  const observability = options.observability ?? new DashboardObservability();
+  const operationStore = options.operationStore ?? new DashboardOperationStore(root);
+  const observability = options.observability ?? new DashboardObservability(() => performance.now(), () => new Date().toISOString(), operationStore);
   const server = new McpServer({ name: 'ano-dashboard-ui', version: '0.1.0' }, { capabilities: { tools: {}, resources: {} } });
+  const closeServer = server.close.bind(server);
+  server.close = async () => { await closeServer(); await operationStore.settled(); };
   server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [] }));
   const clientScript = options.appScript ?? appHtmlClientScript();
   const readAppHtml = () => appHtmlFor(root, clientScript);
@@ -81,8 +87,18 @@ export function createDashboardResourceServer(options: DashboardResourceServerOp
       const measured = { ...snapshot, projectionDurationMs: performance.now() - startedAt };
       return observability.measure('dashboard-current', () => ({ contents: [jsonContent(DASHBOARD_CURRENT_URI, measured)] }));
     }
-    if (request.params.uri === DASHBOARD_OPERATIONS_URI) {
-      return observability.measure('dashboard-operations', () => ({ contents: [jsonContent(DASHBOARD_OPERATIONS_URI, observability.snapshot())] }));
+    if (uri.protocol === 'ano:' && uri.hostname === 'dashboard' && uri.pathname === '/operations') {
+      // Default stays v1 for field compatibility; v2 is bounded and explicitly requested.
+      const params = uri.searchParams;
+      for (const key of params.keys()) if (key !== 'schema' && key !== 'limit') throw new Error('Unknown dashboard operations option');
+      for (const key of ['schema', 'limit']) if (params.getAll(key).length > 1) throw new Error('Duplicate dashboard operations option');
+      const schema = params.get('schema');
+      if (schema !== null && schema !== 'v2') throw new Error('Unsupported dashboard operations schema');
+      const rawLimit = params.get('limit');
+      const limit = rawLimit === null ? 100 : Number(rawLimit);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new Error('Dashboard operations limit is out of range');
+      const versioned = schema === 'v2';
+      return observability.measure('dashboard-operations', () => ({ contents: [jsonContent(DASHBOARD_OPERATIONS_URI, versioned ? observability.snapshotV2(limit) : observability.snapshot())] }));
     }
     if (uri.protocol === 'ano:' && uri.hostname === 'dashboard' && uri.pathname === '/snapshot') {
       const startedAt = performance.now();

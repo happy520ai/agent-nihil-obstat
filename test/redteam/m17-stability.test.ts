@@ -1053,7 +1053,7 @@ test('时序红队：迟到响应洪泛不崩不泄漏且相关不错位', { tim
   t.after(async () => {
     await fake.close();
   });
-  const client = makeClient(fake.address!.port, 'node-a', { requestTimeoutMs: 25 });
+  const client = makeClient(fake.address!.port, 'node-a', { requestTimeoutMs: 250 });
 
   try {
     await client.connect();

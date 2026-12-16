@@ -1,10 +1,23 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { withFileLockSync } from '../core/lock.ts';
 import { canonicalJson, hashEvent, type LedgerEvent } from './event.ts';
-import type { ReplayResult } from './replay.ts';
+
+interface ReplaySegmentLike {
+  readonly name: string;
+  readonly events: readonly LedgerEvent[];
+  readonly rawEventLines: readonly Buffer[];
+  readonly committedBytes: number;
+  readonly rawSha256: string;
+}
+
+interface ReplayResult {
+  readonly segments: readonly ReplaySegmentLike[];
+  readonly entries: ReadonlyArray<{ readonly event: LedgerEvent; readonly segment: string }>;
+  readonly rawEventsById: ReadonlyMap<string, Buffer>;
+}
 
 export const LEDGER_SOURCE_PAGE_DEFAULT_BYTES = 16_384;
 export const LEDGER_SOURCE_PAGE_MIN_BYTES = 128;
@@ -156,23 +169,37 @@ function sourceScopeHash(scope: ReturnType<typeof scopeDescriptor>, taskIds: rea
   return sha256(canonicalJson({ ...scope, missing_task_ids: missingTaskIds, task_ids: taskIds, session_ids: sessionIds }));
 }
 
+function readExistingCursorKey(keyPath: string): Buffer | null {
+  let stat;
+  try {
+    stat = lstatSync(keyPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Ledger source cursor key must be a regular file');
+  const stored = readFileSync(keyPath);
+  if (stored.length !== 32) throw new Error('Ledger source cursor key has an invalid length');
+  return stored;
+}
+
 export function ledgerSourceCursorKey(root: string): Buffer {
   const directory = join(resolve(root), '.ano', 'cache');
+  const keyPath = join(directory, '.source-read.cursor-key');
+  // Fast path: once created atomically, the cursor key is immutable, so avoid
+  // taking the cross-process lock on every read.
+  const cached = readExistingCursorKey(keyPath);
+  if (cached !== null) return cached;
   mkdirSync(directory, { recursive: true });
   return withFileLockSync(join(directory, '.source-read.cursor-key.lock'), () => {
-    const keyPath = join(directory, '.source-read.cursor-key');
-    if (!existsSync(keyPath)) {
-      const key = randomBytes(32);
-      const temporary = `${keyPath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
-      const fd = openSync(temporary, 'wx', 0o600);
-      try { writeFileSync(fd, key); fsyncSync(fd); } finally { closeSync(fd); }
-      renameSync(temporary, keyPath);
-    }
-    const stat = lstatSync(keyPath);
-    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Ledger source cursor key must be a regular file');
-    const stored = readFileSync(keyPath);
-    if (stored.length !== 32) throw new Error('Ledger source cursor key has an invalid length');
-    return stored;
+    const inside = readExistingCursorKey(keyPath);
+    if (inside !== null) return inside;
+    const key = randomBytes(32);
+    const temporary = `${keyPath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+    const fd = openSync(temporary, 'wx', 0o600);
+    try { writeFileSync(fd, key); fsyncSync(fd); } finally { closeSync(fd); }
+    renameSync(temporary, keyPath);
+    return readExistingCursorKey(keyPath)!;
   });
 }
 

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "milestone": "M31",
+  "description": "Resume authorized M31 closeout work while preserving original-source, host-UI, hosted-CI, and named-approval blockers.",
+  "tasks": {
+    "T-197": { "depends_on": [] },
+    "T-207": { "depends_on": [] },
+    "T-229": { "depends_on": [] },
+    "T-231": { "depends_on": ["T-197", "T-207", "T-229"] }
+  },
+  "task_specs": [
+    {
+      "id": "T-197",
+      "blocked_by": ["human-input: original lock/PID source and host timeout phase logs"]
+    },
+    {
+      "id": "T-207",
+      "blocked_by": ["host-action: ZCode restart, version 0.2.4 check, and UI verification"]
+    },
+    {
+      "id": "T-229",
+      "blocked_by": ["remote-evidence: six-leg GitHub Actions results", "human-approval: named ADR-015 O3 soak authorization"]
+    },
+    { "id": "T-231", "blocked_by": [] }
+  ],
+  "execution_policy": {
+    "open_now": [],
+    "never_auto_start": ["T-197", "T-207", "T-229"]
+  }
+}

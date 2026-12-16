@@ -2,11 +2,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { toolCatalogForProfile } from './tool-catalog.ts';
+import { isDirectInvocation } from '../core/paths.ts';
 import { readConfig } from '../core/config.ts';
 import { auditSurface, assertLegacyConnectWriteAllowed, brief, defaultRoot, explore, migrateApplySurface, migratePlanSurface, migrateReconcileSurface, note, noteRelate, noteRevise, recall, recallProbe, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface } from './service.ts';
-import { connectProject, connectionStatus, exportConnection, handoffReadiness, planConnection } from '../connect/index.ts';
+
+const loadConnect = () => import('../connect/index.ts');
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -47,7 +48,7 @@ export function createMcpServer(root = defaultRoot()): McpServer {
       // roots before state is created. Without root, use the client's cwd.
       if (tool.name === 'brief') {
         const briefInput: {
-          include_memory_context?: true; context_budget?: number; source_read?: true;
+          include_memory_context?: true; context_budget?: number; micro_protocol?: true; source_read?: true;
           source_snapshot_id?: string; source_cursor?: string; source_page_bytes?: number;
           source_task_ids?: string[]; source_all_events?: true; source_files?: string[];
           source_file?: string; source_file_snapshot_id?: string; source_file_cursor?: string;
@@ -56,6 +57,7 @@ export function createMcpServer(root = defaultRoot()): McpServer {
           source_newest_first?: boolean;
         } = {};
         if (input.include_memory_context === true) briefInput.include_memory_context = true;
+        if (input.micro_protocol === true) briefInput.micro_protocol = true;
         if (typeof input.context_budget === 'number') briefInput.context_budget = input.context_budget;
         if (input.source_read === true) briefInput.source_read = true;
         if (typeof input.source_snapshot_id === 'string') briefInput.source_snapshot_id = input.source_snapshot_id;
@@ -129,20 +131,20 @@ export function createMcpServer(root = defaultRoot()): McpServer {
         const options = typeof expectedDigest === 'string' ? { expectedDigest } : {};
         switch (operation) {
           case 'plan':
-            return result(await planConnection(projectRoot));
+            return result(await (await loadConnect()).planConnection(projectRoot));
           case 'connect': {
-            const outcome = await connectProject(projectRoot, options);
+            const outcome = await (await loadConnect()).connectProject(projectRoot, options);
             if (!outcome.report.connected) {
               return error(`track connection connect did not complete (${outcome.report.reason ?? 'source-changed'}); nothing was written.`);
             }
             return result(outcome);
           }
           case 'status':
-            return result(await connectionStatus(projectRoot));
+            return result(await (await loadConnect()).connectionStatus(projectRoot));
           case 'export':
-            return result(await exportConnection(projectRoot));
+            return result(await (await loadConnect()).exportConnection(projectRoot));
           case 'handoff':
-            return result(await handoffReadiness(projectRoot));
+            return result(await (await loadConnect()).handoffReadiness(projectRoot));
           case 'migrate_plan':
             return result(await migratePlanSurface(projectRoot));
           case 'migrate_apply':
@@ -184,4 +186,4 @@ export async function startMcpServer(): Promise<void> {
   await server.connect(new StdioServerTransport());
 }
 const invokedPath = process.argv[1];
-if (invokedPath && pathToFileURL(resolve(invokedPath)).href === import.meta.url) await startMcpServer();
+if (isDirectInvocation(invokedPath, import.meta.url)) await startMcpServer();

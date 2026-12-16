@@ -165,7 +165,24 @@ export interface TaskVerdict {
   structure?: StructureEvidence;
   /** Non-blocking structural warnings (advisory policy or non-blocking findings). */
   warnings?: string[];
+  /** Resolved ownership of the task's own file set, when it claimed one. */
+  ownership?: OwnershipResolution;
 }
+
+/**
+ * Resolved ownership of a task's own file set.
+ *
+ * `owned` are the claimed files whose bytes still match the claim; `changed`,
+ * `missing` and `outside` are the claims that no longer hold, and each of them
+ * blocks completion.
+ */
+export const ownershipSchema = z.object({
+  owned: z.array(z.string()),
+  changed: z.array(z.string()),
+  missing: z.array(z.string()),
+  outside: z.array(z.string()),
+}).strict();
+export type OwnershipResolution = z.infer<typeof ownershipSchema>;
 
 /** Stored with an evidence record; the caller-provided verdict is never trusted blindly. */
 export const storedVerificationSchema = z.object({

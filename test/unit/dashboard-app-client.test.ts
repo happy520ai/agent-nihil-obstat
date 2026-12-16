@@ -102,7 +102,10 @@ function installBrowserGlobals(): { requests: string[]; nodes: Map<string, FakeN
       if (message.method) requests.push(message.method); else requests.push(JSON.stringify(message));
       if (message.method === 'resources/read' && message.id !== undefined) {
         const uri = String(message.params?.uri ?? 'ano://dashboard/current');
-        const text = uri.endsWith('/operations') ? JSON.stringify({ operations: [] }) : snapshotText();
+        const text = uri.startsWith('ano://dashboard/operations') ? JSON.stringify({
+          schema: 'ano.dashboard-operations.v2', generatedAt: '2026-12-08T00:00:00.000Z',
+          health: { status: 'ok', recordCount: 1, storageBytes: 200, skippedBadLines: 0, writeFailures: 0, readFailures: 0 }, operations: [],
+        }) : snapshotText();
         queueMicrotask(() => listeners.forEach((listener) => listener({ source: parent, data: { jsonrpc: '2.0', id: message.id, result: { contents: [{ uri, text }] } } })));
       } else if (message.method === 'ui/initialize' && message.id !== undefined) {
         queueMicrotask(() => listeners.forEach((listener) => listener({ source: parent, data: { jsonrpc: '2.0', id: message.id, result: {
@@ -154,6 +157,7 @@ test('MCP dashboard client reads and renders a host snapshot through the resourc
     clientModule.renderDashboardSnapshot(snapshot);
     assert.match(clientModule.queryFromForm(), /status=done/u);
     await clientModule.correlateOperationLogs();
+    assert.match(nodeRegistry.get('root:[data-storage-health]')?.textContent ?? '', /持久化遥测：正常 · 恢复 1 条/u);
     await clientModule.monitorCycle();
     clientModule.scheduleMonitor();
     browser.timers.filter((timer) => timer.delay >= 3000).forEach((timer) => timer.run());
@@ -184,4 +188,32 @@ test('MCP dashboard client reads and renders a host snapshot through the resourc
     nodeRegistry.get('root:[data-dashboard-filters]')!.handlers.get('change')?.({ target: { name: 'granularity' } });
     assert.equal(period.value, '');
   } finally { browser.restore(); }
+});
+
+test('operation cursor resets when the server run changes and ignores empty reads', async () => {
+  if (!clientModule) {
+    const browser = installBrowserGlobals();
+    try { clientModule = await import('../../src/surface/dashboard-app-client.ts'); }
+    finally { browser.restore(); }
+  }
+  const sample = (id: number, runId: string) => ({
+    id, runId, operation: 'dashboard-current' as const, startedAt: '2026-12-08T00:00:00.000Z',
+    durationMs: 1, bytes: 10, taskCount: 1, status: 'success' as const,
+  });
+  const firstRun = clientModule!.correlateOperationCursor([sample(2, 'run-a'), sample(1, 'run-a')], { runId: undefined, sequence: 0 });
+  assert.deepEqual(firstRun.unseen.map((entry) => entry.id), [1, 2]);
+  assert.deepEqual(firstRun.cursor, { runId: 'run-a', sequence: 2 });
+
+  const sameRun = clientModule!.correlateOperationCursor([sample(3, 'run-a'), sample(2, 'run-a')], firstRun.cursor);
+  assert.deepEqual(sameRun.unseen.map((entry) => entry.id), [3]);
+  assert.deepEqual(sameRun.cursor, { runId: 'run-a', sequence: 3 });
+
+  // A new server process starts ids over at one; the previous sequence must not hide them.
+  const restarted = clientModule!.correlateOperationCursor([sample(2, 'run-b'), sample(1, 'run-b')], sameRun.cursor);
+  assert.deepEqual(restarted.unseen.map((entry) => entry.id), [1, 2]);
+  assert.deepEqual(restarted.cursor, { runId: 'run-b', sequence: 2 });
+
+  const empty = clientModule!.correlateOperationCursor([], restarted.cursor);
+  assert.deepEqual(empty.unseen, []);
+  assert.deepEqual(empty.cursor, restarted.cursor);
 });

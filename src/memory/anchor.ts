@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { GraphSnapshot } from '../structure/types.ts';
+
+interface AnchorGraphSnapshot {
+  readonly symbols: readonly AnchorSymbol[];
+}
 
 /**
  * Anchor relocation has three decreasing-confidence levels:
@@ -18,6 +21,10 @@ export interface MemoryAnchor {
   readonly contentFragmentHash?: string;
   /** Internal relocation material; optional and not required by the tool schema. */
   readonly contentFragment?: string;
+  /** S2-02 dual-lock content binding: file content SHA-256 at anchor time. */
+  readonly fileSha256?: string;
+  /** S2-02 dual-lock structural binding: graph revision at anchor time. */
+  readonly graphRevision?: string;
 }
 
 export interface AnchorSymbol {
@@ -38,6 +45,10 @@ export interface AnchorSource {
    * `stale` so an outdated symbol hit never masquerades as fresh evidence.
    */
   readonly symbolFreshness?: AnchorSymbolFreshness;
+  /** Optional current graph revision for immediate revision drift checks. */
+  readonly currentGraphRevision?: string;
+  /** Optional file SHA-256 reader; falls back to `sha256(readFile(file))`. */
+  fileSha256?(file: string): string | undefined;
 }
 
 /** Graph freshness projected onto the symbol table. */
@@ -46,9 +57,34 @@ export type AnchorSymbolFreshness = 'fresh' | 'stale' | 'degraded' | 'unknown';
 export type AnchorResolution =
   | { readonly status: 'exact'; readonly level: 1; readonly file: string; readonly symbol: AnchorSymbol; readonly anchor: MemoryAnchor }
   | { readonly status: 'relocated'; readonly level: 2 | 3; readonly file: string; readonly symbol?: AnchorSymbol; readonly anchor: MemoryAnchor; readonly reason: 'renamed-symbol-id' | 'fragment-match' | 'file-hash-match' }
-  | { readonly status: 'stale'; readonly level: 0; readonly file: string | null; readonly anchor: MemoryAnchor; readonly reason: 'file-missing' | 'relocation-failed' | 'insufficient-anchor-evidence' | 'stale-symbol-table' };
+  | { readonly status: 'stale'; readonly level: 0; readonly file: string | null; readonly anchor: MemoryAnchor; readonly reason: 'file-missing' | 'relocation-failed' | 'insufficient-anchor-evidence' | 'stale-symbol-table' | 'file-hash-drift' | 'graph-revision-drift' };
 
 export function resolveAnchor(anchor: MemoryAnchor, source: AnchorSource): AnchorResolution {
+  // Dual-lock content fingerprint check runs first: if the bound file bytes
+  // drifted or vanished, the anchor is immediately stale regardless of symbol names.
+  if (anchor.fileSha256 !== undefined) {
+    const currentHash = source.fileSha256?.(anchor.file) ?? (() => {
+      const text = source.readFile(anchor.file);
+      return text === undefined ? undefined : sha256(text);
+    })();
+    if (currentHash === undefined) {
+      return { status: 'stale', level: 0, file: null, anchor, reason: 'file-missing' };
+    }
+    if (currentHash !== anchor.fileSha256) {
+      return { status: 'stale', level: 0, file: anchor.file, anchor, reason: 'file-hash-drift' };
+    }
+  }
+
+  if (
+    anchor.fileSha256 === undefined
+    && anchor.graphRevision !== undefined
+    && source.currentGraphRevision !== undefined
+    && anchor.graphRevision !== source.currentGraphRevision
+    && !anchor.contentFragmentHash
+  ) {
+    return { status: 'stale', level: 0, file: anchor.file, anchor, reason: 'graph-revision-drift' };
+  }
+
   const symbolTableFresh = source.symbolFreshness === undefined || source.symbolFreshness === 'fresh';
 
   if (symbolTableFresh && anchor.symbolId) {
@@ -86,7 +122,7 @@ export function resolveAnchor(anchor: MemoryAnchor, source: AnchorSource): Ancho
 
 /** Build a source from a structure snapshot plus a project-relative file reader. */
 export function anchorSourceFromGraph(
-  snapshot: Pick<GraphSnapshot, 'symbols'>,
+  snapshot: AnchorGraphSnapshot,
   readFile: (file: string) => string | undefined,
   symbolFreshness?: AnchorSymbolFreshness,
 ): AnchorSource {
@@ -116,6 +152,24 @@ export function anchorSourceFromFileSystem(root: string, symbols: readonly Ancho
       try { return readFileSync(join(root, file), 'utf8'); } catch { return undefined; }
     },
     ...(symbolFreshness === undefined ? {} : { symbolFreshness }),
+  };
+}
+
+export function bindAnchorFingerprint(
+  anchor: MemoryAnchor,
+  root: string,
+  graphRevision?: string,
+): MemoryAnchor {
+  let fileSha256: string | undefined;
+  try {
+    fileSha256 = sha256(readFileSync(join(root, anchor.file), 'utf8'));
+  } catch {
+    fileSha256 = undefined;
+  }
+  return {
+    ...anchor,
+    ...(fileSha256 === undefined ? {} : { fileSha256 }),
+    ...(graphRevision === undefined ? {} : { graphRevision }),
   };
 }
 

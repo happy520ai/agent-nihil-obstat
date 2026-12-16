@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareHlc } from '../core/hlc.ts';
-import { eventChain, hashEvent, type LedgerEvent } from './event.ts';
-import { listSegmentFiles, scanSegment, truncateSegmentFile } from './append.ts';
-import { LedgerIntegrityError, type ViewReplayEntry } from './views.ts';
+import { eventChain, hashEvent, LedgerIntegrityError, type LedgerEvent, type ViewReplayEntry } from './event.ts';
+import { DEFAULT_SEGMENT_STREAM_CHUNK_BYTES, listSegmentFiles, scanSegment, scanSegmentFile, truncateSegmentFile } from './append.ts';
+import { ARCHIVE_DIR_NAME, listArchivedSegmentNames, readArchivedSegmentBytes } from './checkpoint.ts';
 
 export interface SegmentReplay {
   name: string;
@@ -49,7 +49,7 @@ export interface ReplaySnapshot {
 
 function fileHash(path: string): string {
   const hash = createHash('sha256');
-  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const buffer = Buffer.allocUnsafe(DEFAULT_SEGMENT_STREAM_CHUNK_BYTES);
   const fd = openSync(path, 'r');
   try {
     let length: number;
@@ -60,11 +60,19 @@ function fileHash(path: string): string {
 
 /** Recheck actual bytes while holding the writer lock; size/mtime are not integrity proofs. */
 export function replaySnapshotMatches(directory: string, snapshot: ReplaySnapshot): boolean {
-  const names = listSegmentFiles(directory);
-  if (names.length !== snapshot.fileHashes.size) return false;
+  const liveNames = listSegmentFiles(directory);
+  const archivedNames = listArchivedSegmentNames(directory);
+  const liveSet = new Set(liveNames);
+  for (const archived of archivedNames) {
+    if (liveSet.has(archived)) return false;
+  }
+  if (liveNames.length + archivedNames.length !== snapshot.fileHashes.size) return false;
   try {
-    for (const name of names) {
+    for (const name of liveNames) {
       if (snapshot.fileHashes.get(name) !== fileHash(join(directory, name))) return false;
+    }
+    for (const name of archivedNames) {
+      if (snapshot.fileHashes.get(name) !== fileHash(join(directory, ARCHIVE_DIR_NAME, `${name}.gz`))) return false;
     }
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') return false;
@@ -73,14 +81,13 @@ export function replaySnapshotMatches(directory: string, snapshot: ReplaySnapsho
   return true;
 }
 
-/** Inspect cached bytes without allocating another whole-segment buffer. */
+/** Inspect cached bytes in 64 KiB chunks without allocating whole-segment or tail buffers. */
 function inspectCachedSegment(path: string, cached: SegmentReplay): {
-  hash: string; prefixHash: ReturnType<typeof createHash>; tail: Buffer; bytes: number;
+  hash: string; prefixHash: ReturnType<typeof createHash>; bytes: number;
 } {
   const prefixHash = createHash('sha256');
   let full: ReturnType<typeof createHash> | undefined;
-  const tails: Buffer[] = [];
-  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const buffer = Buffer.allocUnsafe(DEFAULT_SEGMENT_STREAM_CHUNK_BYTES);
   const fd = openSync(path, 'r');
   let bytes = 0;
   try {
@@ -93,13 +100,12 @@ function inspectCachedSegment(path: string, cached: SegmentReplay): {
         const tail = chunk.subarray(prefixBytes);
         full ??= prefixHash.copy();
         full.update(tail);
-        tails.push(Buffer.from(tail));
       }
       bytes += length;
     }
   } finally { closeSync(fd); }
   const hash = (full ?? prefixHash.copy()).digest('hex');
-  return { hash, prefixHash, tail: Buffer.concat(tails), bytes };
+  return { hash, prefixHash, bytes };
 }
 
 const observedPath = /^[^/\\]+\.jsonl$/u;
@@ -140,10 +146,44 @@ export function replayLedger(directory: string, options: ReplayOptions = {}): Re
 /** Parse outside the shared lock, then validate this snapshot before installing its views. */
 export function prepareReplaySnapshot(directory: string, options: ReplayOptions = {}): ReplaySnapshot {
   const names = listSegmentFiles(directory);
+  const liveSet = new Set(names);
+  const archivedNames = listArchivedSegmentNames(directory);
   const segments: SegmentReplay[] = [];
   const fileHashes = new Map<string, string>();
   const previous = new Map(options.previous?.replay.segments.map((segment) => [segment.name, segment]));
   const heads = new Map<string, string>();
+
+  for (const name of archivedNames) {
+    if (liveSet.has(name)) {
+      throw new LedgerIntegrityError(`Duplicate live and archived segment ${name}`);
+    }
+    const archivePath = join(directory, ARCHIVE_DIR_NAME, `${name}.gz`);
+    const cached = previous.get(name);
+    if (cached && fileHash(archivePath) === options.previous?.fileHashes.get(name)) {
+      segments.push(cached);
+      fileHashes.set(name, options.previous!.fileHashes.get(name)!);
+      const head = cached.events[0];
+      if (head) heads.set(name, hashEvent(head));
+      continue;
+    }
+    const { bytes, fileSha256, archiveSha256 } = readArchivedSegmentBytes(archivePath);
+    const scanned = scanSegment(bytes);
+    if (scanned.ignoredTail || !eventChain(scanned.events)) {
+      throw new LedgerIntegrityError(`Invalid archived segment ${name}`);
+    }
+    fileHashes.set(name, archiveSha256);
+    const head = scanned.events[0];
+    if (head) heads.set(name, hashEvent(head));
+    segments.push({
+      name,
+      events: scanned.events,
+      rawEventLines: scanned.rawEventLines,
+      rawSha256: fileSha256,
+      ignoredTail: false,
+      committedBytes: scanned.committedBytes,
+      bytes: bytes.length,
+    });
+  }
 
   for (const name of names) {
     const path = join(directory, name);
@@ -157,14 +197,17 @@ export function prepareReplaySnapshot(directory: string, options: ReplayOptions 
       continue;
     }
     // Reuse parsed events only when their exact committed prefix still hashes
-    // identically. Normal appends allocate and parse only the new suffix.
+    // identically. Normal appends stream and parse only the new suffix.
     const prefix = cached && inspected && inspected.bytes >= cached.committedBytes
       && inspected.prefixHash.copy().digest('hex') === cached.rawSha256 ? cached : undefined;
-    const bytes = prefix ? inspected!.tail : readFileSync(path);
     let scanned;
     let committedHash: string;
+    let totalBytes: number;
+    let fullFileSha256: string;
     try {
-      const tail = scanSegment(bytes);
+      const tail = prefix
+        ? scanSegmentFile(path, { startOffset: prefix.committedBytes, prefixSha256: inspected!.prefixHash })
+        : scanSegmentFile(path);
       if (!eventChain(tail.events, prefix?.events.length ? hashEvent(prefix.events.at(-1)!) : undefined)) {
         throw new LedgerIntegrityError(`Invalid hash chain in segment ${name}`);
       }
@@ -174,13 +217,14 @@ export function prepareReplaySnapshot(directory: string, options: ReplayOptions 
         committedBytes: prefix.committedBytes + tail.committedBytes,
         ignoredTail: tail.ignoredTail,
       } : tail;
-      committedHash = (prefix ? inspected!.prefixHash : createHash('sha256'))
-        .update(bytes.subarray(0, tail.committedBytes)).digest('hex');
+      committedHash = tail.committedSha256;
+      totalBytes = prefix ? inspected!.bytes : tail.bytesRead;
+      fullFileSha256 = prefix ? inspected!.hash : tail.fileSha256;
     } catch (error) {
       if (error instanceof LedgerIntegrityError) throw new LedgerIntegrityError(`${error.message} (segment ${name})`);
       throw error;
     }
-    fileHashes.set(name, prefix ? inspected!.hash : createHash('sha256').update(bytes).digest('hex'));
+    fileHashes.set(name, fullFileSha256);
     const head = scanned.events[0];
     if (head) heads.set(name, hashEvent(head));
     segments.push({
@@ -190,7 +234,7 @@ export function prepareReplaySnapshot(directory: string, options: ReplayOptions 
       rawSha256: committedHash,
       ignoredTail: scanned.ignoredTail,
       committedBytes: scanned.committedBytes,
-      bytes: prefix ? inspected!.bytes : bytes.length,
+      bytes: totalBytes,
     });
   }
 

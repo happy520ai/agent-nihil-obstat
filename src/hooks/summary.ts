@@ -1,40 +1,10 @@
-import { canonicalJson } from '../ledger/event.ts';
+import { canonicalJson } from '../core/canonical.ts';
 import { noteSurface } from '../surface/memory.ts';
 import type { Ledger } from '../ledger/ledger.ts';
+import type { SessionSummary, SessionSummaryTask, SessionSummaryVerify } from '../memory/session-continuity.ts';
+import { MemoryStagingStore, type QuarantinedRecord, type StagedProposal } from '../memory/staging-store.ts';
 
-/** Mechanical session summary: metadata only, never transcript or model prose. */
-export interface SessionSummary {
-  readonly host_session_id: string;
-  readonly client: string;
-  readonly source: 'hook:auto';
-  readonly started_at: string | null;
-  readonly ended_at: string;
-  readonly head_before: string | null;
-  readonly head_after: string | null;
-  readonly files_changed: readonly string[];
-  readonly files_changed_count: number;
-  readonly tasks: readonly SessionSummaryTask[];
-  readonly tasks_count: number;
-  readonly verifies: readonly SessionSummaryVerify[];
-  readonly notes_recorded: Readonly<Record<'decision' | 'pitfall' | 'memory', number>>;
-  readonly pre_tool: Readonly<Record<'allow' | 'ask' | 'deny' | 'degraded', number>>;
-  readonly unmet_checks: readonly string[];
-  readonly interrupted: boolean;
-  readonly untrusted: true;
-}
-
-export interface SessionSummaryTask {
-  readonly id: string;
-  readonly from: string;
-  readonly to: string;
-  readonly checkpoint: boolean;
-}
-
-export interface SessionSummaryVerify {
-  readonly task: string;
-  readonly ok: boolean;
-  readonly evidence_id: string | null;
-}
+export type { SessionSummary, SessionSummaryTask, SessionSummaryVerify };
 
 export interface SessionStartedForSummary {
   readonly host_session_id: string;
@@ -138,4 +108,61 @@ export function nextSessionSummarySeq(ledger: Ledger, hostSessionId: string): nu
     }
   }
   return count + 1;
+}
+
+export interface HookProposalExtractionResult {
+  readonly staged: readonly StagedProposal[];
+  readonly quarantined: readonly QuarantinedRecord[];
+}
+
+/**
+ * S3-04: extract bounded `hook:auto` candidates into Zone 2 TTL `PROPOSAL`
+ * staging only. Never writes authoritative ledger facts (`memory.revised` or
+ * `CURRENT_FACT`).
+ */
+export function stageHookProposalCandidates(
+  root: string,
+  summary: SessionSummary,
+  options: { readonly ttlMs?: number; readonly nowMs?: number } = {},
+): HookProposalExtractionResult {
+  const store = MemoryStagingStore.open(root);
+  const staged: StagedProposal[] = [];
+  const quarantined: QuarantinedRecord[] = [];
+  try {
+    if (summary.files_changed_count > 0) {
+      const sampleFile = summary.files_changed[0];
+      const out = store.stageProposal(
+        {
+          factKey: `hook.session.${summary.host_session_id}.touched`,
+          kind: 'memory',
+          text: `Session ${summary.host_session_id} modified ${summary.files_changed_count} file(s): ${summary.files_changed.slice(0, 5).join(', ')}`,
+          ...(sampleFile ? { anchor: { file: sampleFile } } : {}),
+          sourceTag: 'hook:auto:precompact',
+          confidence: 0.55,
+          confidenceBasis: 'hook_mechanical_summary',
+        },
+        options,
+      );
+      if (out.accepted) staged.push(out.proposal);
+      else quarantined.push(out.quarantined);
+    }
+    if (summary.unmet_checks.length > 0) {
+      const out = store.stageProposal(
+        {
+          factKey: `hook.session.${summary.host_session_id}.unmet`,
+          kind: 'pitfall',
+          text: `Unmet closeout checks detected: ${summary.unmet_checks.join('; ')}`,
+          sourceTag: 'hook:auto:precompact',
+          confidence: 0.85,
+          confidenceBasis: 'hook_mechanical_summary',
+        },
+        options,
+      );
+      if (out.accepted) staged.push(out.proposal);
+      else quarantined.push(out.quarantined);
+    }
+    return { staged, quarantined };
+  } finally {
+    store.close();
+  }
 }

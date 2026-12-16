@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-12T17:51:07.831Z",
+  "baselineS0": {
+    "scale10kReplayMs": 123.113,
+    "scale10kBriefColdMs": 1643.512,
+    "lexicalRecallAt5": 0.3333
+  },
+  "postEvolution": {
+    "scale10kStreamingReplayMs": 115.992,
+    "scale10kCheckpointFastOpenMs": 5.37,
+    "scale10kTasksLoaded": 4,
+    "scale10kDigestMatches": true,
+    "hybridRrfRecallAt5": 1,
+    "hybridRrfForbiddenLeaks": 0,
+    "briefFullBytes": 108839,
+    "briefMicroProtocolBytes": 1840,
+    "briefByteReductionPct": 98.31
+  }
+}

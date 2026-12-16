@@ -66,7 +66,13 @@ export interface GraphEdge {
   kind: EdgeKind;
   provenance: EdgeProvenance;
   importedNames: string[];
-  label?: 'barrel_wildcard' | 'conditional_import' | 'lazy_import' | 'dynamic_import' | 'sideEffect' | 'unresolved' | 'depth_limit' | 'namespace_import' | 'require' | undefined;
+  label?: 'barrel_wildcard' | 'conditional_import' | 'lazy_import' | 'dynamic_import' | 'sideEffect' | 'unresolved' | 'depth_limit' | 'namespace_import' | 'require' | 'asset_read' | undefined;
+  /**
+   * Expected SHA-256 for an `asset_read` edge. The Gate only counts the asset
+   * as covered when the file's current content hash still equals this value,
+   * so an assertion can never cover bytes it did not verify.
+   */
+  assetSha256?: string;
 }
 
 /**

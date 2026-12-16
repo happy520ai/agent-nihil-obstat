@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hlc } from '../core/hlc.ts';
@@ -10,11 +10,23 @@ import type { ResolvedProjectScan } from '../core/project-scan.ts';
 import { withFileLock, type LockOptions } from '../core/lock.ts';
 import { assertProjectPath } from '../core/paths.ts';
 import { ulid } from '../core/ulid.ts';
+import { resolveOwnedFiles } from '../core/owned-files.ts';
 import { hashEvent, lastHash, ledgerEventSchema, type LedgerEvent } from './event.ts';
 import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './payloads.ts';
 import { encodeBatch, encodeEvents } from './segment.ts';
 import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, truncateSegmentFile } from './append.ts';
 import { prepareReplaySnapshot, replayLedger, replaySnapshotMatches, type ReplayResult, type ReplaySnapshot } from './replay.ts';
+import {
+  CHECKPOINT_FILENAME,
+  archiveColdSegments,
+  buildLedgerCheckpoint,
+  listArchivedSegmentNames,
+  readVerifiedCheckpoint,
+  verifyCheckpointAgainstDisk,
+  writeLedgerCheckpoint,
+  type ArchivedSegmentRecord,
+  type LedgerCheckpoint,
+} from './checkpoint.ts';
 import { ledgerSourceCursorKey, readLedgerSourcePage, type LedgerSourceReadPage, type LedgerSourceReadRequest } from './source-read.ts';
 import {
   assertLeaseId,
@@ -33,7 +45,7 @@ import {
   type ReleaseLeaseOptions,
   type RunLease,
 } from './lease.ts';
-import { IdempotencyConflictError, LedgerIntegrityError, applyEventToDb, canonicalForEvent, findIdempotency, initViews, isTaskStatus, listEvidence as listEvidenceRows, prepareViewSync, readAuditFinding, readAuditFindings, readAuditRuns, readEvidence, readEventById, readNote, readNotes, readReadinessAttestation, readReadinessAttestations, readReadinessEvidence, readReadinessEvidenceList, readReleaseApproval, readReleaseApprovals, readReleaseVerdict, readReleaseVerdicts, readRunLease, readRunLeases, readTask, readTaskCreatedEventId, readTaskCreationCanonical, readTasks, recordViewAppend, syncViews } from './views.ts';
+import { IdempotencyConflictError, LedgerIntegrityError, applyEventToDb, canonicalForEvent, findIdempotency, initViews, isTaskStatus, listEvidence as listEvidenceRows, prepareViewSync, readAuditFinding, readAuditFindings, readAuditRuns, readEvidence, readEventById, readNote, readNotes, readReadinessAttestation, readReadinessAttestations, readReadinessEvidence, readReadinessEvidenceList, readReleaseApproval, readReleaseApprovals, readReleaseVerdict, readReleaseVerdicts, readRunLease, readRunLeases, readTask, readTaskCreatedEventId, readTaskCreationCanonical, readTasks, recordViewAppend, syncViews, viewDigest } from './views.ts';
 import type { LedgerAuditFinding, LedgerAuditRun, LedgerNote, LedgerReadinessAttestation, LedgerReadinessEvidence, LedgerReleaseApproval, LedgerReleaseVerdict, ViewReplayEntry, ViewSyncPrepared } from './views.ts';
 
 export { LeaseExpiredError, LeaseHeldError, LeaseMismatchError, LeaseUnknownError } from './lease.ts';
@@ -55,7 +67,16 @@ function transientLockError(error: unknown): boolean {
 async function waitForLockRetry(attempt: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, Math.min(5 + attempt * 5, 100)));
 }
-export interface LedgerTask { id: string; status: TaskStatus; declaredFiles: string[]; title?: string; verdict?: unknown; evidenceIds?: string[]; originalStatus?: string; verified?: boolean; migrationWarning?: string }
+/**
+ * A file the task owns, with the content hash it had when the task claimed it.
+ *
+ * The Gate uses the owned set instead of the whole work tree's dirty files, so
+ * one task's verdict is not polluted by another session's changes. The hash is
+ * what makes the claim checkable: an owned file whose bytes changed since the
+ * claim is no longer owned.
+ */
+export interface LedgerOwnedFile { path: string; sha256: string }
+export interface LedgerTask { id: string; status: TaskStatus; declaredFiles: string[]; ownedFiles?: LedgerOwnedFile[]; title?: string; verdict?: unknown; evidenceIds?: string[]; originalStatus?: string; verified?: boolean; migrationWarning?: string }
 export interface LedgerEvidence { id: string; taskId: string; evidence: Record<string, unknown>; testFiles: string[] }
 export interface LedgerOpenOptions { actor?: string; sessionId?: string; clock?: () => number; lockTimeoutMs?: number; lockStaleAfterMs?: number }
 
@@ -71,7 +92,7 @@ let replayCache: { directory: string; snapshot: ReplaySnapshot; views?: ViewSync
 export interface LedgerAppendInput { kind: LedgerEvent['kind']; payload: Record<string, unknown> }
 export interface LedgerAppendResult { event?: LedgerEvent; duplicate: boolean }
 export interface LedgerCreateTaskResult extends LedgerAppendResult { task: LedgerTask }
-export interface LedgerUpdatePatch { status?: TaskStatus; verdict?: unknown }
+export interface LedgerUpdatePatch { status?: TaskStatus; verdict?: unknown; ownedFiles?: LedgerOwnedFile[] }
 export { IdempotencyConflictError, LedgerIntegrityError } from './views.ts';
 export type { LedgerAuditFinding, LedgerAuditRun, LedgerNote, LedgerReadinessAttestation, LedgerReadinessEvidence, LedgerReleaseApproval, LedgerReleaseVerdict } from './views.ts';
 
@@ -426,6 +447,7 @@ export class Ledger {
   readonly ledgerDir: string;
   readonly cacheDir: string;
   readonly viewsPath: string;
+  readonly checkpointPath: string;
   #clock: () => number;
   #hlc: Hlc;
   #segmentName: string;
@@ -450,6 +472,7 @@ export class Ledger {
     this.ledgerDir = join(this.root, '.ano', 'ledger');
     this.cacheDir = join(this.root, '.ano', 'cache');
     this.viewsPath = join(this.cacheDir, 'views.db');
+    this.checkpointPath = join(this.cacheDir, CHECKPOINT_FILENAME);
     this.#segmentName = segmentFileName(this.#now(), this.sessionId);
     this.#segmentPath = join(this.ledgerDir, this.#segmentName);
     this.#lockPath = join(this.ledgerDir, `.${sanitizeSessionId(this.sessionId)}.lock`);
@@ -463,11 +486,79 @@ export class Ledger {
   static async open(root: string, options: LedgerOpenOptions = {}): Promise<Ledger> {
     const ledger = new Ledger(root, options);
     try {
+      if (await ledger.#tryOpenFromCheckpoint()) return ledger;
       await ledger.#withLocks(() => {
         if (ledger.#replay.entries.length) ledger.#ensureViewsUnlocked();
       });
       return ledger;
     } catch (error) { ledger.close(); throw error; }
+  }
+
+  async #tryOpenFromCheckpoint(): Promise<boolean> {
+    if (!existsSync(this.viewsPath) || !existsSync(this.checkpointPath)) return false;
+    const checkpoint = readVerifiedCheckpoint(this.checkpointPath);
+    if (!checkpoint) return false;
+    return withFileLock(this.#viewsLock, async () => {
+      if (!existsSync(this.viewsPath)) return false;
+      const db = new DatabaseSync(this.viewsPath);
+      try {
+        db.exec('PRAGMA busy_timeout = 5000');
+        if (!verifyCheckpointAgainstDisk(this.ledgerDir, checkpoint, db)) {
+          db.close();
+          return false;
+        }
+        this.#db = db;
+        return true;
+      } catch {
+        db.close();
+        return false;
+      }
+    }, this.#lockOptions);
+  }
+
+  async saveCheckpoint(): Promise<LedgerCheckpoint> {
+    this.#assertOpen();
+    return this.#withLocks((snapshot) => {
+      this.#ensureViewsUnlocked();
+      this.#resyncViewsUnlocked();
+      const archived = new Set(listArchivedSegmentNames(this.ledgerDir));
+      const archivedHashes = new Map<string, string>();
+      for (const name of archived) {
+        const hash = snapshot.fileHashes.get(name);
+        if (hash) archivedHashes.set(name, hash);
+      }
+      const digest = this.#viewPreparation?.digest ?? viewDigest(snapshot.replay.entries);
+      const checkpoint = buildLedgerCheckpoint(snapshot, digest, archivedHashes, new Date(this.#now()).toISOString());
+      writeLedgerCheckpoint(this.checkpointPath, checkpoint);
+      return checkpoint;
+    });
+  }
+
+  async archiveColdSegments(segmentNames: readonly string[]): Promise<{
+    archived: ArchivedSegmentRecord[];
+    checkpoint: LedgerCheckpoint;
+  }> {
+    this.#assertOpen();
+    return this.#withLocks(() => {
+      const archived = archiveColdSegments(this.ledgerDir, segmentNames, { ownSegment: this.#segmentName });
+      replayCache = undefined;
+      const refreshed = prepareReplaySnapshot(this.ledgerDir);
+      const preparedViews = prepareViewSync(refreshed.replay.entries);
+      replayCache = { directory: this.ledgerDir, snapshot: refreshed, views: preparedViews, verified: true };
+      this.#installSnapshotUnlocked(refreshed);
+      this.#viewPreparation = preparedViews;
+      this.#ensureViewsUnlocked();
+      this.#resyncViewsUnlocked();
+      const archivedSet = new Set(listArchivedSegmentNames(this.ledgerDir));
+      const archivedHashes = new Map<string, string>();
+      for (const name of archivedSet) {
+        const hash = refreshed.fileHashes.get(name);
+        if (hash) archivedHashes.set(name, hash);
+      }
+      const checkpoint = buildLedgerCheckpoint(refreshed, preparedViews.digest, archivedHashes, new Date(this.#now()).toISOString());
+      writeLedgerCheckpoint(this.checkpointPath, checkpoint);
+      return { archived, checkpoint };
+    });
   }
 
   static async readSourcePage(root: string, request: LedgerSourceReadRequest, options: LedgerOpenOptions = {}): Promise<LedgerSourceReadPage> {
@@ -700,8 +791,19 @@ export class Ledger {
 
   async updateTask(id: string, patch: LedgerUpdatePatch, idemKey?: string): Promise<LedgerTask> {
     if (patch.status !== undefined && !isTaskStatus(patch.status)) throw new Error('Invalid task status');
-    if (patch.status === undefined && patch.verdict === undefined) throw new Error('updateTask requires status or verdict');
-    await this.append({ kind: 'task.updated', payload: { task_id: id, ...(patch.status === undefined ? {} : { status: patch.status }), ...(patch.verdict === undefined ? {} : { verdict: patch.verdict }) } }, idemKey);
+    if (patch.ownedFiles !== undefined && patch.ownedFiles.length === 0) throw new Error('ownedFiles must be a non-empty array');
+    if (patch.status === undefined && patch.verdict === undefined && patch.ownedFiles === undefined) {
+      throw new Error('updateTask requires status, verdict or ownedFiles');
+    }
+    await this.append({
+      kind: 'task.updated',
+      payload: {
+        task_id: id,
+        ...(patch.status === undefined ? {} : { status: patch.status }),
+        ...(patch.verdict === undefined ? {} : { verdict: patch.verdict }),
+        ...(patch.ownedFiles === undefined ? {} : { owned_files: patch.ownedFiles.map((file) => ({ path: file.path, sha256: file.sha256 })) }),
+      },
+    }, idemKey);
     const task = this.getTask(id);
     if (!task) throw new Error(`Unknown task: ${id}`);
     return task;
@@ -730,6 +832,21 @@ export class Ledger {
       throw new GateEvidenceError(`Gate evidence ${evidenceId} has no stored Gate verdict`);
     }
     if (task.status === 'done') return task;
+    // Reuse of a prior evidence id must not complete a task whose owned
+    // files no longer match their claims: the stored verdict was computed
+    // against the claimed bytes, and a changed, missing or escaping claim
+    // makes that verdict stale. The source fingerprint proof alone cannot
+    // see files outside the scan (build output, ignored material), so the
+    // claims are rechecked here against the current work tree.
+    if (task.ownedFiles !== undefined && task.ownedFiles.length > 0) {
+      const ownership = await resolveOwnedFiles(this.root, task.ownedFiles);
+      const stale = [...ownership.changed.map((file) => `owned file changed since it was claimed: ${file}`),
+        ...ownership.missing.map((file) => `owned file is missing: ${file}`),
+        ...ownership.outside.map((file) => `owned file is outside the project: ${file}`)];
+      if (stale.length > 0) {
+        throw new GateEvidenceError(`Gate evidence ${evidenceId} is stale: ${stale.join('; ')}; reopen and verify again`);
+      }
+    }
     return this.updateTask(id, { status: 'done', verdict }, idemKey);
   }
 

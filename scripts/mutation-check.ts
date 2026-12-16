@@ -24,7 +24,7 @@ import {
   type RunClassification,
   type SourceTreeHash,
   type TapSummary,
-} from '../test/helpers/m18-mutation-harness.ts';
+} from './lib/m18-mutation-harness.ts';
 
 /**
  * T-154 / QF-05 isolated mutation runner.

@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "description": "M29/T-220 representative orchestration task set: fixed, reproducible fixture for the local evaluation harness. All durations/costs/tokens are synthetic accounting units on a virtual clock; no real agent, network, or external cost is involved.",
+  "tasks": [
+    {
+      "id": "T-220-CORE-001",
+      "title": "Define typed benchmark schemas",
+      "base_duration_ms": 4000,
+      "base_cost": 120,
+      "base_tokens": 18000,
+      "depends_on": [],
+      "acceptance_criteria": ["schema_version pinned", "all fields typed", "zero-denominator handled"],
+      "conflict_prone": 0.05,
+      "rework_prone": 0.10,
+      "failure_prone": 0.05
+    },
+    {
+      "id": "T-220-CORE-002",
+      "title": "Implement deterministic harness",
+      "base_duration_ms": 6000,
+      "base_cost": 180,
+      "base_tokens": 24000,
+      "depends_on": ["T-220-CORE-001"],
+      "acceptance_criteria": ["same seed reproduces byte-identical metrics", "no wall clock in simulation"],
+      "mutex_group": "core",
+      "conflict_prone": 0.10,
+      "rework_prone": 0.15,
+      "failure_prone": 0.08
+    },
+    {
+      "id": "T-220-CORE-003",
+      "title": "Implement aggregator and distributions",
+      "base_duration_ms": 5000,
+      "base_cost": 150,
+      "base_tokens": 20000,
+      "depends_on": ["T-220-CORE-001"],
+      "acceptance_criteria": ["min/median/max/mean over repetitions", "run digest stable"],
+      "mutex_group": "core",
+      "conflict_prone": 0.12,
+      "rework_prone": 0.12,
+      "failure_prone": 0.06
+    },
+    {
+      "id": "T-220-CORE-004",
+      "title": "Enforce budget ceilings",
+      "base_duration_ms": 3000,
+      "base_cost": 90,
+      "base_tokens": 12000,
+      "depends_on": ["T-220-CORE-002", "T-220-CORE-003"],
+      "acceptance_criteria": ["runtime/cost/token/dispatch ceilings bounded", "violations recorded not silent"],
+      "conflict_prone": 0.05,
+      "rework_prone": 0.08,
+      "failure_prone": 0.04
+    },
+    {
+      "id": "T-220-TEST-005",
+      "title": "Fixture validation and zero-denominator tests",
+      "base_duration_ms": 3500,
+      "base_cost": 100,
+      "base_tokens": 14000,
+      "depends_on": ["T-220-CORE-001"],
+      "acceptance_criteria": ["fixture validates", "zero denominators yield null not NaN"],
+      "conflict_prone": 0.08,
+      "rework_prone": 0.10,
+      "failure_prone": 0.07
+    },
+    {
+      "id": "T-220-TEST-006",
+      "title": "Synthetic vs observed boundary tests",
+      "base_duration_ms": 2500,
+      "base_cost": 70,
+      "base_tokens": 9000,
+      "depends_on": ["T-220-TEST-005"],
+      "acceptance_criteria": ["observed records require host evidence ids", "simulation never labeled observed"],
+      "conflict_prone": 0.06,
+      "rework_prone": 0.09,
+      "failure_prone": 0.05
+    },
+    {
+      "id": "T-220-DOCS-007",
+      "title": "Write limitations and evidence notes",
+      "base_duration_ms": 2000,
+      "base_cost": 60,
+      "base_tokens": 8000,
+      "depends_on": ["T-220-CORE-004", "T-220-TEST-006"],
+      "acceptance_criteria": ["synthetic labeled synthetic", "no claim of real host measurement"],
+      "conflict_prone": 0.04,
+      "rework_prone": 0.07,
+      "failure_prone": 0.03
+    },
+    {
+      "id": "T-220-RECOV-008",
+      "title": "Recovery and rework metric case",
+      "base_duration_ms": 4500,
+      "base_cost": 130,
+      "base_tokens": 16000,
+      "depends_on": ["T-220-CORE-002"],
+      "acceptance_criteria": ["recovery counted only when retry accepted", "rework flagged on retry path"],
+      "mutex_group": "recovery",
+      "conflict_prone": 0.15,
+      "rework_prone": 0.20,
+      "failure_prone": 0.15
+    },
+    {
+      "id": "T-220-RECOV-009",
+      "title": "Conflict case under shared mutex group",
+      "base_duration_ms": 4000,
+      "base_cost": 110,
+      "base_tokens": 15000,
+      "depends_on": ["T-220-RECOV-008"],
+      "acceptance_criteria": ["mutex overlap counted as conflict", "queueing not infinite dispatch"],
+      "mutex_group": "recovery",
+      "conflict_prone": 0.18,
+      "rework_prone": 0.12,
+      "failure_prone": 0.10
+    },
+    {
+      "id": "T-220-EDGE-010",
+      "title": "Zero-denominator and empty-set edge case",
+      "base_duration_ms": 1500,
+      "base_cost": 40,
+      "base_tokens": 5000,
+      "depends_on": [],
+      "acceptance_criteria": ["empty runs report null metrics", "no division by zero"],
+      "conflict_prone": 0.00,
+      "rework_prone": 0.00,
+      "failure_prone": 0.00
+    }
+  ]
+}

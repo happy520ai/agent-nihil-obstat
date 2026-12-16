@@ -1,0 +1,7 @@
+[
+  {
+    "session_id": "sess_9a54201a-de51-4749-8d81-9675ee285755",
+    "state": "completed_local_gates",
+    "detail": "M32 T-236..T-240 implemented and locally verified (NE-only read-only scope); T-241 remains blocked on separate named human approval."
+  }
+]

@@ -266,11 +266,11 @@ function assertValidResponse(response: ReturnType<typeof anchorProbeResponseSche
 test('QUORUM scatters in parallel: elapsed tracks the slowest node, not the sum', async () => {
   const local = new FakeStore(baseRecords());
   const nodes = [
-    replica('replica-0', baseRecords(), { commitIndex: 10, latencyMs: 150 }),
-    replica('replica-1', baseRecords(), { commitIndex: 10, latencyMs: 100 }),
-    replica('replica-2', baseRecords(), { commitIndex: 10, latencyMs: 60 }),
+    replica('replica-0', baseRecords(), { commitIndex: 10, latencyMs: 240 }),
+    replica('replica-1', baseRecords(), { commitIndex: 10, latencyMs: 180 }),
+    replica('replica-2', baseRecords(), { commitIndex: 10, latencyMs: 120 }),
   ];
-  const sum = 150 + 100 + 60;
+  const sum = 240 + 180 + 120;
   const answer = await distributedProbe(request(), local, nodes, {
     mode: 'QUORUM',
     primaryCommitIndex: 10,
@@ -280,7 +280,7 @@ test('QUORUM scatters in parallel: elapsed tracks the slowest node, not the sum'
     now: AT,
     deadlineMs: 3000,
   });
-  assert.ok(answer.elapsed_ms >= 80, `expected parallel fan-out, got ${String(answer.elapsed_ms)}ms`);
+  assert.ok(answer.elapsed_ms >= 150, `expected parallel fan-out, got ${String(answer.elapsed_ms)}ms`);
   assert.ok(answer.elapsed_ms < sum * 0.75, `serial-like fan-out: ${String(answer.elapsed_ms)}ms for sum ${String(sum)}ms`);
   assert.equal(answer.metadata.mode, 'QUORUM');
   assert.equal(answer.requested_mode, 'QUORUM');

@@ -1,0 +1,496 @@
+{
+  "schema": "ano.m31-security-triage/1",
+  "generatedAt": "2026-12-10T02:45:24.373Z",
+  "source": ".ano/audit/findings.json",
+  "scope": "security",
+  "network": {
+    "requested": false,
+    "performed": false
+  },
+  "counts": {
+    "reviewed": 52,
+    "openHigh": 32,
+    "openMedium": 20,
+    "classes": {
+      "test-secret-fixture": 26,
+      "security-regression-test": 21,
+      "static-analysis-marker-or-detection-logic": 4,
+      "synthetic-analysis-fixture": 1
+    }
+  },
+  "limitations": [
+    "Only fingerprint, path, rule, status and reason are stored; no matched value or excerpt is recorded.",
+    "Path/rule classification is triage evidence, not risk acceptance or proof for unreviewed files.",
+    "Unconfirmed findings remain open; no batch acceptance was performed."
+  ],
+  "findings": [
+    {
+      "fingerprint": "3582be6e1c519deb49c6694f4e62bca77ff90d46221a0485ba3541a50299a4c7",
+      "path": "test/integration/m18-network-fuzz.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "e77b1f0a57e84163e26cca4027983e6efb0319a80479fc78da4382ed6eaf192d",
+      "path": "test/unit/cluster-policy.test.ts",
+      "rule": "danger/new-function",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "457643f44d19aed85fd756aa50cc0cd6b57376d4e8f5a72f9f85972a522002a3",
+      "path": "test/integration/readiness.test.ts",
+      "rule": "secret/aws-access-key-id",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "8bcac7908eb950419537b91e19adc83ce2c9cbfdacf4f81157fdadfec11f7017",
+      "path": "test/unit/m18-f-audit.test.ts",
+      "rule": "secret/private-key",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "6317da5ef4dc99844bb6532c912b75588f19786d166a0c2058ba8eb33af69fd6",
+      "path": "test/redteam/full-client-catalog-boundary.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "457643f44d19aed85fd756aa50cc0cd6b57376d4e8f5a72f9f85972a522002a3",
+      "path": "test/redteam/readiness-full.test.ts",
+      "rule": "secret/aws-access-key-id",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/redteam/distributed-probe-boundary.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/redteam/full-client-catalog-boundary.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "1a5d44a2dca19669d72edf4c4f1c27c4c1ca4b4408fbb17f6ce4ad452d78ddb3",
+      "path": "test/redteam/verify-evidence.test.ts",
+      "rule": "secret/aws-access-key-id",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "src/structure/extractors/ts.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Source line identifies or reports a dangerous construct to static analysis; this rule hit alone does not establish runtime execution and remains open.",
+      "classification": "static-analysis-marker-or-detection-logic"
+    },
+    {
+      "fingerprint": "21ad1d3beff2d0d6f24740c9040ccfa1bd44da42c448d47a31a0745ba09ae126",
+      "path": "test/redteam/client-adapters-boundary.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "21ad1d3beff2d0d6f24740c9040ccfa1bd44da42c448d47a31a0745ba09ae126",
+      "path": "test/redteam/client-adapters-boundary.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "457643f44d19aed85fd756aa50cc0cd6b57376d4e8f5a72f9f85972a522002a3",
+      "path": "test/redteam/readiness-evidence.test.ts",
+      "rule": "secret/aws-access-key-id",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "2a902e22857fd76abfd4bef8cc03b181900a6d83e9f47dd85aff8a41ea6daadb",
+      "path": "test/unit/audit-security.test.ts",
+      "rule": "danger/remote-pipe-shell",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "ea0b7af0eab47d7b3a9c93dce96a10511119b031e5fd2ee71ad9f8f9cada6269",
+      "path": "test/integration/tcp-connection-lifecycle.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "d1731874ac47540cbaccc5c7fc2f3c015a4d898561d4826aa906cbf4ed100a23",
+      "path": "test/m28/context-compiler.test.ts",
+      "rule": "danger/rm-rf-root",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "scripts/bench-structure-analysis.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Benchmark source creates synthetic parser input; source audit reports it and it remains open for rule-aware review.",
+      "classification": "synthetic-analysis-fixture"
+    },
+    {
+      "fingerprint": "5d854a6bcae8dbe496e7040f45d970ce74c9e89200bc2af404159dcf8425ab36",
+      "path": "test/unit/m18-f-audit.test.ts",
+      "rule": "secret/aws-secret-access-key",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "aec8084845b41a6952d46cbaa1c9b798659487ffd133796d95d05ba45d9096c2",
+      "path": "test/redteam/final-security-branches.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "21ad1d3beff2d0d6f24740c9040ccfa1bd44da42c448d47a31a0745ba09ae126",
+      "path": "test/redteam/full-client-catalog-boundary.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/redteam/client-adapters-boundary.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/unit/structure-analysis.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "eaec45d6c840addacc44339eaf7909cdf1b82a81d414e9033c3c4bb6bd2cebbd",
+      "path": "test/redteam/m17-stability.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "6317da5ef4dc99844bb6532c912b75588f19786d166a0c2058ba8eb33af69fd6",
+      "path": "test/redteam/full-client-catalog-boundary.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/redteam/full-client-catalog-boundary.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "src/structure/extractors/ts.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Source line identifies or reports a dangerous construct to static analysis; this rule hit alone does not establish runtime execution and remains open.",
+      "classification": "static-analysis-marker-or-detection-logic"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/unit/python-extractor.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "e101f0adf9acf4b1fb2e3a3456ee00076db61853e14e05ff85c406c89c5aae70",
+      "path": "test/redteam/hooks-boundary.test.ts",
+      "rule": "danger/remote-pipe-shell",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "21ad1d3beff2d0d6f24740c9040ccfa1bd44da42c448d47a31a0745ba09ae126",
+      "path": "test/redteam/client-adapters-boundary.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "e77b1f0a57e84163e26cca4027983e6efb0319a80479fc78da4382ed6eaf192d",
+      "path": "test/redteam/distributed-probe-boundary.test.ts",
+      "rule": "danger/new-function",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "src/memory/cluster-policy.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Source line identifies or reports a dangerous construct to static analysis; this rule hit alone does not establish runtime execution and remains open.",
+      "classification": "static-analysis-marker-or-detection-logic"
+    },
+    {
+      "fingerprint": "96d62e2abd3e42de5f50330fb8efc4c5599835278077b21e9aa0b33c1df07a1c",
+      "path": "test/redteam/ledger-evidence-boundary.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "03aafb028d538b06c4341bf8cf2a692a3c6d1f36e34e0e0b376f407c6117a246",
+      "path": "test/integration/verify-hardening.test.ts",
+      "rule": "secret/github-token",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "6317da5ef4dc99844bb6532c912b75588f19786d166a0c2058ba8eb33af69fd6",
+      "path": "test/redteam/full-client-catalog-boundary.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "af6c79af63df9799f57d1d94344501b7c53eb9ab26be68c791a86d435142a210",
+      "path": "test/integration/tcp-connection-lifecycle.test.ts",
+      "rule": "danger/tls-verification-disabled",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/unit/structure.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/redteam/distributed-probe-boundary.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "1a5d44a2dca19669d72edf4c4f1c27c4c1ca4b4408fbb17f6ce4ad452d78ddb3",
+      "path": "test/fixtures/py03-node-evidence-parity.json",
+      "rule": "secret/aws-access-key-id",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "2eebc2760e9005d14d03fe5301121c3064abc3baeb24e578c8638d437eb82673",
+      "path": "test/unit/audit-security.test.ts",
+      "rule": "danger/tls-env-disabled",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "457643f44d19aed85fd756aa50cc0cd6b57376d4e8f5a72f9f85972a522002a3",
+      "path": "test/redteam/readiness-full.test.ts",
+      "rule": "secret/aws-access-key-id",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "1a5d44a2dca19669d72edf4c4f1c27c4c1ca4b4408fbb17f6ce4ad452d78ddb3",
+      "path": "test/integration/verify-hardening.test.ts",
+      "rule": "secret/aws-access-key-id",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "1a5d44a2dca19669d72edf4c4f1c27c4c1ca4b4408fbb17f6ce4ad452d78ddb3",
+      "path": "test/redteam/verify-evidence.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "3208ad25e1d6bce037d5f6b8bdf8064d80366e55818a3f24ee1d1a8eb3ff482e",
+      "path": "test/integration/client-history.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "e77b1f0a57e84163e26cca4027983e6efb0319a80479fc78da4382ed6eaf192d",
+      "path": "test/unit/audit-security.test.ts",
+      "rule": "danger/new-function",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/unit/m18-f-audit.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/unit/structure-analysis.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "e77b1f0a57e84163e26cca4027983e6efb0319a80479fc78da4382ed6eaf192d",
+      "path": "test/redteam/distributed-probe-boundary.test.ts",
+      "rule": "danger/new-function",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "a475ee49c7acce90b0c9124fcaaf388999e9ef2c94d490d52a855d24c2d97deb",
+      "path": "test/redteam/distributed-probe-boundary.test.ts",
+      "rule": "danger/eval",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "d1731874ac47540cbaccc5c7fc2f3c015a4d898561d4826aa906cbf4ed100a23",
+      "path": "test/unit/dag-activation.test.ts",
+      "rule": "danger/rm-rf-root",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only adversarial/static-analysis marker used to verify detection or fail-closed behavior; preserved as regression coverage.",
+      "classification": "security-regression-test"
+    },
+    {
+      "fingerprint": "457643f44d19aed85fd756aa50cc0cd6b57376d4e8f5a72f9f85972a522002a3",
+      "path": "test/integration/readiness.test.ts",
+      "rule": "secret/aws-access-key-id",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    },
+    {
+      "fingerprint": "e77b1f0a57e84163e26cca4027983e6efb0319a80479fc78da4382ed6eaf192d",
+      "path": "src/structure/extractors/ts.ts",
+      "rule": "danger/new-function",
+      "severity": "medium",
+      "status": "open",
+      "reason": "Source line identifies or reports a dangerous construct to static analysis; this rule hit alone does not establish runtime execution and remains open.",
+      "classification": "static-analysis-marker-or-detection-logic"
+    },
+    {
+      "fingerprint": "21ad1d3beff2d0d6f24740c9040ccfa1bd44da42c448d47a31a0745ba09ae126",
+      "path": "test/redteam/full-client-catalog-boundary.test.ts",
+      "rule": "secret/generic-credential",
+      "severity": "high",
+      "status": "open",
+      "reason": "Test-only synthetic credential-shaped marker used to verify detection, redaction, rejection, or hash-only evidence; preserved, not accepted as production secret.",
+      "classification": "test-secret-fixture"
+    }
+  ]
+}

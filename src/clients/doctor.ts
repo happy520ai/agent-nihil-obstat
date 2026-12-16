@@ -50,8 +50,13 @@ import {
   type ToolsLayerReport,
   type VerifyInput,
   type VerifyResult,
+  registerStdioMcpVerifier,
+  unavailableLayerReports,
+  unavailableVerdicts,
   weakestVerdict,
 } from './types.ts';
+
+export { unavailableLayerReports };
 import { defaultRegistry, type ClientRegistry } from './registry.ts';
 import { redactClientConfigEntry } from './redact.ts';
 import { createAmazonQAdapter } from './amazon-q.ts';
@@ -329,141 +334,6 @@ function inspectInput(options: ResolvedOptions): InspectInput {
   };
 }
 
-function unavailableVerdicts(): Record<
-  'detected' | 'configured' | 'mcp' | 'tools' | 'brief' | 'instructions' | 'orchestration' | 'history' | 'output-interception',
-  ClientVerdict
-> {
-  return {
-    detected: 'unavailable',
-    configured: 'unavailable',
-    mcp: 'unavailable',
-    tools: 'unavailable',
-    brief: 'unavailable',
-    instructions: 'unavailable',
-    orchestration: 'unavailable',
-    history: 'unavailable',
-    'output-interception': 'unavailable',
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Default layer reports
-// ---------------------------------------------------------------------------
-
-/** All-nine-layer skeleton with explicit null/unknown fields. */
-export function unavailableLayerReports(at: string, source: string): MutableLayerReports {
-  return {
-    detected: {
-      layer: 'detected',
-      code: 'E1',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { detected: false, executablePath: null, version: null, sources: [] },
-    },
-    configured: {
-      layer: 'configured',
-      code: 'E2',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { configPath: null, scope: null, key: null, resolvedEntry: null, exists: false },
-    },
-    mcp: {
-      layer: 'mcp',
-      code: 'E3',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { transport: 'stdio', protocolVersion: null, serverInfo: null, latencyMs: null, startedAt: null },
-    },
-    tools: {
-      layer: 'tools',
-      code: 'E4',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { count: 0, names: [], missing: [], extra: [] },
-    },
-    brief: {
-      layer: 'brief',
-      code: 'E5',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { schema: null, hasProjectContext: false, takeoverProjection: false, hostCapability: null },
-    },
-    instructions: {
-      layer: 'instructions',
-      code: 'E6',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { rulePaths: [], formatVersion: null, hasManagedSection: false, readOnly: true },
-    },
-    orchestration: {
-      layer: 'orchestration',
-      code: 'E7',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { publicApi: null, documented: false, mode: 'none', measured: false },
-    },
-    history: {
-      layer: 'history',
-      code: 'E8',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { source: null, formatVersion: null, sampleAuthorized: false, parsedRecords: 0, privacy: 'not-read' },
-    },
-    'output-interception': {
-      layer: 'output-interception',
-      code: 'E9',
-      verdict: 'unavailable',
-      evidence: 'absent',
-      at,
-      version: null,
-      source,
-      limitations: [],
-      errors: [],
-      details: { publicApi: null, hooksAreToolLevel: false, configured: false, measured: false },
-    },
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Generic read-only detection
 // ---------------------------------------------------------------------------
@@ -729,13 +599,21 @@ class StdioRpc {
     this.timeoutMs = timeoutMs;
     this.signal = signal ?? null;
 
+    const stdin = this.process.stdin;
+    if (stdin !== null) {
+      stdin.on('error', (error) => this.failAll(error));
+    }
     const stdout = this.process.stdout;
     if (stdout !== null) {
       stdout.setEncoding('utf8');
       stdout.on('data', (chunk: string) => this.onData(chunk));
+      stdout.on('error', (error) => this.failAll(error));
     }
     const stderr = this.process.stderr;
-    if (stderr !== null) stderr.resume();
+    if (stderr !== null) {
+      stderr.resume();
+      stderr.on('error', () => {});
+    }
     this.process.on('error', (error) => this.failAll(error));
     this.process.on('exit', (code, killSignal) => {
       this.failAll(new Error(`stdio server exited before the exchange completed (code=${code ?? 'null'}, signal=${killSignal ?? 'null'})`));
@@ -811,7 +689,7 @@ class StdioRpc {
       this.pending.set(id, { resolve, reject, timer });
       const payload = `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`;
       const stdin = this.process.stdin;
-      if (stdin === null) {
+      if (stdin === null || stdin.destroyed || stdin.writableEnded) {
         this.pending.delete(id);
         clearTimeout(timer);
         reject(new Error('MCP stdio server has no stdin'));
@@ -831,8 +709,8 @@ class StdioRpc {
   notify(method: string, params: Record<string, unknown>): void {
     if (this.closed) return;
     const stdin = this.process.stdin;
-    if (stdin === null) return;
-    stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
+    if (stdin === null || stdin.destroyed || stdin.writableEnded) return;
+    stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`, () => {});
   }
 
   close(): void {
@@ -1645,3 +1523,5 @@ export async function doctorClients(options: DoctorRunOptions = {}): Promise<Doc
     limitations: GLOBAL_LIMITATIONS,
   };
 }
+
+registerStdioMcpVerifier(verifyStdioMcp);

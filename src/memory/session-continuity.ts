@@ -1,5 +1,38 @@
 import type { MemoryNote } from './note.ts';
-import type { SessionSummary } from '../hooks/summary.ts';
+
+export interface SessionSummaryTask {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  readonly checkpoint: boolean;
+}
+
+export interface SessionSummaryVerify {
+  readonly task: string;
+  readonly ok: boolean;
+  readonly evidence_id: string | null;
+}
+
+/** Mechanical session summary: metadata only, never transcript or model prose. */
+export interface SessionSummary {
+  readonly host_session_id: string;
+  readonly client: string;
+  readonly source: 'hook:auto';
+  readonly started_at: string | null;
+  readonly ended_at: string;
+  readonly head_before: string | null;
+  readonly head_after: string | null;
+  readonly files_changed: readonly string[];
+  readonly files_changed_count: number;
+  readonly tasks: readonly SessionSummaryTask[];
+  readonly tasks_count: number;
+  readonly verifies: readonly SessionSummaryVerify[];
+  readonly notes_recorded: Readonly<Record<'decision' | 'pitfall' | 'memory', number>>;
+  readonly pre_tool: Readonly<Record<'allow' | 'ask' | 'deny' | 'degraded', number>>;
+  readonly unmet_checks: readonly string[];
+  readonly interrupted: boolean;
+  readonly untrusted: true;
+}
 
 export interface ContinuityTask {
   readonly id: string;
@@ -127,5 +160,78 @@ export function buildSessionContinuity(
     unmet_checks: unmet,
     ...(unmetTruncation ? { unmet_truncation: unmetTruncation } : {}),
     ...(recentTruncated ? { recent_unmet_truncation: { shown: recentShown, total: recentTotal } } : {}),
+  };
+}
+
+export interface HotRecoveryTaskItem {
+  readonly id: string;
+  readonly status: string;
+  readonly title?: string;
+}
+
+export interface HotRecoveryAnchorItem {
+  readonly id: string;
+  readonly file: string;
+  readonly kind: 'decision' | 'pitfall' | 'memory';
+  readonly gist: string;
+}
+
+export interface HotRecoveryPack {
+  readonly version: 'ano.hot-recovery.v1';
+  readonly host_session_id: string;
+  readonly generated_at: string;
+  readonly focus_tasks: readonly HotRecoveryTaskItem[];
+  readonly pitfall_anchors: readonly HotRecoveryAnchorItem[];
+  readonly changed_files: readonly string[];
+  readonly unmet_checks: readonly string[];
+  readonly next_action: string;
+  readonly untrusted: true;
+}
+
+export function buildHotRecoveryPack(
+  continuity: SessionContinuity,
+  tasks: ReadonlyArray<{ readonly id: string; readonly status: string; readonly title?: string }>,
+  notes: readonly Pick<MemoryNote, 'id' | 'kind' | 'text' | 'anchor'>[],
+  nowIso: string = new Date().toISOString(),
+): HotRecoveryPack {
+  const focusTasks: HotRecoveryTaskItem[] = tasks
+    .filter((t) => t.status === 'in_progress')
+    .slice(0, 8)
+    .map((t) => ({ id: t.id, status: t.status, ...(t.title === undefined ? {} : { title: t.title }) }));
+
+  const pitfallAnchors: HotRecoveryAnchorItem[] = notes
+    .filter((n): n is Pick<MemoryNote, 'id' | 'kind' | 'text' | 'anchor'> & { kind: 'decision' | 'pitfall' | 'memory' } =>
+      n.kind !== 'session_summary' && n.anchor !== undefined)
+    .slice(0, 8)
+    .map((n) => {
+      const compact = n.text.replace(/\s+/gu, ' ').trim();
+      const chars = Array.from(compact);
+      const gist = chars.length <= 80 ? compact : `${chars.slice(0, 79).join('')}…`;
+      return {
+        id: n.id,
+        file: n.anchor!.file,
+        kind: n.kind,
+        gist,
+      };
+    });
+
+  const unmetChecks = continuity.unmet_checks.map((u) => u.check);
+  const changedFiles = continuity.latest?.files_changed.slice(0, 32) ?? [];
+  const nextAction = unmetChecks.length > 0
+    ? `Resolve unmet checks: ${unmetChecks.slice(0, 3).join(', ')}`
+    : focusTasks.length > 0
+      ? `Resume in-progress task ${focusTasks[0]!.id}`
+      : 'Ready for next task';
+
+  return {
+    version: 'ano.hot-recovery.v1',
+    host_session_id: continuity.latest?.host_session_id ?? 'none',
+    generated_at: nowIso,
+    focus_tasks: focusTasks,
+    pitfall_anchors: pitfallAnchors,
+    changed_files: changedFiles,
+    unmet_checks: unmetChecks,
+    next_action: nextAction,
+    untrusted: true,
   };
 }

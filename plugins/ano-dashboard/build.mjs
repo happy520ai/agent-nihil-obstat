@@ -1,12 +1,26 @@
 import { build } from 'esbuild';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const pluginRoot = dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = resolve(pluginRoot, '../..');
 const dist = resolve(pluginRoot, 'dist');
+
+// Clean rebuild: the smoke must never be satisfied by artifacts left over from
+// a previous build, so the output directory is removed before producing new ones.
+await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
+
+// Single source of truth for the plugin version: plugins/ano-dashboard/package.json.
+// The plugin manifest is synced from it on every build so the two cannot drift.
+const pluginManifestPath = resolve(pluginRoot, '.zcode-plugin/plugin.json');
+const sourceVersion = JSON.parse(await readFile(resolve(pluginRoot, 'package.json'), 'utf8')).version;
+const manifest = JSON.parse(await readFile(pluginManifestPath, 'utf8'));
+if (manifest.version !== sourceVersion) {
+  manifest.version = sourceVersion;
+  await writeFile(pluginManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+}
 
 const client = await build({
   absWorkingDir: workspaceRoot,
@@ -45,7 +59,7 @@ await build({
 
 const packageJson = {
   name: '@ano/plugin-dashboard-runtime',
-  version: JSON.parse(await readFile(resolve(pluginRoot, 'package.json'), 'utf8')).version,
+  version: sourceVersion,
   private: true,
   type: 'module',
   dependencies: {
@@ -54,4 +68,11 @@ const packageJson = {
   },
 };
 await writeFile(resolve(dist, 'package.json'), `${JSON.stringify(packageJson, null, 2)}\n`, 'utf8');
+
+// Fail the build (instead of shipping a partial artifact set) when any required
+// output is missing or empty; the smoke then has nothing stale to pass on.
+for (const file of ['dashboard-app.bundle.js', 'dashboard-app.html', 'server.mjs', 'package.json']) {
+  const value = await readFile(resolve(dist, file), 'utf8').catch(() => '');
+  if (!value) throw new Error(`Dashboard build artifact missing or empty: ${file}`);
+}
 console.log(`Built self-contained ANO dashboard MCP App in ${dist}`);

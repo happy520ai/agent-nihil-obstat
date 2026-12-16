@@ -498,4 +498,119 @@ export type {
   ClientRestoreSurfaceResult,
 } from './surface/service.ts';
 
+export {
+  CAPABILITY_ASSET_SCHEMA,
+  CAPABILITY_ASSET_KINDS,
+  CAPABILITY_ASSET_STATUSES,
+  CAPABILITY_VERSION_PATTERN,
+  knowledgeAssetSchema,
+  skillAssetSchema,
+  toolAssetSchema,
+  workflowAssetSchema,
+  capabilityAssetSchema,
+  capabilityContentDigest,
+  validateCapabilityAsset,
+  createCapabilityAsset,
+  compareCapabilityVersions,
+  assertCapabilityRuntimeCompatible,
+  assertCapabilityVersion,
+  assertCapabilityStatusTransition,
+  capabilityAssetUsability,
+  capabilityAssetExamples,
+  CapabilityAssetContractError,
+} from './capabilities/asset-contract.ts';
+export {
+  CAPABILITY_ASSET_CATALOG_SCHEMA,
+  capabilityAssetCatalogEntrySchema,
+  capabilityAssetCatalogSchema,
+  buildCapabilityAssetCatalog,
+  writeCapabilityAssetCatalog,
+  readCapabilityAssetCatalog,
+  resolveCapabilityAsset,
+  discoverCapabilityAssets,
+  CapabilityAssetCatalogError,
+} from './capabilities/asset-catalog.ts';
+export type {
+  KnowledgeCapabilityAsset,
+  SkillCapabilityAsset,
+  ToolCapabilityAsset,
+  WorkflowCapabilityAsset,
+  CapabilityAsset,
+  CapabilityAssetDraft,
+  CapabilityAssetKind,
+  CapabilityAssetStatus,
+} from './capabilities/asset-contract.ts';
+export {
+  KNOWLEDGE_SOURCE_SCHEMA,
+  NE_SOURCE_PREFIX,
+  SYNTHETIC_SOURCE_PREFIX,
+  KnowledgeSourceError,
+  sourceRecordDigest,
+  sourceFactDigest,
+  validateSourceRecord,
+  createKnowledgeSource,
+  createReadThroughKnowledgeSource,
+  sourceFactPayloadSchema,
+  knowledgeSourceExamples,
+} from './capabilities/knowledge-source.ts';
+export type {
+  SourceRecord,
+  SourceEvidence,
+  SourceLookupResult,
+  KnowledgeSourceAdapter,
+  SourceErrorCode,
+  SourceFactPayload,
+  SourceReadRequest,
+  SourceReadResult,
+  KnowledgeSourceReadPort,
+  ReadThroughKnowledgeSourceOptions,
+} from './capabilities/knowledge-source.ts';
+export {
+  SKILL_RUNTIME_SCHEMA,
+  SkillRuntimeError,
+  discoverSkillSummaries,
+  loadSkill,
+} from './capabilities/skill-runtime.ts';
+export type { SkillDiscoverySummary, SkillDiscoveryFilter, SkillLoadQuery, SkillLoadEvidence, LoadedSkillBody, SkillLoadResult, SkillRuntimeErrorCode } from './capabilities/skill-runtime.ts';
+export {
+  TOOL_RUNTIME_SCHEMA,
+  TOOL_RUNTIME_ERROR_CODES,
+  ToolRuntimeError,
+  ToolRuntime,
+  createToolRuntime,
+  toolCallRequestSchema,
+} from './capabilities/tool-runtime.ts';
+export type { ToolRuntimeErrorCode, TrustedToolDefinition, ToolCallRequest, ToolCallEvidence, ToolCallResult } from './capabilities/tool-runtime.ts';
+export {
+  CAPABILITY_ASSET_LIFECYCLE_SCHEMA,
+  LIFECYCLE_ACTIONS,
+  assetBindingSchema,
+  assetLifecycleRecordSchema,
+  AssetLifecycleError,
+  createAssetLifecycleLedger,
+  verifyAssetLifecycleChain,
+  readAssetLifecycleLedger,
+} from './capabilities/asset-lifecycle.ts';
+export type { AssetBinding, VerifiedReviewer, AssetLifecycleVerifierRequest, AssetLifecycleVerifier, AssetLifecycleRecord, AssetLifecycleDecisionInput, AssetLifecycleRollbackInput, AssetLifecycleOptions, AssetLifecycleLedger } from './capabilities/asset-lifecycle.ts';
+export {
+  PILOT_RUNTIME_SCHEMA,
+  pilotRequestSchema,
+  PilotRuntime,
+  createPilotRuntime,
+} from './capabilities/pilot-runtime.ts';
+export type { PilotRequest, PilotCitation, PilotFactClaim, PilotDraftResponse, PilotRuntimeOptions } from './capabilities/pilot-runtime.ts';
+export {
+  PILOT_EVAL_SCHEMA,
+  PILOT_EVAL_CATEGORIES,
+  M32_PILOT_BASELINE_THRESHOLDS,
+  verifyClaimCitation,
+  evaluatePilotRuntime,
+} from './capabilities/pilot-eval.ts';
+export type { PilotEvalCategory, PilotBaselineThresholds, PilotEvalExpectation, PilotEvalCase, PilotGateBlocker, PilotEvalCaseResult, PilotEvalReport } from './capabilities/pilot-eval.ts';
+export {
+  PILOT_SHADOW_SCHEMA,
+  runControlledPilotSession,
+} from './capabilities/pilot-shadow.ts';
+export type { ControlledPilotApproval, PilotShadowCase, PilotMonitoringCounters, PilotRollbackDrillInput, PilotRollbackDrillResult, PilotShadowOptions, PilotShadowReport } from './capabilities/pilot-shadow.ts';
+
 export const projectStatus = { phase: 'P7', release: 'alpha', verified: 'local-only' } as const;

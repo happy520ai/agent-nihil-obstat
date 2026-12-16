@@ -654,3 +654,60 @@ export function anchorProbeJsonSchemas(): AnchorProbeJsonSchemas {
     response: z.toJSONSchema(anchorProbeResponseSchema, { io: 'output' }) as unknown as Record<string, unknown>,
   };
 }
+
+export type ProbeEntryDimension = 'fact' | 'task' | 'file' | 'symbol';
+
+export interface ProbeEntryQuery {
+  readonly fact_key?: string;
+  readonly task_id?: string;
+  readonly file?: string;
+  readonly symbol?: string;
+}
+
+export type ProbeEdgeKind =
+  | 'depends_on'
+  | 'explains'
+  | 'related_to'
+  | 'supersedes'
+  | 'conflicts_with'
+  | 'unknown';
+
+export type ProbeEdgeProvenance = 'confirmed' | 'heuristic' | 'unknown';
+
+export interface ProbeEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: ProbeEdgeKind;
+  readonly provenance: ProbeEdgeProvenance;
+}
+
+export interface ProbeAnchorHealth {
+  readonly status: 'exact' | 'relocated' | 'stale' | 'none';
+  readonly file: string | null;
+}
+
+export interface ProbeCandidate {
+  readonly record_ref: string;
+  readonly fact_key: string | null;
+  readonly task_id: string | null;
+  readonly file: string | null;
+  readonly symbol: string | null;
+  readonly source: AnchorProbeSource;
+  readonly source_health: AnchorProbeSourceHealth;
+  readonly status: AnchorProbeRecordStatus;
+  readonly content: string;
+  readonly content_hash: string;
+  readonly recorded_at: string;
+  readonly effective_from: string | null;
+  readonly effective_to: string | null;
+  readonly superseded_by: string | null;
+  readonly version: number | null;
+  readonly anchor: ProbeAnchorHealth;
+  readonly qualifiers: readonly string[];
+}
+
+export interface ProbeCandidateSource {
+  readonly snapshot: AnchorProbeSnapshot;
+  entries(query?: ProbeEntryQuery): readonly ProbeCandidate[];
+  edges(): readonly ProbeEdge[];
+}

@@ -51,7 +51,13 @@ async function pmFixture(): Promise<string> {
   return root;
 }
 
-async function pmSnapshot(root: string): Promise<string> {
+/**
+ * Filesystem identity of `.pm`. Restore only promises the backed-up bytes: a
+ * copy cannot reproduce nanosecond mtimes portably (Windows CopyFileW keeps
+ * 100ns, POSIX utimes is microsecond), so the restore assertion asks for the
+ * content-only view while every "must not touch" assertion keeps mtimes.
+ */
+async function pmSnapshot(root: string, options: { contentOnly?: boolean } = {}): Promise<string> {
   const dir = join(root, '.pm');
   const names = (await readdir(dir)).sort();
   const entries: Array<Record<string, unknown>> = [];
@@ -59,7 +65,12 @@ async function pmSnapshot(root: string): Promise<string> {
     const path = join(dir, name);
     const info = await stat(path);
     if (!info.isFile()) continue;
-    entries.push({ name, sha256: createHash('sha256').update(await readFile(path)).digest('hex'), bytes: info.size, mtimeMs: info.mtimeMs });
+    entries.push({
+      name,
+      sha256: createHash('sha256').update(await readFile(path)).digest('hex'),
+      bytes: info.size,
+      ...(options.contentOnly === true ? {} : { mtimeMs: info.mtimeMs }),
+    });
   }
   return JSON.stringify(entries);
 }
@@ -313,7 +324,7 @@ test('handoff stays blocked until migration, backup and named cutover evidence a
 test('backup restore verifies hashes and refuses a corrupted backup', async () => {
   const root = await pmFixture();
   try {
-    const before = await pmSnapshot(root);
+    const before = await pmSnapshot(root, { contentOnly: true });
     const backup = await runCli(['migrate', 'backup', '--root', root]);
     assert.equal(backup.code, 0, backup.output);
     const manifest = JSON.parse(backup.output) as { id: string };
@@ -321,7 +332,7 @@ test('backup restore verifies hashes and refuses a corrupted backup', async () =
     await writeFile(join(root, '.pm', 'tasks.json'), '{"tasks":[]}\n');
     const restored = await runCli(['migrate', 'restore', '--root', root, '--backup-id', manifest.id]);
     assert.equal(restored.code, 0, restored.output);
-    assert.equal(await pmSnapshot(root), before, 'restore returns .pm to the backed-up bytes');
+    assert.equal(await pmSnapshot(root, { contentOnly: true }), before, 'restore returns .pm to the backed-up bytes');
 
     await writeFile(join(root, '.ano', 'backup', manifest.id, '.pm', 'tasks.json'), '{broken}\n');
     const refused = await runCli(['migrate', 'restore', '--root', root, '--backup-id', manifest.id]);

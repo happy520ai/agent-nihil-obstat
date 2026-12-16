@@ -6,6 +6,7 @@ import { canonicalJson } from '../ledger/event.ts';
 import {
   applyEventToDb,
   initViews,
+  preparedViewStatement,
   readMemoryEdges,
   readMemoryRecord,
   readMemoryRecords,
@@ -19,15 +20,13 @@ import type {
   AnchorProbeSnapshot,
   AnchorProbeSource,
   AnchorProbeSourceHealth,
-  ProbeEvidenceFingerprint,
-} from './probe-contract.ts';
-import type {
   ProbeAnchorHealth,
   ProbeCandidate,
   ProbeCandidateSource,
   ProbeEdge,
   ProbeEntryQuery,
-} from './probe.ts';
+  ProbeEvidenceFingerprint,
+} from './probe-contract.ts';
 
 /**
  * ProbeStore: the storage abstraction behind the AnchorProbe read core.
@@ -342,6 +341,10 @@ export class ProjectedProbeStore implements ProbeStore {
   private cachedAllCandidates: readonly ProbeCandidate[] | null = null;
   private cachedAllEdges: readonly ProbeEdge[] | null = null;
   private cachedFingerprints: readonly ProbeEvidenceFingerprint[] | null = null;
+  private cachedByRef = new Map<string, ProbeCandidate>();
+  private cachedByTaskId: Map<string, ProbeCandidate[]> | null = null;
+  private cachedByFile: Map<string, ProbeCandidate[]> | null = null;
+  private cachedBySymbol: Map<string, ProbeCandidate[]> | null = null;
 
   private constructor(db: DatabaseSync, snapshot: AnchorProbeSnapshot) {
     this.db = db;
@@ -377,15 +380,48 @@ export class ProjectedProbeStore implements ProbeStore {
       const candidates = records.map(candidateFromRecord);
       return candidates.filter((candidate) => matchesDimensions(candidate, query as ProbeEntryQuery));
     }
+    if (query === undefined || Object.keys(query).length === 0) return this.allCandidates();
     const all = this.allCandidates();
-    if (query === undefined || Object.keys(query).length === 0) return all;
-    return all.filter((candidate) => matchesDimensions(candidate, query));
+    let base: readonly ProbeCandidate[] = all;
+    if (query.task_id !== undefined && this.cachedByTaskId !== null) {
+      base = this.cachedByTaskId.get(query.task_id) ?? [];
+    } else if (query.file !== undefined && this.cachedByFile !== null) {
+      base = this.cachedByFile.get(query.file) ?? [];
+    } else if (query.symbol !== undefined && this.cachedBySymbol !== null) {
+      base = this.cachedBySymbol.get(query.symbol) ?? [];
+    }
+    return base.filter((candidate) => matchesDimensions(candidate, query));
   }
 
-  /** The whole candidate set, read once per store. */
+  /** The whole candidate set, read once per store and indexed for hot lookups. */
   private allCandidates(): readonly ProbeCandidate[] {
     if (this.cachedAllCandidates === null) {
-      this.cachedAllCandidates = readMemoryRecords(this.db).map(candidateFromRecord);
+      const all = readMemoryRecords(this.db).map(candidateFromRecord);
+      const byTask = new Map<string, ProbeCandidate[]>();
+      const byFile = new Map<string, ProbeCandidate[]>();
+      const bySymbol = new Map<string, ProbeCandidate[]>();
+      for (const candidate of all) {
+        this.cachedByRef.set(candidate.record_ref, candidate);
+        if (candidate.task_id !== null) {
+          let list = byTask.get(candidate.task_id);
+          if (!list) { list = []; byTask.set(candidate.task_id, list); }
+          list.push(candidate);
+        }
+        if (candidate.file !== null) {
+          let list = byFile.get(candidate.file);
+          if (!list) { list = []; byFile.set(candidate.file, list); }
+          list.push(candidate);
+        }
+        if (candidate.symbol !== null) {
+          let list = bySymbol.get(candidate.symbol);
+          if (!list) { list = []; bySymbol.set(candidate.symbol, list); }
+          list.push(candidate);
+        }
+      }
+      this.cachedByTaskId = byTask;
+      this.cachedByFile = byFile;
+      this.cachedBySymbol = bySymbol;
+      this.cachedAllCandidates = all;
     }
     return this.cachedAllCandidates;
   }
@@ -426,7 +462,8 @@ export class ProjectedProbeStore implements ProbeStore {
   fingerprints(): readonly ProbeEvidenceFingerprint[] {
     this.assertOpen();
     if (this.cachedFingerprints === null) {
-      const rows = this.db.prepare(
+      const rows = preparedViewStatement(
+        this.db,
         'SELECT record_ref, content_hash, fact_key, status FROM memory_records ORDER BY record_ref',
       ).all() as Array<{ record_ref: string; content_hash: string; fact_key: string | null; status: string }>;
       this.cachedFingerprints = rows.map((row) => ({
@@ -461,16 +498,25 @@ export class ProjectedProbeStore implements ProbeStore {
 
   close(): void {
     if (this.closed) return;
+    this.cachedByRef.clear();
+    this.cachedByTaskId = null;
+    this.cachedByFile = null;
+    this.cachedBySymbol = null;
     this.db.close();
     this.closed = true;
   }
 
   private find(recordRef: string): ProbeCandidate | undefined {
     this.assertOpen();
+    const cached = this.cachedByRef.get(recordRef);
+    if (cached !== undefined) return cached;
     // `record_ref` is the primary key of `memory_records`, so this is a single
     // indexed row lookup rather than a scan of the whole table.
     const record = readMemoryRecord(this.db, recordRef);
-    return record === undefined ? undefined : candidateFromRecord(record);
+    if (record === undefined) return undefined;
+    const candidate = candidateFromRecord(record);
+    this.cachedByRef.set(recordRef, candidate);
+    return candidate;
   }
 
   private assertOpen(): void {
@@ -510,6 +556,17 @@ interface CountRow { n: number }
 
 const SELECT_RECORD_COLUMNS = 'record_ref, fact_key, task_id, file, symbol, kind, content, content_hash, status, eligibility, source_kind, source_path, source_health, qualifiers, anchor_status, anchor_file, recorded_at, effective_from, effective_to, superseded_by, version';
 
+const EMPTY_QUALIFIERS: string[] = [];
+
+function parseQualifiersFast(raw: string, recordRef: string): string[] {
+  if (raw === '[]') return EMPTY_QUALIFIERS;
+  const qualifiers = JSON.parse(raw) as unknown;
+  if (!Array.isArray(qualifiers) || qualifiers.some((item) => typeof item !== 'string')) {
+    throw new ProbeStoreCacheError(`probe cache row ${recordRef} has invalid qualifiers`);
+  }
+  return qualifiers as string[];
+}
+
 function candidateFromRow(row: ProbeRecordRow): ProbeCandidate {
   const sourceHealth = row.source_health === 'verified_at_snapshot' || row.source_health === 'stale'
     ? row.source_health
@@ -521,10 +578,7 @@ function candidateFromRow(row: ProbeRecordRow): ProbeCandidate {
     || row.source_kind === 'connected' || row.source_kind === 'history'
     ? row.source_kind
     : 'unknown';
-  const qualifiers = JSON.parse(row.qualifiers) as unknown;
-  if (!Array.isArray(qualifiers) || qualifiers.some((item) => typeof item !== 'string')) {
-    throw new ProbeStoreCacheError(`probe cache row ${row.record_ref} has invalid qualifiers`);
-  }
+  const qualifiers = parseQualifiersFast(row.qualifiers, row.record_ref);
   return {
     record_ref: row.record_ref,
     fact_key: row.fact_key,
@@ -542,7 +596,7 @@ function candidateFromRow(row: ProbeRecordRow): ProbeCandidate {
     superseded_by: row.superseded_by,
     version: row.version,
     anchor: { status: anchorStatus, file: row.anchor_file },
-    qualifiers: qualifiers as string[],
+    qualifiers,
   };
 }
 
@@ -557,10 +611,20 @@ export class SqliteProbeStore implements ProbeStore {
   readonly databasePath: string;
   private snapshotValue: AnchorProbeSnapshot | null = null;
   private closed = false;
+  private readonly stmtPool = new Map<string, ReturnType<DatabaseSync['prepare']>>();
 
   private constructor(db: DatabaseSync, databasePath: string) {
     this.db = db;
     this.databasePath = databasePath;
+  }
+
+  private stmt(sql: string): ReturnType<DatabaseSync['prepare']> {
+    let cached = this.stmtPool.get(sql);
+    if (cached === undefined) {
+      cached = this.db.prepare(sql);
+      this.stmtPool.set(sql, cached);
+    }
+    return cached;
   }
 
   static databasePath(root: string): string {
@@ -598,15 +662,15 @@ export class SqliteProbeStore implements ProbeStore {
       if (query.symbol !== undefined) { clauses.push('symbol = ?'); bindings.push(query.symbol); }
     }
     const sql = `SELECT ${SELECT_RECORD_COLUMNS} FROM probe_records${clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY record_ref`;
-    const rows = this.db.prepare(sql).all(...bindings) as unknown as ProbeRecordRow[];
+    const rows = this.stmt(sql).all(...bindings) as unknown as ProbeRecordRow[];
     return rows.map(candidateFromRow);
   }
 
   adjacency(ref?: string): readonly ProbeEdge[] {
     this.assertOpen();
     const rows = (ref === undefined
-      ? this.db.prepare('SELECT from_ref, to_ref, kind, provenance FROM probe_edges ORDER BY from_ref, to_ref, kind').all()
-      : this.db.prepare('SELECT from_ref, to_ref, kind, provenance FROM probe_edges WHERE from_ref = ? OR to_ref = ? ORDER BY from_ref, to_ref, kind').all(ref, ref)) as unknown as ProbeEdgeRow[];
+      ? this.stmt('SELECT from_ref, to_ref, kind, provenance FROM probe_edges ORDER BY from_ref, to_ref, kind').all()
+      : this.stmt('SELECT from_ref, to_ref, kind, provenance FROM probe_edges WHERE from_ref = ? OR to_ref = ? ORDER BY from_ref, to_ref, kind').all(ref, ref)) as unknown as ProbeEdgeRow[];
     return rows.map((row) => ({
       from: row.from_ref,
       to: row.to_ref,
@@ -641,6 +705,7 @@ export class SqliteProbeStore implements ProbeStore {
    */
   rebuild(entries: readonly ViewReplayEntry[], snapshot: AnchorProbeSnapshot): void {
     this.assertOpen();
+    this.stmtPool.clear();
     // A dropped table is recreated before replay; the projection itself is
     // reset from committed events, never patched in place.
     this.initialize();
@@ -735,17 +800,18 @@ export class SqliteProbeStore implements ProbeStore {
 
   close(): void {
     if (this.closed) return;
+    this.stmtPool.clear();
     this.db.close();
     this.closed = true;
   }
 
   private find(recordRef: string): ProbeCandidate | undefined {
-    const row = this.db.prepare(`SELECT ${SELECT_RECORD_COLUMNS} FROM probe_records WHERE record_ref = ?`).get(recordRef) as ProbeRecordRow | undefined;
+    const row = this.stmt(`SELECT ${SELECT_RECORD_COLUMNS} FROM probe_records WHERE record_ref = ?`).get(recordRef) as ProbeRecordRow | undefined;
     return row === undefined ? undefined : candidateFromRow(row);
   }
 
   private count(table: 'probe_records' | 'probe_edges'): number {
-    return Number((this.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as CountRow | undefined)?.n ?? 0);
+    return Number((this.stmt(`SELECT COUNT(*) AS n FROM ${table}`).get() as CountRow | undefined)?.n ?? 0);
   }
 
   /**
@@ -790,8 +856,10 @@ export class SqliteProbeStore implements ProbeStore {
         version INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS probe_records_fact_key ON probe_records(fact_key);
+      CREATE INDEX IF NOT EXISTS probe_records_task_id ON probe_records(task_id);
       CREATE INDEX IF NOT EXISTS probe_records_file ON probe_records(file);
       CREATE INDEX IF NOT EXISTS probe_records_symbol ON probe_records(symbol);
+      CREATE INDEX IF NOT EXISTS probe_records_fingerprint_cover ON probe_records(record_ref, content_hash, fact_key, status);
       CREATE TABLE IF NOT EXISTS probe_edges (
         from_ref TEXT NOT NULL,
         to_ref TEXT NOT NULL,

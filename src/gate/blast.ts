@@ -41,6 +41,8 @@ export interface BlastRiskRequest {
 
 export interface BlastOptions {
   readonly risk?: BlastRiskRequest;
+  /** Current project content hashes, used to verify `asset_read` coverage. */
+  readonly assetHashes?: AssetHashes;
 }
 
 export function impact(snapshot: GraphSnapshot, touched: Iterable<string>): string[] {
@@ -67,12 +69,17 @@ export function impact(snapshot: GraphSnapshot, touched: Iterable<string>): stri
  * Forward reachability along `value-confirmed`/`resolved` import edges. This is
  * exactly the closure `testCoverage` uses, exposed so risk.ts can reuse the same
  * caliber instead of implementing a second one.
+ *
+ * `asset_read` edges are deliberately excluded: an asset is reached by
+ * verifying its bytes, not by importing it, so its coverage is decided by the
+ * hash check in `testCoverage`.
  */
 export function reachableFrom(snapshot: GraphSnapshot, roots: Iterable<string>): Set<string> {
   const covered = new Set(roots);
   const queue = [...covered];
   for (let index = 0; index < queue.length; index += 1) {
     for (const edge of snapshot.edges) {
+      if (edge.label === 'asset_read') continue;
       if (edge.from === queue[index] && edge.kind === 'value-confirmed' && edge.provenance === 'resolved' && !covered.has(edge.to)) {
         covered.add(edge.to);
         queue.push(edge.to);
@@ -82,8 +89,28 @@ export function reachableFrom(snapshot: GraphSnapshot, roots: Iterable<string>):
   return covered;
 }
 
-export function testCoverage(snapshot: GraphSnapshot, executedTests: Iterable<string>): Set<string> {
-  return reachableFrom(snapshot, executedTests);
+/**
+ * Current content hashes of the project files, keyed by project-relative path.
+ *
+ * An `asset_read` edge only counts as coverage when the file still has the
+ * exact bytes the executed test asserted. The asset therefore has to exist and
+ * its content has to be unchanged; a stale or rewritten asset stays uncovered.
+ */
+export type AssetHashes = ReadonlyMap<string, string>;
+
+export function testCoverage(snapshot: GraphSnapshot, executedTests: Iterable<string>, assetHashes?: AssetHashes): Set<string> {
+  const covered = reachableFrom(snapshot, executedTests);
+  if (assetHashes === undefined) return covered;
+  for (const edge of snapshot.edges) {
+    if (edge.label !== 'asset_read') continue;
+    if (edge.kind !== 'value-confirmed' || edge.provenance !== 'resolved') continue;
+    if (!covered.has(edge.from)) continue;
+    const expected = edge.assetSha256;
+    if (expected === undefined) continue;
+    if (assetHashes.get(edge.to) !== expected) continue;
+    covered.add(edge.to);
+  }
+  return covered;
 }
 
 function isAdvisory(edge: GraphEdge): boolean {
@@ -109,7 +136,7 @@ function summarizeRisk(plan: RiskPlan): BlastRiskSummary {
 
 export function blastRadius(snapshot: GraphSnapshot, touched: Iterable<string>, executedTests: Iterable<string>, policy: CoveragePolicy, options: BlastOptions = {}): BlastRadius {
   const impacted = impact(snapshot, touched);
-  const covered = testCoverage(snapshot, executedTests);
+  const covered = testCoverage(snapshot, executedTests, options.assetHashes);
   const advisory = new Set<string>();
   if (policy.unknown === 'advisory') {
     const queue = [...touched];

@@ -8,7 +8,6 @@ import { startDashboardServer } from '../../src/surface/dashboard-server.ts';
 
 async function fixture(t: { after(callback: () => void | Promise<void>): void }): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'ano-dashboard-server-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, '.pm'), { recursive: true });
   await writeFile(join(root, '.pm', 'tasks.json'), JSON.stringify({ seq: 1, tasks: [
     { id: 'T-1', title: 'Server dashboard fixture', status: 'in_progress', type: 'feature', priority: 'P1', milestone: 'M24', author: 'Ada', tags: ['dashboard'], files: ['src/a.ts'], steps: [], created: '2026-11-30T08:00:00.000Z', updated: '2026-11-30T09:00:00.000Z', started_at: '2026-11-30T08:30:00.000Z', completed_at: null, verification: '', result_note: '' },
@@ -31,19 +30,26 @@ function rawRequest(port: number, line: string, host = '127.0.0.1'): Promise<str
 async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, needle: string, timeoutMs = 3000): Promise<string> {
   const decoder = new TextDecoder();
   let received = '';
-  const timeout = new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error(`Timed out waiting for ${needle}`)), timeoutMs));
-  while (!received.includes(needle)) {
-    const chunk = await Promise.race([reader.read(), timeout]);
-    if (chunk.done) break;
-    received += decoder.decode(chunk.value, { stream: true });
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out waiting for ${needle}`)), timeoutMs);
+  });
+  try {
+    while (!received.includes(needle)) {
+      const chunk = await Promise.race([reader.read(), timeout]);
+      if (chunk.done) break;
+      received += decoder.decode(chunk.value, { stream: true });
+    }
+    return received;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return received;
 }
 
 test('dashboard API is loopback-only GET, carries security headers and exposes read-only filters', async (t) => {
   const root = await fixture(t);
   const server = await startDashboardServer({ root, port: 0 });
-  t.after(() => server.close());
+  t.after(async () => { await server.close(); await rm(root, { recursive: true, force: true }); });
   assert.ok(server.url.startsWith('http://127.0.0.1:'));
   const response = await fetch(`${server.url}api/dashboard?granularity=day&period=2026-11-30&timeZone=UTC`);
   assert.equal(response.status, 200);
@@ -72,7 +78,7 @@ test('dashboard API is loopback-only GET, carries security headers and exposes r
 test('dashboard page renders and SSE pushes atomic PM-file updates without polling', async (t) => {
   const root = await fixture(t);
   const server = await startDashboardServer({ root, port: 0 });
-  t.after(() => server.close());
+  t.after(async () => { await server.close(); await rm(root, { recursive: true, force: true }); });
   const pageResponse = await fetch(server.url);
   assert.equal(pageResponse.status, 200);
   const page = await pageResponse.text();
@@ -89,6 +95,7 @@ test('dashboard page renders and SSE pushes atomic PM-file updates without polli
   assert.match(stream.headers.get('content-type') ?? '', /text\/event-stream/u);
   const reader = stream.body?.getReader();
   assert.ok(reader);
+  t.after(async () => { await reader.cancel().catch(() => undefined); });
   const initial = await readUntil(reader, 'T-1');
   assert.match(initial, /event: snapshot/u);
 
@@ -104,14 +111,14 @@ test('dashboard page renders and SSE pushes atomic PM-file updates without polli
   const deliveryMs = performance.now() - changedAt;
   assert.match(update, /event: snapshot/u);
   assert.ok(deliveryMs < 1000, `SSE update arrived after ${deliveryMs.toFixed(1)}ms`);
-  reader.cancel();
+  await reader.cancel();
 });
 
 test('dashboard refuses non-loopback bind requests and malformed query booleans', async (t) => {
   const root = await fixture(t);
   await assert.rejects(startDashboardServer({ root, host: '0.0.0.0' }), /must bind 127\.0\.0\.1/u);
   const server = await startDashboardServer({ root });
-  t.after(() => server.close());
+  t.after(async () => { await server.close(); await rm(root, { recursive: true, force: true }); });
   const invalid = await fetch(`${server.url}api/dashboard?stagnant=yes`);
   assert.equal(invalid.status, 400);
 });

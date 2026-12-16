@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { canonicalJson, type LedgerEvent } from '../../src/ledger/event.ts';
-import { viewDigest, type ViewReplayEntry } from '../../src/ledger/views.ts';
+import { prepareViewSync, viewDigest, type ViewReplayEntry } from '../../src/ledger/views.ts';
 
 function entry(payload: Record<string, unknown> = {}, segment = 'segment-0001'): ViewReplayEntry {
   const event: LedgerEvent = {
@@ -50,6 +50,37 @@ test('viewDigest does not materialize an array of all replay entries', () => {
     value: () => { throw new Error('replay digest must not map the entire ledger'); },
   });
   assert.equal(viewDigest(entries), expected);
+});
+
+test('prepareViewSync preserves legacy full and prefix digests with and without a reusable prefix', () => {
+  const first = entry({ z: null, a: ['中文😀', '\ud800', '\n"\\'] });
+  const second = entry({ nested: { z: [2, 1], a: true } }, '分段😀');
+  for (const entries of [[], [first], [first, second], [second, first]]) {
+    let head = createHash('sha256').update('ano-view-prefix-chain-v1').digest('hex');
+    const prefixDigests = entries.map(({ event, segment }) => {
+      head = createHash('sha256').update(head).update(canonicalJson({ event, segment })).digest('hex');
+      return head;
+    });
+    const expected = { digest: legacyDigest(entries), prefixDigests };
+    assert.deepEqual(prepareViewSync(entries), expected);
+    for (let count = 0; count <= entries.length; count += 1) {
+      assert.deepEqual(prepareViewSync(entries, {
+        entries: entries.slice(0, count), prefixDigests: prefixDigests.slice(0, count),
+      }), expected);
+    }
+  }
+});
+
+test('prepareViewSync canonicalizes each entry only once for both digests', () => {
+  let reads = 0;
+  const payload = { get text() { reads += 1; return '中文😀'; } };
+  const entries = [entry(payload), entry(payload, 'segment-0002')];
+  const expected = legacyDigest(entries);
+  for (const previous of [undefined, { entries: entries.slice(0, 1), prefixDigests: prepareViewSync(entries.slice(0, 1)).prefixDigests }]) {
+    reads = 0;
+    assert.equal(prepareViewSync(entries, previous).digest, expected);
+    assert.equal(reads, entries.length, 'full and prefix digests must share each canonical entry');
+  }
 });
 
 test('viewDigest hashes a ledger larger than the string limit within a bounded heap', { timeout: 90_000 }, () => {

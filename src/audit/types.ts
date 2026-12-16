@@ -121,6 +121,11 @@ export interface AuditModulePolicy {
   dependsOn?: string[];
   allowedDependencies?: string[];
   deniedDependencies?: string[];
+  /** pm-mcp metadata; accepted in the shared policy file, not evaluated by ANO. */
+  name?: string;
+  owners?: string[];
+  languages?: string[];
+  publicInterfaces?: string[];
 }
 
 export interface GovernancePolicy {
@@ -129,6 +134,14 @@ export interface GovernancePolicy {
   policies?: {
     enforceDeclaredDependencies?: boolean;
     failOnCycles?: boolean;
+    /** pm-mcp-only switches; recorded in the shared file, not evaluated by ANO. */
+    enforceOwnership?: boolean;
+    enforcePublicInterfaces?: boolean;
+    failOnUnresolved?: boolean;
+    minimumCoveragePct?: number;
+    minimumSemanticAssurance?: string;
+    failOnSemanticFallback?: boolean;
+    requiredQualityKinds?: string[];
   };
 }
 

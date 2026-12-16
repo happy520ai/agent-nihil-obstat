@@ -25,7 +25,9 @@ import {
   type HookDegraded,
 } from './contract.ts';
 import { gitTouchedFiles, normalizeTouched } from '../core/git.ts';
-import { Ledger } from '../ledger/ledger.ts';
+import { Ledger, type LedgerOpenOptions } from '../ledger/ledger.ts';
+import type { MemoryAnchor } from '../memory/anchor.ts';
+import type { MemoryNote, MemoryNoteKind } from '../memory/note.ts';
 import type { LedgerSourceReadPage } from '../ledger/source-read.ts';
 import { readPmTaskSourcePage, type PmTaskSourcePage } from '../surface/pm-source-read.ts';
 import { readPmSessionSourcePage, PM_SESSION_SOURCE_PATH, type PmSessionSourceRead } from '../surface/pm-session-read.ts';
@@ -35,7 +37,15 @@ import {
   buildSessionSummary,
   nextSessionSummarySeq,
   persistSessionSummary,
+  stageHookProposalCandidates,
+  type HookProposalExtractionResult,
 } from './summary.ts';
+import {
+  buildHotRecoveryPack,
+  buildSessionContinuity,
+  type HotRecoveryPack,
+} from '../memory/session-continuity.ts';
+import { MemoryStagingStore, type StagedProposal } from '../memory/staging-store.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -763,3 +773,104 @@ export async function onStop(input: HookInput, ctx: SessionEngineContext): Promi
 
 /** 兼容导出：避免上层把本模块误当只读引擎；pre-tool 必须走 T-164。 */
 export const SESSION_ENGINE_WRITES_LEDGER = true as const;
+
+export interface PreCompactResult {
+  readonly decision: { readonly kind: 'ok'; readonly additionalContext: string };
+  readonly hotRecovery: HotRecoveryPack;
+  readonly extraction: HookProposalExtractionResult;
+}
+
+function toContinuityNotes(notes: ReturnType<Ledger['listNotes']>): MemoryNote[] {
+  return notes.map((n) => ({
+    id: n.id,
+    kind: n.kind as MemoryNoteKind,
+    text: n.text,
+    createdAt: n.createdAt,
+    ...(n.anchor ? { anchor: n.anchor as unknown as MemoryAnchor } : {}),
+  }));
+}
+
+/**
+ * S3-04: Before context compaction, persist a mechanical session summary,
+ * extract `untrusted: true` PROPOSAL candidates into Zone 2 TTL staging, and
+ * emit a compact hot-recovery pack for instant post-compaction resume.
+ */
+export async function onPreCompact(
+  input: HookInput,
+  ctx: { readonly now?: () => number; readonly ledgerOptions?: LedgerOpenOptions } = {},
+): Promise<PreCompactResult> {
+  const root = resolve(input.cwd);
+  const nowMs = (ctx.now ?? Date.now)();
+  const nowIso = new Date(nowMs).toISOString();
+  const git = await isGitWorkTree(root);
+  const changed = git ? normalizeTouched(root, await gitTouchedFiles(root)) : [];
+  const ledger = await Ledger.open(root, ctx.ledgerOptions);
+  try {
+    const hostSessionId = input.hostSessionId && input.hostSessionId.length > 0 ? input.hostSessionId : 'precompact-session';
+    const tasks = ledger.getTasks();
+    const unmet: string[] = [];
+    if (tasks.some((t) => t.status === 'in_progress')) {
+      unmet.push(`C2:${tasks.filter((t) => t.status === 'in_progress').map((t) => t.id).join(',')}`);
+    }
+    const headSha = git ? await headCommit(root) : null;
+    const summary = buildSessionSummary(
+      {
+        host_session_id: hostSessionId,
+        client: input.client ?? 'zcode',
+        started_at: null,
+        head_commit: headSha,
+      },
+      {
+        tasks: tasks.map((t) => ({ id: t.id, from: t.status, to: t.status, checkpoint: false })),
+        unmet_checks: unmet,
+      },
+      {
+        head_commit: headSha,
+        files_changed: changed,
+        ended_at: nowIso,
+      },
+    );
+    const seq = nextSessionSummarySeq(ledger, hostSessionId);
+    await persistSessionSummary(ledger, summary, seq);
+
+    const updatedNotes = toContinuityNotes(ledger.listNotes());
+    const continuity = buildSessionContinuity(updatedNotes, tasks);
+    const hotRecovery = buildHotRecoveryPack(continuity, tasks, updatedNotes, nowIso);
+    const extraction = stageHookProposalCandidates(root, summary, { nowMs });
+
+    return {
+      decision: {
+        kind: 'ok',
+        additionalContext: JSON.stringify(hotRecovery),
+      },
+      hotRecovery,
+      extraction,
+    };
+  } finally {
+    ledger.close();
+  }
+}
+
+export async function recoverSessionHotPack(
+  rootInput: string,
+  options: { readonly nowMs?: number } = {},
+): Promise<{
+  readonly hotRecovery: HotRecoveryPack;
+  readonly stagedProposals: readonly StagedProposal[];
+}> {
+  const root = resolve(rootInput);
+  const ledger = await Ledger.open(root);
+  const staging = MemoryStagingStore.open(root);
+  try {
+    const tasks = ledger.getTasks();
+    const notes = toContinuityNotes(ledger.listNotes());
+    const continuity = buildSessionContinuity(notes, tasks);
+    const nowMs = options.nowMs ?? Date.now();
+    const hotRecovery = buildHotRecoveryPack(continuity, tasks, notes, new Date(nowMs).toISOString());
+    const stagedProposals = staging.listActiveProposals(nowMs);
+    return { hotRecovery, stagedProposals };
+  } finally {
+    staging.close();
+    ledger.close();
+  }
+}

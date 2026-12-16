@@ -11,7 +11,8 @@ interface DashboardOperationLog extends DashboardOperationSample {
 const operationLog: DashboardOperationLog[] = [];
 let operationSequence = 0;
 let serverOperationSequence = 0;
-let serverOperations: DashboardOperationSample[] = [];
+let serverRunId: string | undefined;
+let serverOperations: Array<DashboardOperationSample & { runId: string }> = [];
 let correlationTimer: ReturnType<typeof setTimeout> | undefined;
 let correlating = false;
 let monitorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -298,6 +299,15 @@ function recordOperation(entry: DashboardOperationLog): void {
   if (operationLog.length > 100) operationLog.length = 100;
   renderOperations();
 }
+function renderStorageHealth(health: { status: string; recordCount: number; storageBytes: number; skippedBadLines: number; writeFailures: number; readFailures: number } | 'unknown'): void {
+  const node = root?.querySelector<HTMLElement>('[data-storage-health]');
+  if (!node) return;
+  if (health === 'unknown') {
+    node.textContent = '持久化遥测状态：未知（健康资源不可用，不代表写入成功）';
+    return;
+  }
+  node.textContent = `持久化遥测：${health.status === 'ok' ? '正常' : '降级'} · 恢复 ${health.recordCount} 条 · ${health.storageBytes} 字节 · 坏行 ${health.skippedBadLines} · 写失败 ${health.writeFailures} · 读失败 ${health.readFailures}`;
+}
 function renderOperations(): void {
   const body = root?.querySelector<HTMLTableSectionElement>('[data-operation-log]');
   const latest = operationLog[0];
@@ -343,24 +353,46 @@ function queueCorrelation(): void {
   if (correlationTimer) clearTimeout(correlationTimer);
   correlationTimer = setTimeout(() => { void correlateOperationLogs().catch(() => undefined); }, 20);
 }
+export interface DashboardCorrelationCursor { runId: string | undefined; sequence: number }
+/**
+ * Correlation is scoped to the newest server run. A process restart reuses ids from
+ * zero, so carrying the old sequence across runs would silently drop new records.
+ */
+export function correlateOperationCursor(
+  operations: readonly (DashboardOperationSample & { runId: string })[],
+  cursor: DashboardCorrelationCursor,
+): { cursor: DashboardCorrelationCursor; unseen: Array<DashboardOperationSample & { runId: string }> } {
+  const latestRunId = operations[0]?.runId;
+  const runChanged = cursor.runId !== undefined && latestRunId !== undefined && cursor.runId !== latestRunId;
+  const sequence = runChanged ? 0 : cursor.sequence;
+  const currentRunRecords = latestRunId === undefined ? [...operations] : operations.filter((entry) => entry.runId === latestRunId);
+  const unseen = currentRunRecords.filter((entry) => entry.id > sequence && entry.operation !== 'dashboard-operations').reverse();
+  const nextSequence = unseen.length > 0 ? Math.max(sequence, ...unseen.map((entry) => entry.id)) : sequence;
+  return { cursor: { runId: latestRunId ?? cursor.runId, sequence: nextSequence }, unseen };
+}
 export async function correlateOperationLogs(): Promise<void> {
   if (!app || correlating || activeRequest) return;
   correlating = true;
   try {
-    const result = await readDashboardResource('ano://dashboard/operations');
+    const result = await readDashboardResource('ano://dashboard/operations?schema=v2&limit=100');
     const text = result.contents.find((content) => 'text' in content)?.text;
-    if (!text) return;
-    const payload = JSON.parse(text) as { operations: DashboardOperationSample[] };
+    if (!text) { renderStorageHealth('unknown'); return; }
+    const payload = JSON.parse(text) as { health?: { status: string; recordCount: number; storageBytes: number; skippedBadLines: number; writeFailures: number; readFailures: number }; operations: Array<DashboardOperationSample & { runId: string }> };
+    if (!payload.health) { renderStorageHealth('unknown'); return; }
+    renderStorageHealth(payload.health);
     serverOperations = payload.operations;
     const pending = [...operationLog].reverse().filter((item) => item.id === 0);
-    const unseen = serverOperations.filter((entry) => entry.id > serverOperationSequence && entry.operation !== 'dashboard-operations').reverse();
-    for (let index = 0; index < Math.min(pending.length, unseen.length); index++) {
+    const correlated = correlateOperationCursor(serverOperations, { runId: serverRunId, sequence: serverOperationSequence });
+    serverRunId = correlated.cursor.runId;
+    serverOperationSequence = correlated.cursor.sequence;
+    for (let index = 0; index < Math.min(pending.length, correlated.unseen.length); index++) {
       const client = pending[index];
-      const server = unseen[index];
+      const server = correlated.unseen[index];
       if (client && server) Object.assign(client, { id: server.id, durationMs: server.durationMs, bytes: server.bytes, projectionDurationMs: server.projectionDurationMs });
     }
-    if (unseen.length > 0) serverOperationSequence = Math.max(serverOperationSequence, unseen[0]?.id ?? 0);
     renderOperations();
+  } catch {
+    renderStorageHealth('unknown');
   } finally {
     correlating = false;
   }

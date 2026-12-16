@@ -16,7 +16,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -340,9 +340,11 @@ test('T-075/02 path traversal, absolute paths and symlinks are refused', async (
   t.after(async () => {
     await rm(link, { recursive: true, force: true });
   });
-  assert.equal(resolveRoot(link), resolveRoot(canonRoot));
+  // Compare canonical identities: on macOS the temp root itself is under the
+  // /var -> /private/var system link, so lexical strings legitimately differ.
+  assert.equal(realpathSync(resolveRoot(link)), realpathSync(resolveRoot(canonRoot)));
   const viaLink = await run(link, canonAuth.authorizationId);
-  assert.equal(viaLink.root, resolveRoot(canonRoot));
+  assert.equal(realpathSync(viaLink.root), realpathSync(resolveRoot(canonRoot)));
 });
 
 // ---- 3. forged authorization -------------------------------------------

@@ -21,7 +21,7 @@
 9. `recover`：先重新核验全部已验收依赖、阶段门禁、task_specs.blocked_by、execution_policy、并发上限和集成互斥。只有宿主明确观测为 idle/missing 才建议恢复；缺少会话观测、只有过期 heartbeat 或只有 PM in_progress 都不能证明会话可恢复。无真实绑定的 in_progress 保持 blocked，主控先查宿主并建立真实绑定，不能使用 task id 伪造 session id。idle 复用原会话，明确 missing 才在同一任务下创建替代会话；每任务最多 2 次自动恢复，仍失败置 blocked 并写明证据。
 10. `verify`：PM done 仍不自动放行；读取质量报告文件，要求严格 `ok===true`、`source.stable===true`、前后均为 sha256-tree-v1 且摘要相等，任务 verification 必须按完整路径边界或完整摘要引用该报告。核验当前源码指纹后写 runtime.completed 的 source_sha256、report_sha256、task_sha256 并 release lease。每轮 dry-run 会重新比较当前源码、报告字节和 PM 完成证据；任一变化或旧记录缺少摘要都回到 verify，绝不复用历史快照放行下游。
 11. 阶段集成任务完成后才打开相应 runtime gate（例如 M8 的 T-042/T-047/T-052/T-056/T-061 对应 phase-p0..p4；M10 的 T-076/T-078 对应 takeover 门禁）。所有依赖按 all_done 处理。`state-command.ts gate <gate> <report> [--plan <path>]` 从指定 plan 解析 gate 对应的集成任务；省略 `--plan` 时按 gate id 在各 `*-plan.json` 中唯一匹配，多义或未知均 fail-closed。
-12. `record_round(action=end, produced_evidence=<真实结果>, tokens_unknown=true)`；能取得真实 token 时改用 tokens_used。
+12. `record_round(action=end, produced_evidence=<真实结果>, tokens_unknown=true)`；能取得真实 token 时改用 tokens_used。主控交接时先给结论/状态、关键差异、失败原因与退出码、证据/artifact 位置和下一步；完整日志留在原始制品中按需读取。`produced_evidence` 只写实际观察到的结果和可追溯来源，不把摘要冒充原文；宿主没有保存或无法取回原始日志时明确记为未留存，不得省略失败信号。
 
 ## 验收与并发
 

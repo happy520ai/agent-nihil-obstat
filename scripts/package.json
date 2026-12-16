@@ -6,6 +6,7 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "build": "node --check spikes/run.ts",
     "test": "node --test spikes/*.test.mjs",
     "typecheck": "node --check spikes/run.ts"
   },

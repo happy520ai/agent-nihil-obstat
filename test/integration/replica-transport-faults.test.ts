@@ -471,13 +471,21 @@ test('a request that outlives its budget fails with REPLICA_QUERY_TIMEOUT and cl
   t.after(async () => {
     await stopQuietly(transport, handle);
   });
-  const started = Date.now();
-  await assert.rejects(
-    () => transport.query(handle, { schema_version: 'anchorprobe.request.v1' } as never, { nodeTimeoutMs: 20 }),
-    (error: unknown) => error instanceof ReplicaTransportError && error.code === 'REPLICA_QUERY_TIMEOUT',
-  );
-  assert.ok(Date.now() - started < 1_000, 'timeout must fire near its 20ms budget');
-  assert.equal(transport.stderrOf(handle), '');
+  // The transport's request budget timer is deliberately unref'd so a CLI can
+  // exit; Node 22's test runner otherwise treats the drained loop as the end of
+  // the test. Keep one ref'd timer alive for the duration of the assertion.
+  const keepAlive = setTimeout(() => undefined, 1_000);
+  try {
+    const started = Date.now();
+    await assert.rejects(
+      () => transport.query(handle, { schema_version: 'anchorprobe.request.v1' } as never, { nodeTimeoutMs: 20 }),
+      (error: unknown) => error instanceof ReplicaTransportError && error.code === 'REPLICA_QUERY_TIMEOUT',
+    );
+    assert.ok(Date.now() - started < 1_000, 'timeout must fire near its 20ms budget');
+    assert.equal(transport.stderrOf(handle), '');
+  } finally {
+    clearTimeout(keepAlive);
+  }
 });
 
 test('a pre-aborted signal is refused before dispatch', { timeout: 60_000 }, async (t) => {

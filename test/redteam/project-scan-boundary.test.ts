@@ -479,7 +479,10 @@ test('T-109/04 a runtime EBUSY lock degrades one file and never fails the tree',
   assert.deepEqual(classifyFingerprintError(Object.assign(new Error('denied'), { code: 'EPERM' })), { status: 'permission-denied', code: 'EPERM' });
   assert.equal(classifyFingerprintError(new Error('mystery')), undefined);
 
-  if (process.platform !== 'win32') t.skip('the exclusive-lock probe is Windows-specific');
+  if (process.platform !== 'win32') {
+    t.skip('the exclusive-lock probe is Windows-specific');
+    return;
+  }
   const root = await mkdtemp(join(tmpdir(), 'ano-scan-rb-busy-'));
   let lock: LockHandle | undefined;
   t.after(async () => {

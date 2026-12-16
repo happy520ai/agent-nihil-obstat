@@ -2,6 +2,12 @@
 
 > 这是本地 alpha，不是已发布产品。MCP 仍为七工具；原生任务 `track` 仅 task/create，Connect 增加独立的 connection 接入生命周期。接入保留来源业务状态，不等于 ANO 验收或完整主写接管。
 
+## 项目专用 `/100x` 妄想目标提示词
+
+在 ZCode 中调用全局 `/100x <任务>` 可生成挑战性很高、但有可验证边界的任务提示词。当前仓库包名为 `agent-nihil-obstat` 时，命令会额外读取 [项目补充规则](prompts/100x.md)；该文件要求大胆设定目标，但禁止编造项目事实、证据或授权，并要求先给方案、不自动开工。其他项目仍使用全局命令的通用行为。
+
+这是提示词配置，不是性能优化或产品功能，不代表实现了任何 10×/100× 的工程结果。生成的提示词及执行方案仍须遵守仓库治理与人工授权边界。
+
 ## 构建与验证
 
 ```sh
@@ -215,6 +221,40 @@ node scripts/orchestration/workflow-round.ts \
 - 退出码：`0` 表示已放行且有动作；`1` 表示保持原状（`verdict: hold`，`actions: []`）；参数错误为 `2`。
 - 用途是给外部定时任务/workflow 当第一步：判定不通过就记录原因退出，通过则把动作计划交给宿主执行。真正的开轮、创建会话与证据记账仍由宿主调用 PM `record_round` 完成。
 - 已实测：沙箱中 `activate` 产出 `dispatch T-1`；轮次进行中时草案拒绝并发开轮；收轮后 PM 停滞计数按预期递增，空转会被 PM 自身拦截。
+- `--plan-contract <contract.json>`（M28，可选）：在激活判定前与产出动作前各校验一次版本化计划契约，要求节点 id、依赖、责任文件、目标、`pm.task.accepted` 验收条件与 `max_attempts` 预算同 PM plan/任务逐项一致；契约文件字节在两次校验之间变化即失败。契约 `version` 必须为 `0`——当前调度器没有人工复核计划变更的审批路径，非 genesis 版本 fail-closed。
+- 有契约时 `max_attempts` 会真正生效：`runtime.attempts` 达到上限的任务改为 `blocked`，不再重复派发；`recover` 续同一会话不消耗新 attempt。
+- 经 `roundPlan`/`workflow-round` 产出的 `dispatch`/`recover` 动作，其 `prompt` 都会附加任务上下文包：范围限于任务声明文件、依赖文件与相关账本 note/治理记忆，秘密与越界路径直接拒绝，源码单文件超过 256 KiB 或不可读时只记录摘要与原因，包内文本一律标记为不可信引用数据。直接调用 `schedule()` 的低层路径不受影响。
+
+### 只读记忆候选审查（M28，T-216 生产接入）
+
+```sh
+node scripts/orchestration/memory-candidate-review.ts \
+  --root "/absolute/path/to/project" \
+  --task <task-id> --evidence-id <gate-evidence-uuid> \
+  --claim "<claim text>" --applicability "<scope text>" \
+  --source-file <project-relative-path> --reviewer <reviewer-id>
+```
+
+- 只读：不写账本、不创建候选记录、不晋级 Memory，输出 `ano.memory-candidate-review/1`，其中 `persisted` 与 `promotionPerformed` 恒为 `false`。
+- 证据必须来自**已提交**账本事件 `evidence.recorded`，且 `ok=true`、存储 verdict 为 `done`、`evidenceId`/`taskId` 与 `test_files` 三方一致；ANO 任务投影也必须已由同一 Gate evidence 完成。
+- 源码指纹必须等于当前项目源码指纹，否则判为 stale 并拒绝；`--source-file` 必须在任务声明文件内。
+- verifier 身份取自证据事件的实际 ledger actor，不能由调用方指定；reviewer 与 actor 相同则返回 `REVIEWER_NOT_INDEPENDENT`。
+- **限制**：reviewer 是调用方提供的字符串，未做身份认证。该结果最多是「可提交人工复核的建议」，不构成身份证明，也不能替代人工晋级决定。
+
+### Harness 效率闭环：少读噪音，不丢证据
+
+本节把“Token 效率、注意力效率、复用效率”作为现有 ANO 工作流的使用与评估约定，不宣称新增了宿主拦截、自动摘要或完整 APM 能力。
+
+| 维度 | 复用的 ANO 能力 | 当前不能据此声称 |
+|---|---|---|
+| Token 效率 | M28 任务上下文包按任务范围编译；`context_budget` 限制 AnchorProbe 候选节点数（不是 Token 数）；M29 资源策略可约束预留 token 预算。 | M29 fixture 的 `base_tokens` 是模拟输入；observed-host 的 `tokens` 是调用方提供、只做预算校验的数据，不是 ANO 实测或报告的模型用量；当前没有可验证的跨宿主真实 token 账单。 |
+| 注意力效率 | M29 模拟结果给出通过率、虚拟关键路径、单位验收成本、冲突/返工/恢复率、权限与预算违规，以及相对单并发的质量非劣判定；observed-host 可接受带证据的调用方汇总；M28 显示上下文来源、遗漏和冲突。 | M29 不启动宿主或采集人工操作；人工介入次数、等待时间和救火耗时尚无真实宿主测量。 |
+| 复用效率 | M29 报告绑定 fixture/config/seed 摘要并可重复运行；版本化 DAG 计划、任务 checkpoint、来源指针、session summary 与只读记忆候选审查可供断点恢复和复用。 | 摘要和派生上下文不是权威原文，也不能替代 Gate 证据或自动晋级为长期记忆。 |
+| 质量底线 | `verify` 的真实测试结果、源码指纹与 Gate `evidence_id` 绑定；效率比较必须维持相同验收门槛。 | Token 下降、模拟吞吐提高或测试命令成功，单独都不证明质量持平或真实端到端提效。 |
+
+日常执行时，主对话先呈现**结论、状态、关键差异、失败原因/退出码、证据或 artifact 位置、下一步**；大段 stdout/stderr、追踪日志和完整 diff 留在可读取的原始制品中，按需打开。不得只回传“成功”而丢掉失败、错误码、退出码、关键差异或证据来源；宿主未保存原始制品时，应明确标注“未留存”，不能把摘要说成原文证据。ANO 的 `source_read=true` 可按权威快照分页取回 ANO 账本、PM 任务或项目文件原文；它不代表能取回任意宿主工具的 stdout/stderr。
+
+做效率对照时固定同一任务集、计划版本、预算和验收条件；分别报告实际观测值、模拟值与缺失值，不把缺失当成零。至少同时看单位验收产出的成本、失败/返工与恢复、人工介入，以及 Gate 质量结果。只有在同等质量下减少模型消耗和人工排障、并且产物能凭 checkpoint 与来源证据复现，才算真实提效。当前 M29 是确定性本地评测，真实宿主派发与人工注意力指标仍属未验证；M30 Dashboard 遥测仅覆盖其自身资源读取，不是宿主完整 APM。
 
 ### 权限边界
 

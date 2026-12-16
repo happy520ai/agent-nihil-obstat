@@ -101,6 +101,12 @@ export interface DagActivationBinding {
   readonly sourceSha256: string;
   readonly authorizationId: string;
   readonly orchestratorStatus: string;
+  /** Host capability at evaluation time; loss invalidates the decision. */
+  readonly hostCapability: string | null;
+  /** Real host dispatch availability at evaluation time. */
+  readonly hostDispatchAvailable: boolean;
+  /** Digest of the budget object; exhaustion or reallocation invalidates. */
+  readonly budgetsSha256: string;
   readonly evaluatedAt: string;
   readonly expiresAt: string;
 }
@@ -146,6 +152,9 @@ export function activationBinding(input: ParsedDagActivationInput, evaluatedAt: 
     sourceSha256: input.sourceSha256,
     authorizationId,
     orchestratorStatus: input.orchestratorStatus,
+    hostCapability: input.hostCapability,
+    hostDispatchAvailable: input.hostDispatchAvailable,
+    budgetsSha256: sha256Hex(canonicalJson(input.budgets)),
     evaluatedAt,
     expiresAt,
   };
@@ -251,6 +260,15 @@ export function activationInvalidationBlockers(decision: DagActivationEvidence, 
     }
   }
   if (currentBinding.orchestratorStatus !== decision.binding.orchestratorStatus) blockers.push(decisionBlocker('orchestrator-not-ready', 'The orchestrator state changed after the activation decision'));
+  // Host capability and budgets are activation preconditions (evaluated at
+  // decision time); losing dispatch or exhausting the budget must invalidate
+  // the old decision, not keep blessing it.
+  if (currentBinding.hostCapability !== decision.binding.hostCapability || currentBinding.hostDispatchAvailable !== decision.binding.hostDispatchAvailable) {
+    blockers.push(decisionBlocker('host-unavailable', 'Host capability or dispatch availability changed after the activation decision; the old decision is no longer valid'));
+  }
+  if (currentBinding.budgetsSha256 !== decision.binding.budgetsSha256) {
+    blockers.push(decisionBlocker('orchestrator-not-ready', 'The activation budget changed after the activation decision; the old decision is no longer valid'));
+  }
   return blockers;
 }
 

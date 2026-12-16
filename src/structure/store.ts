@@ -91,6 +91,7 @@ interface EdgeRow {
   provenance: string;
   imported_names: string;
   label: string | null;
+  asset_sha256: string | null;
 }
 
 interface CallRow {
@@ -497,6 +498,18 @@ export class GraphStore {
       );
     `);
     this.migrateFileMetaColumns();
+    this.migrateEdgeAssetColumns();
+  }
+
+  /**
+   * Add the asset-verification column to a pre-upgrade `edges` table. Old rows
+   * keep `asset_sha256=''`, which means "no asset assertion"; an asset edge
+   * without a hash can never count as coverage.
+   */
+  private migrateEdgeAssetColumns(): void {
+    const columns = this.database.prepare('PRAGMA table_info(edges)').all() as Array<{ name: string }>;
+    const names = new Set(columns.map((column) => column.name));
+    if (!names.has('asset_sha256')) this.database.exec("ALTER TABLE edges ADD COLUMN asset_sha256 TEXT NOT NULL DEFAULT ''");
   }
 
   /**
@@ -542,7 +555,7 @@ export class GraphStore {
     const meta = new Map(metaRows.map((row) => [row.key, row.value]));
     const fileRows = this.database.prepare('SELECT path, hash, dynamic_loads FROM files').all() as unknown as FileRow[];
     const symbolRows = this.database.prepare('SELECT id, file, name, qualified_name, symbol_kind, start_line FROM symbols').all() as unknown as SymbolRow[];
-    const edgeRows = this.database.prepare('SELECT from_path, to_path, kind, provenance, imported_names, label FROM edges').all() as unknown as EdgeRow[];
+    const edgeRows = this.database.prepare('SELECT from_path, to_path, kind, provenance, imported_names, label, asset_sha256 FROM edges').all() as unknown as EdgeRow[];
     const callRows = this.database.prepare('SELECT from_path, to_path, caller_symbol_id, caller_qualified_name, callee_symbol_id, callee, callee_qualified_name, provenance, label, line FROM calls').all() as unknown as CallRow[];
 
     const files: Record<string, SourceFile> = {};
@@ -567,6 +580,7 @@ export class GraphStore {
       provenance: (row.provenance === 'parsed' || row.provenance === 'resolved' ? row.provenance : 'heuristic') as EdgeProvenance,
       importedNames: JSON.parse(row.imported_names) as string[],
       ...(row.label ? { label: row.label as NonNullable<GraphEdge['label']> } : {}),
+      ...(row.asset_sha256 ? { assetSha256: row.asset_sha256 } : {}),
     })).sort((a, b) => Buffer.from(`${a.from}\0${a.to}\0${a.kind}\0${a.provenance}\0${a.label ?? ''}`)
       .compare(Buffer.from(`${b.from}\0${b.to}\0${b.kind}\0${b.provenance}\0${b.label ?? ''}`)));
     const calls: CallEdge[] = callRows.map((row) => ({
@@ -613,7 +627,7 @@ export class GraphStore {
     const insertMeta = this.database.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)');
     const insertFile = this.database.prepare('INSERT INTO files (path, hash, dynamic_loads, unresolved_dynamic_loads) VALUES (?, ?, ?, 0)');
     const insertSymbol = this.database.prepare('INSERT INTO symbols (id, file, name, qualified_name, symbol_kind, start_line) VALUES (?, ?, ?, ?, ?, ?)');
-    const insertEdge = this.database.prepare('INSERT OR REPLACE INTO edges (from_path, to_path, kind, provenance, imported_names, label) VALUES (?, ?, ?, ?, ?, ?)');
+    const insertEdge = this.database.prepare('INSERT OR REPLACE INTO edges (from_path, to_path, kind, provenance, imported_names, label, asset_sha256) VALUES (?, ?, ?, ?, ?, ?, ?)');
     const insertCall = this.database.prepare('INSERT OR REPLACE INTO calls (from_path, to_path, caller_symbol_id, caller_qualified_name, callee_symbol_id, callee, callee_qualified_name, provenance, label, line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const insertParsed = this.database.prepare('INSERT OR REPLACE INTO parsed_files (path, hash, version, source_json) VALUES (?, ?, ?, ?)');
     // Single writer: SQLite grants the write lock here. A concurrent leader that
@@ -628,7 +642,7 @@ export class GraphStore {
         insertSymbol.run(symbol.id, symbol.file, symbol.name, symbol.qualifiedName, symbol.symbolKind, symbol.startLine);
       }
       for (const edge of snapshot.edges) {
-        insertEdge.run(edge.from, edge.to, edge.kind, edge.provenance, JSON.stringify(edge.importedNames), edge.label ?? '');
+        insertEdge.run(edge.from, edge.to, edge.kind, edge.provenance, JSON.stringify(edge.importedNames), edge.label ?? '', edge.assetSha256 ?? '');
       }
       for (const call of snapshot.calls ?? []) {
         insertCall.run(

@@ -29,7 +29,10 @@ test('ULID is sortable by time and validates entropy length', () => {
 });
 
 test('project paths are POSIX normalized and cannot escape root', () => {
-  assert.equal(projectPath('F:\\project', 'F:\\project\\src\\a.ts'), 'src/a.ts');
-  assert.throws(() => projectPath('F:\\project', 'F:\\other\\a.ts'));
+  const root = process.platform === 'win32' ? 'F:\\project' : '/project';
+  const inside = process.platform === 'win32' ? 'F:\\project\\src\\a.ts' : '/project/src/a.ts';
+  const outside = process.platform === 'win32' ? 'F:\\other\\a.ts' : '/other/a.ts';
+  assert.equal(projectPath(root, inside), 'src/a.ts');
+  assert.throws(() => projectPath(root, outside));
   assert.throws(() => assertProjectPath('../secret'));
 });

@@ -44,7 +44,7 @@ import {
   type VerifyResult,
   weakestVerdict,
 } from './types.ts';
-import { unavailableLayerReports, verifyStdioMcp } from './doctor.ts';
+import { unavailableLayerReports, verifyStdioMcp } from './types.ts';
 import { redactClientConfigEntry } from './redact.ts';
 
 export const QODER_CLIENT_ID: ClientId = 'qoder';

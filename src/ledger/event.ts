@@ -100,3 +100,33 @@ export function lastHash(events: LedgerEvent[]): string {
 export function timestampString(hlc: HlcTimestamp): string {
   return `${hlc.physical.toString().padStart(13, '0')}:${hlc.logical.toString().padStart(10, '0')}:${hlc.actor}`;
 }
+
+export class LedgerIntegrityError extends Error {
+  readonly code = 'LEDGER_INTEGRITY';
+  constructor(message: string) {
+    super(message);
+    this.name = 'LedgerIntegrityError';
+  }
+}
+
+export interface ViewReplayEntry { event: LedgerEvent; segment: string }
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'cancelled';
+export interface LedgerOwnedFile { path: string; sha256: string }
+export interface LedgerTask {
+  id: string;
+  status: TaskStatus;
+  declaredFiles: string[];
+  ownedFiles?: LedgerOwnedFile[];
+  title?: string;
+  verdict?: unknown;
+  evidenceIds?: string[];
+  originalStatus?: string;
+  verified?: boolean;
+  migrationWarning?: string;
+}
+export interface LedgerEvidence {
+  id: string;
+  taskId: string;
+  evidence: Record<string, unknown>;
+  testFiles: string[];
+}

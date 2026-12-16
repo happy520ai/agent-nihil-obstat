@@ -81,7 +81,12 @@ test('verify refuses argv that does not really select the declared test files', 
     assert.equal(ledger.listEvidence('T').length, 0, 'refused verification must not write evidence');
     assert.equal(ledger.getTask('T')?.status, 'in_progress');
     // Absolute paths inside the project and ./ prefixes are the same selection.
-    commandSelectsTests(root, [process.execPath, '--test', join(root, 'test', 'a.test.ts').replaceAll('/', '\\')], ['./test/a.test.ts']);
+    commandSelectsTests(root, [process.execPath, '--test', join(root, 'test', 'a.test.ts')], ['./test/a.test.ts']);
+    if (process.platform === 'win32') {
+      // Backslash form is the same absolute path only on Windows; on POSIX it
+      // is a different (missing) filename.
+      commandSelectsTests(root, [process.execPath, '--test', join(root, 'test', 'a.test.ts').replaceAll('/', '\\')], ['./test/a.test.ts']);
+    }
     commandSelectsTests(root, run('./test/a.test.ts'), ['test/a.test.ts']);
   } finally { ledger.close(); graph.close(); }
 });

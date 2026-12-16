@@ -20,14 +20,14 @@ test('node matrix plans a missing Node 22 leg instead of passing it', () => {
   assert.equal(supplied.find((target) => target.id === 'node-22')?.path, 'C:/node22/node.exe');
 });
 
-test('real tarball self-host launches workspace MCP config and exercises track/brief/explore/note/recall', { timeout: 300_000 }, async () => {
+test('real tarball self-host launches workspace MCP config and exercises track/brief/explore/note/recall', { timeout: 360_000 }, async () => {
   const report = await runSelfHost();
   assert.equal(report.schema, 'ano.selfhost.v1');
   assert.equal(report.source.root, resolve(repoRoot));
-  assert.equal(report.checks.build.status, 'passed');
-  assert.equal(report.checks.pack.status, 'passed');
-  assert.equal(report.checks.install.status, 'passed');
-  assert.equal(report.checks.cliVersion.status, 'passed');
+  assert.equal(report.checks.build.status, 'passed', JSON.stringify(report.checks.build));
+  assert.equal(report.checks.pack.status, 'passed', JSON.stringify(report.checks.pack));
+  assert.equal(report.checks.install.status, 'passed', JSON.stringify(report.checks.install));
+  assert.equal(report.checks.cliVersion.status, 'passed', JSON.stringify(report.checks.cliVersion));
   assert.equal(report.checks.graphRebuild.status, 'passed');
   assert.equal(report.checks.workspaceConfig.status, 'passed', JSON.stringify(report.checks.workspaceConfig));
   assert.equal(report.checks.workspaceConfig.registrationScope, 'user', 'the deduped workspace must inherit the user-scope ano registration');

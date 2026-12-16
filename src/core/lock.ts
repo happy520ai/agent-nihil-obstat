@@ -97,6 +97,7 @@ function* acquire(path: string, options: LockOptions): Generator<number, Lease, 
   const started = Date.now();
   const token = randomUUID();
   const probes = new Map<string, ProcessIdentity | null>();
+  let transientRetries = 0;
   const probe = (pid: number, raw: string): ProcessIdentity | null => {
     if (pid === process.pid) return ownIdentity;
     // Reuse a probe only for this exact lease, never for a later owner of the
@@ -122,7 +123,20 @@ function* acquire(path: string, options: LockOptions): Generator<number, Lease, 
     } catch (error) {
       if (fd !== undefined) closeSync(fd);
       fd = undefined;
-      if (code(error) !== 'EEXIST') throw error;
+      const errCode = code(error);
+      if (errCode !== 'EEXIST') {
+        // Windows NTFS briefly reports EPERM/EBUSY for open(..., 'wx') while a
+        // previous owner's unlink is still delete-pending across processes.
+        if (process.platform === 'win32' && (errCode === 'EPERM' || errCode === 'EBUSY') && transientRetries < 100) {
+          const remaining = timeout - (Date.now() - started);
+          if (remaining > 0) {
+            transientRetries += 1;
+            yield Math.min(10, remaining);
+            continue;
+          }
+        }
+        throw error;
+      }
       let owner: Snapshot | undefined;
       let diagnostic: LockOwnerDiagnostic;
       try {

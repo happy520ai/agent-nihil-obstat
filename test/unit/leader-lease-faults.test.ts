@@ -154,11 +154,18 @@ test('T-136 faults: a real short artificial delay is honoured without leaving a 
     faults,
   });
 
-  const started = Date.now();
-  await rpc.requestVote({ schema_version: 'mwha.vote-request.v1', term: 1, epoch: 1, candidate_id: 'source' });
-  const elapsed = Date.now() - started;
-  assert.ok(elapsed >= 15, `artificial delay was not applied: ${String(elapsed)}ms`);
-  assert.ok(elapsed < 200, `artificial delay overran its budget: ${String(elapsed)}ms`);
+  // faultDelay unref's its timer so production processes can exit; keep one
+  // ref'd timer alive so Node 22's test runner does not end the test early.
+  const keepAlive = setTimeout(() => undefined, 1_000);
+  try {
+    const started = Date.now();
+    await rpc.requestVote({ schema_version: 'mwha.vote-request.v1', term: 1, epoch: 1, candidate_id: 'source' });
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= 15, `artificial delay was not applied: ${String(elapsed)}ms`);
+    assert.ok(elapsed < 200, `artificial delay overran its budget: ${String(elapsed)}ms`);
+  } finally {
+    clearTimeout(keepAlive);
+  }
 });
 
 test('T-136 faults: TcpVoterRpcAdapter is a parse-or-throw contract seam', { timeout: 60_000 }, async () => {
