@@ -565,7 +565,7 @@ test('M39-02 slice source honours revoked status and unavailable state', () => {
   assert.throws(() => unavailable.lookup('slice-fixture-001'), toErrorCode('SOURCE_UNAVAILABLE'));
 });
 
-test('M39-02 sqlite ingest reads a parameterized query read-only and emits reproducible slices', async () => {
+test('M39-02 sqlite ingest preserves absolute source paths while reading a parameterized query', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ano-m39-sqlite-'));
   const dbPath = join(dir, 'catalog.db');
   const sqlite = await import('node:sqlite');
@@ -576,7 +576,7 @@ test('M39-02 sqlite ingest reads a parameterized query read-only and emits repro
 
   try {
     const report = await ingestSqliteSource({
-      source: `sqlite://${dbPath}`,
+      source: `sqlite://${dbPath.replaceAll('\\', '/')}`,
       roots: [dir],
       query: 'SELECT sku, name FROM products WHERE sku > ?',
       params: ['SKU-000'],

@@ -127,7 +127,7 @@ test('a same-size write with a restored mtime is still caught by ctime content r
   await utimes(join(root, 'src', 'a.ts'), pinned, pinned);
   const touched = await lstat(join(root, 'src', 'a.ts'));
   assert.equal(touched.size, 20, 'fixture keeps the size identical');
-  assert.equal(touched.mtimeMs, pinned.getTime(), 'mtime is exactly restored');
+  assert.ok(Math.abs(touched.mtimeMs - pinned.getTime()) < 1, 'mtime is restored within filesystem timestamp precision');
 
   const second = await openStore(root);
   try {

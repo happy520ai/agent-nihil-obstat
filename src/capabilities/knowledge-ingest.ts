@@ -270,7 +270,13 @@ export async function ingestSqliteSource(options: SqliteIngestOptions): Promise<
   if (!sourceRef.startsWith('sqlite://')) {
     throw new KnowledgeIngestError('INGEST_INVALID', 'sqlite ingest requires a sqlite:// source');
   }
-  const relative = sourceRef.slice('sqlite://'.length).replace(/^\/+/, '');
+  const configuredPath = sourceRef.slice('sqlite://'.length);
+  // `sqlite:///tmp/file.db` is an absolute POSIX path; Windows drive paths are
+  // commonly serialized as `sqlite:///C:/...`, where the URI's extra slash is
+  // not part of the native path. Preserve POSIX roots while normalizing drives.
+  const relative = process.platform === 'win32' && /^\/[A-Za-z]:[\\/]/u.test(configuredPath)
+    ? configuredPath.slice(1)
+    : configuredPath;
   if (relative.length === 0) {
     throw new KnowledgeIngestError('INGEST_INVALID', 'sqlite source must name a database file');
   }

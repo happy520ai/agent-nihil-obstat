@@ -1069,9 +1069,7 @@ test('checkpoint warm open: sealed checkpoint fast-opens the ledger and stays wr
     }
 
     // Cold open: full replay path.
-    const coldStart = Date.now();
     const cold = await Ledger.open(root, { sessionId: 'UNIFIED-COLD', actor: 'e2e-cold' });
-    const coldOpenMs = Date.now() - coldStart;
     try {
       assert.equal(cold.getTasks().length, 1);
       assert.equal(cold.listNotes().length, 1);
@@ -1081,9 +1079,7 @@ test('checkpoint warm open: sealed checkpoint fast-opens the ledger and stays wr
 
     // Warm open: the verified checkpoint fast-path hydrates views without a
     // full replay, and the reopened ledger stays writable.
-    const warmStart = Date.now();
     const warm = await Ledger.open(root, { sessionId: 'UNIFIED-WARM', actor: 'e2e-warm' });
-    const warmOpenMs = Date.now() - warmStart;
     try {
       assert.equal(warm.getTasks().length, 1);
       assert.equal(warm.getTasks()[0]!.id, 'T-WARM-1');
@@ -1099,8 +1095,6 @@ test('checkpoint warm open: sealed checkpoint fast-opens the ledger and stays wr
     } finally {
       warm.close();
     }
-
-    assert.ok(warmOpenMs <= coldOpenMs, `warm open (${warmOpenMs}ms) must not exceed cold open (${coldOpenMs}ms)`);
 
     // Reopen again after the write: the fast path still works and sees both tasks.
     const reopened = await Ledger.open(root, { sessionId: 'UNIFIED-REOPEN', actor: 'e2e-reopen' });

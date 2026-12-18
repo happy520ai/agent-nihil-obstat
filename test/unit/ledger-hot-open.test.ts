@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listSegmentFiles } from '../../src/ledger/append.ts';
 import {
@@ -345,7 +345,7 @@ describe('T-271 checkpoint helpers', () => {
     const timeoutStarted = performance.now();
     await assert.rejects(hashSegmentFiles(paths, { workerFactory: neverSettles, timeoutMs: 25 }), /deadline/u);
     assert.ok(performance.now() - timeoutStarted < 2_000, 'worker deadline must settle promptly');
-    assert.equal(timeoutTerminated, 8, 'all timed-out workers are terminated');
+    assert.equal(timeoutTerminated, Math.min(8, availableParallelism(), paths.length), 'all timed-out workers are terminated');
   });
 
   it('hashSegmentFiles rejects partial and malformed worker maps and rehashes missing indexes', async () => {

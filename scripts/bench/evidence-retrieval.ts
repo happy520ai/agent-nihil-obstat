@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
 import { isDirectInvocation } from '../../src/core/paths.ts';
 import { judgeEvidence } from '../../src/memory/evidence-judge.ts';
 import {
@@ -70,7 +71,7 @@ interface Manifest {
   };
 }
 
-const REPO_ROOT = join(dirname(decodeURIComponent(new URL(import.meta.url).pathname.replace(/^\//u, ''))), '..', '..');
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 function loadManifest(): Manifest {
   const raw = readFileSync(join(REPO_ROOT, 'test', 'fixtures', 'evidence-retrieval', 'manifest.json'), 'utf8');
