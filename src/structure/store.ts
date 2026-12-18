@@ -16,7 +16,7 @@ import { emptyCaveats, type CallEdge, type CallLabel, type CallProvenance, type 
 import { buildSnapshot, ENABLE_PYTHON_STRUCTURE, EXTRACTOR_VERSION, supportedStructureExtensions, type BuildReport, type ParsedCache } from './extractor.ts';
 import { createPythonResolutionContext } from './imports-python.ts';
 import type { ParsedFile } from './extractors/ts.ts';
-import { checkGraphFreshness, collectSourceMetadata, metadataMatches, recheckManifestContent, type SourceMetadata } from './fresh.ts';
+import { checkGraphFreshness, collectSourceMetadata, metadataMatches, recheckManifestContent, snapshotMatchesContent, type SourceMetadata } from './fresh.ts';
 import type { Freshness } from './types.ts';
 
 export type { BuildReport, ParsedCache } from './extractor.ts';
@@ -43,6 +43,12 @@ export interface GraphStoreOpenOptions {
    * mode-aware. Production omits it, so `ENABLE_PYTHON_STRUCTURE` stays false.
    */
   enablePythonStructure?: boolean;
+  /**
+   * Deprecated compatibility flag. It is intentionally ignored: open always
+   * runs migration/cache/scan/follow-links/drift validation so no caller can
+   * force a fresh verdict without proof.
+   */
+  briefMode?: boolean;
 }
 
 /** Last graph build/cache outcome; surfaces never report `files=0` as `ok`. */
@@ -287,6 +293,17 @@ export class GraphStore {
   private storedStructureKey: string | undefined;
   private enablePythonStructure = false;
   private lastOutcome: GraphBuildOutcome | undefined;
+  /** Lazy-loaded edge/call rows; built on first snapshot() call, skipped by the brief path. */
+  private edgeRows: EdgeRow[] | undefined;
+  private callRows: CallRow[] | undefined;
+  /** True when edges/calls have been loaded into this.graph. */
+  private edgesCallsLoaded = false;
+  /** True when open re-hashed the full source tree instead of trusting metadata. */
+  private fullContentReverified = false;
+  /** True when the full symbol table has been hydrated into this.graph. */
+  private symbolsLoaded = false;
+  /** Total symbol count from SQLite (valid while symbolsLoaded is false). */
+  private symbolCount = 0;
 
   private constructor(root: string, database: DatabaseSync, wasmDirectory: string | undefined, readFile: ((absolutePath: string) => Promise<string>) | undefined) {
     this.root = root;
@@ -314,7 +331,10 @@ export class GraphStore {
     }
     store.structureKey = await store.computeStructureKey();
     const migrated = store.initializeSchema();
-    store.graph = store.replay();
+    const core = store.replayCore();
+    store.graph = { ...core, edges: [], calls: [] };
+    store.edgesCallsLoaded = false;
+    store.symbolsLoaded = false;
     store.loadManifest();
     if (migrated) {
       // The v1 cache had no call edges. Keep its files/edges (no destructive
@@ -330,10 +350,23 @@ export class GraphStore {
       if (!store.cacheInvalid && store.scan.followLinks) {
         await store.checkFreshness();
       } else {
-        const cacheHit = !store.cacheInvalid && await store.metadataMatchesStored();
+        let cacheHit = false;
+        let fullContentReverified = false;
+        if (!store.cacheInvalid) {
+          if (await store.metadataMatchesStored()) {
+            cacheHit = true;
+          } else if (!migrated && await store.contentMatchesStored()) {
+            cacheHit = true;
+            fullContentReverified = true;
+          }
+        }
+        store.fullContentReverified = fullContentReverified;
+        const degradedCaveats = store.graph.caveats.degradedReasons;
         store.currentFreshness = cacheHit
           ? { status: 'fresh', stale: 0 }
-          : { status: 'stale', stale: Object.keys(store.graph.files).length };
+          : degradedCaveats.length > 0
+            ? { status: 'degraded', stale: Object.keys(store.graph.files).length, reasons: [...degradedCaveats] }
+            : { status: 'stale', stale: Object.keys(store.graph.files).length };
       }
     } else {
       const structuralCacheValid = store.storedStructureKey === store.structureKey;
@@ -419,12 +452,32 @@ export class GraphStore {
     const manifest = this.manifest;
     const builtAt = this.manifestBuiltAt;
     if (scan === undefined || manifest === undefined || manifest.size === 0) return false;
+    if (this.graph.caveats.degradedReasons.length > 0) return false;
     if (builtAt === undefined || builtAt <= 0) return false;
     const key = this.computeScanKey();
     if (key === undefined || key !== this.storedScanKey) return false;
     const current = await collectSourceMetadata(this.baseRoot, this.sourceRoots, scan.excludes);
     if (!metadataMatches(current, manifest)) return false;
     return recheckManifestContent(this.baseRoot, current, manifest, builtAt, this.readFile);
+  }
+
+  /**
+   * Content-parity fallback for a manifest whose metadata rows cannot vouch
+   * for the snapshot. Requires the exact same supported-file digest map; never
+   * treats a mismatch as fresh.
+   */
+  private async contentMatchesStored(): Promise<boolean> {
+    const scan = this.scan;
+    if (scan === undefined || (this.manifest === undefined || this.manifest.size === 0)) return false;
+    const key = this.computeScanKey();
+    if (key === undefined || key !== this.storedScanKey) return false;
+    return await snapshotMatchesContent(this.baseRoot, this.graph, {
+      scan,
+      sourceRoots: this.sourceRoots,
+      excludes: scan.excludes,
+      budgets: this.createBudget(),
+      enablePythonStructure: this.enablePythonStructure,
+    });
   }
 
   private createBudget(): ScanBudget {
@@ -497,6 +550,9 @@ export class GraphStore {
         hash TEXT NOT NULL DEFAULT ''
       );
     `);
+    // Point lookups for brief's anchor resolution: symbols are otherwise only
+    // indexed by id, so each qualified-name+file probe would scan the table.
+    this.database.exec('CREATE INDEX IF NOT EXISTS symbols_file_qualified ON symbols (file, qualified_name)');
     this.migrateFileMetaColumns();
     this.migrateEdgeAssetColumns();
   }
@@ -550,18 +606,35 @@ export class GraphStore {
     return false;
   }
 
-  private replay(): GraphSnapshot {
+  /**
+   * Core replay: meta, files, caveats, symbol count. Symbols/edges/calls are
+   * hydrated lazily so the brief path never materializes a 150k+ symbol table.
+   */
+  private replayCore(): { revision: string; sourceFingerprint: string; files: Record<string, SourceFile>; symbols: SymbolNode[]; caveats: GraphCaveats } {
     const metaRows = this.database.prepare('SELECT key, value FROM meta').all() as unknown as MetaRow[];
     const meta = new Map(metaRows.map((row) => [row.key, row.value]));
     const fileRows = this.database.prepare('SELECT path, hash, dynamic_loads FROM files').all() as unknown as FileRow[];
-    const symbolRows = this.database.prepare('SELECT id, file, name, qualified_name, symbol_kind, start_line FROM symbols').all() as unknown as SymbolRow[];
-    const edgeRows = this.database.prepare('SELECT from_path, to_path, kind, provenance, imported_names, label, asset_sha256 FROM edges').all() as unknown as EdgeRow[];
-    const callRows = this.database.prepare('SELECT from_path, to_path, caller_symbol_id, caller_qualified_name, callee_symbol_id, callee, callee_qualified_name, provenance, label, line FROM calls').all() as unknown as CallRow[];
+    const countRow = this.database.prepare('SELECT COUNT(*) AS c FROM symbols').get() as { c?: number } | undefined;
+    this.symbolCount = Number(countRow?.c ?? 0);
 
     const files: Record<string, SourceFile> = {};
     for (const row of fileRows.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
       files[row.path] = { path: row.path, hash: row.hash, dynamicLoads: row.dynamic_loads };
     }
+    const persistedCaveats = meta.get('caveats');
+    const caveats = persistedCaveats ? normalizeCaveats(JSON.parse(persistedCaveats)) : emptyCaveats();
+    return {
+      revision: meta.get('revision') ?? '',
+      sourceFingerprint: meta.get('source_fingerprint') ?? '',
+      files,
+      symbols: [],
+      caveats,
+    };
+  }
+
+  /** Load, map and sort the full symbol table; cached after first call. */
+  private loadSymbols(): SymbolNode[] {
+    const symbolRows = this.database.prepare('SELECT id, file, name, qualified_name, symbol_kind, start_line FROM symbols').all() as unknown as SymbolRow[];
     const symbols: SymbolNode[] = symbolRows.map((row) => ({
       id: row.id,
       file: row.file,
@@ -573,7 +646,23 @@ export class GraphStore {
       || a.symbolKind.localeCompare(b.symbolKind)
       || a.name.localeCompare(b.name)
       || a.id.localeCompare(b.id));
-    const edges: GraphEdge[] = edgeRows.map((row) => ({
+    this.symbolCount = symbols.length;
+    return symbols;
+  }
+
+  /** Load edge and call rows from SQLite; cached after first call. */
+  private loadEdgesCalls(): { edges: GraphEdge[]; calls: CallEdge[] } {
+    if (this.edgesCallsLoaded) {
+      return { edges: this.replayEdges(), calls: this.replayCalls() };
+    }
+    this.edgeRows = this.database.prepare('SELECT from_path, to_path, kind, provenance, imported_names, label, asset_sha256 FROM edges').all() as unknown as EdgeRow[];
+    this.callRows = this.database.prepare('SELECT from_path, to_path, caller_symbol_id, caller_qualified_name, callee_symbol_id, callee, callee_qualified_name, provenance, label, line FROM calls').all() as unknown as CallRow[];
+    this.edgesCallsLoaded = true;
+    return { edges: this.replayEdges(), calls: this.replayCalls() };
+  }
+
+  private replayEdges(): GraphEdge[] {
+    return (this.edgeRows ?? []).map((row) => ({
       from: row.from_path,
       to: row.to_path,
       kind: (row.kind === 'value-confirmed' || row.kind === 'type-only' ? row.kind : 'unknown') as EdgeKind,
@@ -583,7 +672,10 @@ export class GraphStore {
       ...(row.asset_sha256 ? { assetSha256: row.asset_sha256 } : {}),
     })).sort((a, b) => Buffer.from(`${a.from}\0${a.to}\0${a.kind}\0${a.provenance}\0${a.label ?? ''}`)
       .compare(Buffer.from(`${b.from}\0${b.to}\0${b.kind}\0${b.provenance}\0${b.label ?? ''}`)));
-    const calls: CallEdge[] = callRows.map((row) => ({
+  }
+
+  private replayCalls(): CallEdge[] {
+    return (this.callRows ?? []).map((row) => ({
       from: row.from_path,
       to: row.to_path,
       callee: row.callee,
@@ -595,17 +687,15 @@ export class GraphStore {
       ...(row.callee_symbol_id ? { calleeSymbolId: row.callee_symbol_id } : {}),
       ...(row.callee_qualified_name ? { calleeQualifiedName: row.callee_qualified_name } : {}),
     })).sort((a, b) => Buffer.from(callSortKey(a)).compare(Buffer.from(callSortKey(b))));
-    const persistedCaveats = meta.get('caveats');
-    const caveats = persistedCaveats ? normalizeCaveats(JSON.parse(persistedCaveats)) : emptyCaveats();
-    return {
-      revision: meta.get('revision') ?? '',
-      sourceFingerprint: meta.get('source_fingerprint') ?? '',
-      files,
-      symbols,
-      edges,
-      calls,
-      caveats,
-    };
+  }
+
+  /** Full replay including symbols, edges and calls. */
+  private replay(): GraphSnapshot {
+    if (this.edgesCallsLoaded && this.symbolsLoaded) return this.graph;
+    const core = this.replayCore();
+    const symbols = this.loadSymbols();
+    const { edges, calls } = this.loadEdgesCalls();
+    return { ...core, symbols, edges, calls };
   }
 
   private loadParsedCache(): ParsedCache {
@@ -771,7 +861,7 @@ export class GraphStore {
         cache: 'miss',
         stale: true,
         files: previousFiles,
-        symbols: this.graph.symbols.length,
+        symbols: this.symbolCount,
         ...(fingerprint.completed !== undefined ? { completed: fingerprint.completed } : {}),
         budget,
         reason: fingerprint.reason ?? 'scan-budget-exceeded',
@@ -792,6 +882,10 @@ export class GraphStore {
     this.persist(output.snapshot, output.parsedFiles);
     await this.persistManifest(fingerprint, budget.startedAt);
     this.graph = output.snapshot;
+    this.fullContentReverified = false;
+    this.edgesCallsLoaded = true;
+    this.symbolsLoaded = true;
+    this.symbolCount = output.snapshot.symbols.length;
     this.report = output.report;
     const fileCount = Object.keys(output.snapshot.files).length;
     const degradedReasons = output.snapshot.caveats.degradedReasons;
@@ -833,9 +927,11 @@ export class GraphStore {
       if (this.currentFreshness.status !== 'fresh' || !hasFiles) {
         throw new Error('Graph cache is not fresh; cache.reuse=always refuses to rebuild');
       }
-      return this.cacheHitOutcome();
+      return this.fullContentReverified ? this.reverifiedOutcome() : this.cacheHitOutcome();
     }
-    if (this.currentFreshness.status === 'fresh' && hasFiles) return this.cacheHitOutcome();
+    if (this.currentFreshness.status === 'fresh' && hasFiles) {
+      return this.fullContentReverified ? this.reverifiedOutcome() : this.cacheHitOutcome();
+    }
     // A valid-but-stale cache is reported, not silently rebuilt: brief/explore
     // must not present an outdated graph as fresh evidence. Only a missing or
     // unusable cache (no files, no manifest, scan-config drift, degraded scan)
@@ -861,7 +957,7 @@ export class GraphStore {
       cache: 'miss',
       stale: true,
       files: Object.keys(this.graph.files).length,
-      symbols: this.graph.symbols.length,
+      symbols: this.symbolCount,
       ...(rootResolution !== undefined ? { rootResolution } : {}),
     };
   }
@@ -874,14 +970,122 @@ export class GraphStore {
       cache: 'hit',
       stale: false,
       files: Object.keys(this.graph.files).length,
-      symbols: this.graph.symbols.length,
+      symbols: this.symbolCount,
+      ...(rootResolution !== undefined ? { rootResolution } : {}),
+    };
+  }
+
+  /** Fresh snapshot proved by a full content re-hash; never reported as a cache hit. */
+  private reverifiedOutcome(): GraphBuildOutcome {
+    const rootResolution = this.rootResolution();
+    return {
+      status: 'ok',
+      partial: false,
+      cache: 'miss',
+      stale: false,
+      files: Object.keys(this.graph.files).length,
+      symbols: this.symbolCount,
       ...(rootResolution !== undefined ? { rootResolution } : {}),
     };
   }
 
   snapshot(): GraphSnapshot {
     this.assertOpen();
+    if (!this.symbolsLoaded) {
+      this.graph.symbols = this.loadSymbols();
+      this.symbolsLoaded = true;
+    }
+    if (!this.edgesCallsLoaded) {
+      const { edges, calls } = this.loadEdgesCalls();
+      this.graph.edges = edges;
+      this.graph.calls = calls;
+    }
     return structuredClone(this.graph);
+  }
+
+  /**
+   * Lightweight snapshot for brief/explore surfaces that only need symbols,
+   * file count, revision and caveats. Avoids cloning the full edges/calls
+   * arrays and the files map, which can be large on real projects.
+   */
+  briefSnapshot(): {
+    revision: string;
+    sourceFingerprint: string;
+    symbols: SymbolNode[];
+    symbolCount: number;
+    fileCount: number;
+    caveats: GraphCaveats;
+  } {
+    this.assertOpen();
+    // Compatibility semantics: symbols mirror the full snapshot. This clones
+    // the table when materialized; brief itself uses briefFacts() plus
+    // briefSymbolSource() instead.
+    if (!this.symbolsLoaded) {
+      this.graph.symbols = this.loadSymbols();
+      this.symbolsLoaded = true;
+    }
+    return {
+      revision: this.graph.revision,
+      sourceFingerprint: this.graph.sourceFingerprint,
+      symbols: this.graph.symbols.map((symbol) => ({ ...symbol })),
+      symbolCount: this.graph.symbols.length,
+      fileCount: Object.keys(this.graph.files).length,
+      caveats: structuredClone(this.graph.caveats),
+    };
+  }
+
+  /**
+   * Lightweight brief facts without materializing the full symbol table.
+   * Brief consumers use these counts plus briefSymbolSource() for anchors.
+   */
+  briefFacts(): {
+    revision: string;
+    sourceFingerprint: string;
+    symbolCount: number;
+    fileCount: number;
+    caveats: GraphCaveats;
+  } {
+    this.assertOpen();
+    return {
+      revision: this.graph.revision,
+      sourceFingerprint: this.graph.sourceFingerprint,
+      symbolCount: this.symbolsLoaded ? this.graph.symbols.length : this.symbolCount,
+      fileCount: Object.keys(this.graph.files).length,
+      caveats: structuredClone(this.graph.caveats),
+    };
+  }
+
+  /**
+   * Symbol lookup source without materializing the full symbol table: brief
+   * resolves anchors by id or qualified-name+file through point queries.
+   */
+  briefSymbolSource(): {
+    readonly symbolCount: number;
+    findSymbolById(id: string): SymbolNode | undefined;
+    findSymbolByQualifiedName(qualifiedName: string, file: string): SymbolNode | undefined;
+  } {
+    this.assertOpen();
+    const byId = this.database.prepare('SELECT id, file, name, qualified_name, symbol_kind, start_line FROM symbols WHERE id = ? LIMIT 1');
+    const byName = this.database.prepare('SELECT id, file, name, qualified_name, symbol_kind, start_line FROM symbols WHERE file = ? AND qualified_name = ? LIMIT 1');
+    const rowToNode = (row: SymbolRow): SymbolNode => ({
+      id: row.id,
+      file: row.file,
+      name: row.name,
+      qualifiedName: row.qualified_name,
+      symbolKind: row.symbol_kind === 'type' ? 'type' as const : 'value' as const,
+      startLine: row.start_line,
+    });
+    return {
+      symbolCount: this.symbolCount,
+      findSymbolById: (id: string) => {
+        const row = byId.get(id) as unknown as SymbolRow | undefined;
+        return row === undefined ? undefined : rowToNode(row);
+      },
+      findSymbolByQualifiedName: (qualifiedName: string, file: string) => {
+        const row = byName.get(file, qualifiedName) as unknown as SymbolRow | undefined;
+        return row === undefined ? undefined : rowToNode(row);
+      },
+    };
   }
 
   freshness(): Freshness {

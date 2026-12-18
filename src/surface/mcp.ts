@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { toolCatalogForProfile } from './tool-catalog.ts';
 import { isDirectInvocation } from '../core/paths.ts';
 import { readConfig } from '../core/config.ts';
-import { auditSurface, assertLegacyConnectWriteAllowed, brief, defaultRoot, explore, migrateApplySurface, migratePlanSurface, migrateReconcileSurface, note, noteRelate, noteRevise, recall, recallProbe, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface } from './service.ts';
+import { auditSurface, assertLegacyConnectWriteAllowed, brief, capabilityListSurface, capabilityLoadSurface, capabilityRecallSurface, capabilitySyncSurface, defaultRoot, explore, migrateApplySurface, migratePlanSurface, migrateReconcileSurface, note, noteRelate, noteRevise, recall, recallProbe, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface } from './service.ts';
 
 const loadConnect = () => import('../connect/index.ts');
 
@@ -76,7 +76,8 @@ export function createMcpServer(root = defaultRoot()): McpServer {
         if (typeof input.source_pm_page_bytes === 'number') briefInput.source_pm_page_bytes = input.source_pm_page_bytes;
         if (Array.isArray(input.source_pm_task_ids)) briefInput.source_pm_task_ids = input.source_pm_task_ids.filter((id): id is string => typeof id === 'string');
         if (typeof input.source_newest_first === 'boolean') briefInput.source_newest_first = input.source_newest_first;
-        const response = await brief(projectRoot, briefInput);
+        const capabilityRoots = Array.isArray(input.capability_roots) ? input.capability_roots.filter((root): root is string => typeof root === 'string' && root.length > 0) : undefined;
+        const response = await brief(projectRoot, briefInput, { ...(capabilityRoots === undefined ? {} : { capabilityRoots }) });
         return result(withGraphStatus(response), input.source_read === true);
       }
       if (tool.name === 'explore') return result(withGraphStatus(await explore(projectRoot, String(input.query), typeof input.budget === 'number' ? input.budget : 100)));
@@ -159,6 +160,30 @@ export function createMcpServer(root = defaultRoot()): McpServer {
             return error(`track connection operation ${operation} is not implemented; no mutation was performed.`);
         }
       }
+      if (tool.name === 'track' && input.kind === 'capability') {
+        const operation = typeof input.operation === 'string' ? input.operation : '';
+        const payload = isRecord(input.payload) ? input.payload : {};
+        const capabilityInput = {
+          ...(Array.isArray(payload.roots) ? { roots: payload.roots.filter((entry): entry is string => typeof entry === 'string') } : {}),
+          ...(Array.isArray(payload.sources) ? { sources: payload.sources as never[] } : {}),
+          ...(payload.kind === undefined ? {} : { kind: String(payload.kind) }),
+          ...(payload.id === undefined ? {} : { id: String(payload.id) }),
+          ...(payload.version === undefined ? {} : { version: String(payload.version) }),
+          ...(payload.project_id === undefined ? {} : { project_id: String(payload.project_id) }),
+          ...(payload.query === undefined ? {} : { query: String(payload.query) }),
+          ...(Array.isArray(payload.domains) ? { domains: payload.domains.filter((entry): entry is string => typeof entry === 'string') } : {}),
+          ...(payload.top_k === undefined ? {} : { top_k: payload.top_k as number }),
+          ...(payload.allow_public_network === true ? { allow_public_network: true } : {}),
+        };
+        switch (operation) {
+          case 'list': return result(await capabilityListSurface(projectRoot, capabilityInput as never));
+          case 'load': return result(await capabilityLoadSurface(projectRoot, capabilityInput as never));
+          case 'sync': return result(await capabilitySyncSurface(projectRoot, capabilityInput as never));
+          case 'recall': return result(await capabilityRecallSurface(projectRoot, capabilityInput as never));
+          default:
+            return error(`track capability operation ${operation} is not implemented; no mutation was performed.`);
+        }
+      }
       if (tool.name === 'note' && input.operation === 'revise') {
         const { root: _root, operation: _operation, ...body } = input;
         return result(await noteRevise(projectRoot, body as never));
@@ -169,6 +194,21 @@ export function createMcpServer(root = defaultRoot()): McpServer {
       }
       if (tool.name === 'note') return result(await note(projectRoot, input as never));
       if (tool.name === 'recall' && input.mode === 'probe') return result(await recallProbe(projectRoot, input as never));
+      if (tool.name === 'recall' && input.capability_hybrid === true) {
+        const capabilityInput = {
+          ...(input.query === undefined ? {} : { query: String(input.query) }),
+          ...(Array.isArray(input.domains) ? { domains: input.domains.filter((entry): entry is string => typeof entry === 'string') } : {}),
+          ...(typeof input.top_k === 'number' ? { top_k: input.top_k } : {}),
+          ...(Array.isArray(input.capability_roots) ? { roots: input.capability_roots.filter((entry): entry is string => typeof entry === 'string') } : {}),
+          ...(typeof input.vector_enabled === 'boolean' ? { vector_enabled: input.vector_enabled } : {}),
+          // T-275: evidence-driven recall bounds.
+
+          ...(typeof input.max_rounds === 'number' ? { max_rounds: input.max_rounds } : {}),
+          ...(typeof input.candidate_budget === 'number' ? { candidate_budget: input.candidate_budget } : {}),
+          ...(typeof input.token_budget === 'number' ? { token_budget: input.token_budget } : {}),
+        };
+        return result(await capabilityRecallSurface(projectRoot, capabilityInput as never));
+      }
       if (tool.name === 'recall') return result(await recall(projectRoot, input as never));
       if (tool.name === 'verify' && input.scope === 'task') return result(await verifySurface(projectRoot, input));
       if (tool.name === 'verify' && input.scope === 'release') return result(await releaseVerification(projectRoot, input));

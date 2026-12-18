@@ -187,4 +187,128 @@ describe('S1-02 SHA-256 checkpoint & cold segment archiving', () => {
     const { sealSha256, ...body } = ckpt;
     assert.equal(sealSha256, computeCheckpointSeal(body));
   });
+
+  it('M39-01: cold open auto-persists a valid checkpoint without saveCheckpoint', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ano-m39-cold-'));
+    tempDirs.push(root);
+
+    const cold = await Ledger.open(root, { sessionId: 'cold-writer' });
+    try {
+      await cold.createTask('T-M39-1', ['src/ledger/ledger.ts'], 'Cold open task');
+      // No saveCheckpoint call: the cold path must persist the checkpoint itself.
+      assert.ok(existsSync(cold.checkpointPath));
+      const checkpoint = readVerifiedCheckpoint(cold.checkpointPath)!;
+      assert.equal(checkpoint.totalEvents, 2);
+      assert.equal(checkpoint.segments.length, 1);
+      assert.equal(checkpoint.segments[0]!.eventCount, 2);
+      assert.equal(verifyCheckpointAgainstDisk(cold.ledgerDir, checkpoint), true);
+    } finally {
+      cold.close();
+    }
+
+    // Second open hits the fast path: state is readable and the checkpoint file
+    // is untouched by a read-only open.
+    const checkpointBefore = readFileSync(join(root, '.ano', 'cache', 'views.checkpoint.json'), 'utf8');
+    const second = await Ledger.open(root, { sessionId: 'second-reader' });
+    try {
+      assert.equal(second.getTasks().length, 1);
+      assert.equal(second.getTasks()[0]!.id, 'T-M39-1');
+      assert.equal(readFileSync(join(root, '.ano', 'cache', 'views.checkpoint.json'), 'utf8'), checkpointBefore);
+    } finally {
+      second.close();
+    }
+  });
+
+  it('M39-01: append refreshes the checkpoint so it never lags the durable log', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ano-m39-refresh-'));
+    tempDirs.push(root);
+
+    const writer = await Ledger.open(root, { sessionId: 'refresh-writer' });
+    try {
+      await writer.createTask('T-M39-2', ['src/a.ts'], 'Refresh task');
+      const before = readVerifiedCheckpoint(writer.checkpointPath)!;
+      assert.equal(before.totalEvents, 2);
+
+      await writer.append({
+        kind: 'note.recorded',
+        payload: {
+          note_id: createHash('sha256').update('m39-note').digest('hex'),
+          kind: 'decision',
+          text: 'Checkpoint refresh after append',
+          created_at: '2026-12-13T00:00:00.000Z',
+          anchor: { file: 'src/a.ts' },
+        },
+      }, 'm39-note');
+
+      const after = readVerifiedCheckpoint(writer.checkpointPath)!;
+      assert.equal(after.totalEvents, before.totalEvents + 1);
+      assert.notEqual(after.viewDigest, before.viewDigest);
+      // Same segment receives the new event; its committed bytes and count grow.
+      assert.equal(after.segments.length, before.segments.length);
+      const beforeSegment = before.segments[0]!;
+      const afterSegment = after.segments[0]!;
+      assert.equal(afterSegment.name, beforeSegment.name);
+      assert.equal(afterSegment.eventCount, beforeSegment.eventCount + 1);
+      assert.ok(afterSegment.committedBytes > beforeSegment.committedBytes);
+      assert.equal(verifyCheckpointAgainstDisk(writer.ledgerDir, after), true);
+
+      // A duplicate append (same payload + idempotency key) must not rewrite the checkpoint.
+      const checkpointBytes = readFileSync(writer.checkpointPath);
+      const duplicate = await writer.append({
+        kind: 'note.recorded',
+        payload: {
+          note_id: createHash('sha256').update('m39-note').digest('hex'),
+          kind: 'decision',
+          text: 'Checkpoint refresh after append',
+          created_at: '2026-12-13T00:00:00.000Z',
+          anchor: { file: 'src/a.ts' },
+        },
+      }, 'm39-note');
+      assert.equal(duplicate.duplicate, true);
+      assert.equal(readFileSync(writer.checkpointPath).equals(checkpointBytes), true);
+    } finally {
+      writer.close();
+    }
+
+    // The refreshed checkpoint fast-opens and stays verifiable after reopen.
+    const reopened = await Ledger.open(root, { sessionId: 'refresh-reopen' });
+    try {
+      assert.equal(reopened.listNotes().length, 1);
+      assert.equal(reopened.getTasks().length, 1);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it('M39-01: cold open rewrites a corrupt checkpoint and an empty ledger writes none', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ano-m39-recover-'));
+    tempDirs.push(root);
+
+    const writer = await Ledger.open(root, { sessionId: 'recover-writer' });
+    try {
+      await writer.createTask('T-M39-3', ['src/b.ts'], 'Recover task');
+    } finally {
+      writer.close();
+    }
+    writeFileSync(join(root, '.ano', 'cache', 'views.checkpoint.json'), '{corrupt');
+
+    const recovered = await Ledger.open(root, { sessionId: 'recover-reader' });
+    try {
+      assert.equal(recovered.getTasks().length, 1);
+      const rewritten = readVerifiedCheckpoint(recovered.checkpointPath)!;
+      assert.equal(rewritten.totalEvents, 2);
+      assert.equal(verifyCheckpointAgainstDisk(recovered.ledgerDir, rewritten), true);
+    } finally {
+      recovered.close();
+    }
+
+    const emptyRoot = mkdtempSync(join(tmpdir(), 'ano-m39-empty-'));
+    tempDirs.push(emptyRoot);
+    const empty = await Ledger.open(emptyRoot, { sessionId: 'empty-open' });
+    try {
+      assert.equal(existsSync(empty.checkpointPath), false);
+    } finally {
+      empty.close();
+    }
+  });
 });

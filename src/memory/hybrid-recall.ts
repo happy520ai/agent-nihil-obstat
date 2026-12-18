@@ -9,6 +9,15 @@ import type { VectorSidecarIndex } from './vector-sidecar.ts';
 
 export type RecallLaneName = 'lexical' | 'structure' | 'vector';
 
+/** Multi-domain tagging: memory / business / skills / tools / mcp / plugins. */
+export type RecallDomainName = 'memory' | 'business' | 'skills' | 'tools' | 'mcp' | 'plugins';
+
+export const RECALL_DOMAINS: readonly RecallDomainName[] = ['memory', 'business', 'skills', 'tools', 'mcp', 'plugins'];
+
+export function isRecallDomainName(value: string): value is RecallDomainName {
+  return (RECALL_DOMAINS as readonly string[]).includes(value);
+}
+
 export interface HybridCandidateRecord {
   readonly id: string;
   readonly text: string;
@@ -20,6 +29,7 @@ export interface HybridCandidateRecord {
   readonly contentDigest?: string;
   readonly eligibility?: 'governed' | 'legacy_unreviewed' | 'unknown';
   readonly fingerprint?: ProbeEvidenceFingerprint;
+  readonly domains?: readonly RecallDomainName[];
 }
 
 export interface HybridRecallRequest {
@@ -31,6 +41,10 @@ export interface HybridRecallRequest {
   readonly structureTargetSymbols?: readonly string[];
   readonly weights?: Partial<Record<RecallLaneName, number>>;
   readonly lowConfidenceThreshold?: number;
+  /** Restrict candidates to these domains; 'all' or omission keeps every domain. */
+  readonly domains?: readonly RecallDomainName[];
+  /** Per-domain multipliers applied to fused RRF scores for joint multi-domain ranking. */
+  readonly domainWeights?: Partial<Record<RecallDomainName, number>>;
 }
 
 export interface HybridRecallHit {
@@ -42,6 +56,7 @@ export interface HybridRecallHit {
   readonly reviewStatus: 'pass' | 'needs_review';
   readonly lanes: readonly RecallLaneName[];
   readonly laneRanks: Partial<Record<RecallLaneName, number>>;
+  readonly domains: readonly RecallDomainName[];
 }
 
 export interface HybridRecallResponse {
@@ -51,8 +66,10 @@ export interface HybridRecallResponse {
     readonly quarantined: number;
     readonly stale: number;
     readonly supersededOrHidden: number;
+    readonly domainsFiltered: number;
   };
   readonly vectorDegraded: boolean;
+  readonly vectorProvider?: string;
 }
 
 function isEligibleForCurrent(
@@ -166,13 +183,22 @@ export async function hybridRecall(
   const rrfK = request.rrfK ?? 60;
   const temporalMode = request.temporalMode ?? 'CURRENT';
   const threshold = request.lowConfidenceThreshold ?? 0.35;
+  const domainFilter = (request.domains ?? ['all'] as readonly string[])
+    .filter((d) => d === 'all' || isRecallDomainName(d));
 
   const byId = new Map<string, HybridCandidateRecord>();
-  const filteredCounts = { quarantined: 0, stale: 0, supersededOrHidden: 0 };
+  const filteredCounts = { quarantined: 0, stale: 0, supersededOrHidden: 0, domainsFiltered: 0 };
   const eligibleIds = new Set<string>();
 
   for (const record of sources.records) {
     byId.set(record.id, record);
+    if (domainFilter[0] !== 'all') {
+      const domains = record.domains ?? [];
+      if (!domains.some((d) => domainFilter.includes(d))) {
+        filteredCounts.domainsFiltered += 1;
+        continue;
+      }
+    }
     const gate = isEligibleForCurrent(record, temporalMode, sources.stagingStore);
     if (gate.ok) {
       eligibleIds.add(record.id);
@@ -222,16 +248,43 @@ export async function hybridRecall(
   // 3. Vector sidecar lane (optional)
   let vectorIds: string[] = [];
   let vectorDegraded = false;
+  let vectorProvider: string | undefined;
   if (sources.vectorSidecar && sources.vectorSidecar.enabled) {
     const vecRes = await sources.vectorSidecar.search(request.query, Math.max(topK * 3, 15));
-    vectorDegraded = vecRes.degraded;
+    vectorDegraded = vecRes.degraded || !sources.vectorSidecar.providerAvailable;
+    vectorProvider = vecRes.provider;
     vectorIds = vecRes.hits.map((h) => h.id).filter((id) => eligibleIds.has(id));
   }
 
   const fused = fuseReciprocalRank(
     { lexical: lexicalIds, structure: structureIds, vector: vectorIds },
     { rrfK, ...(request.weights === undefined ? {} : { weights: request.weights }) },
-  ).slice(0, topK);
+  );
+
+  // Joint multi-domain ranking: a record's strongest configured domain weight
+  // scales its fused RRF score, so domain-filtered candidates rank within one
+  // shared fused order. A plain fused ranking is preserved when no weights
+  // are configured (all defaults are 1.0).
+  const domainWeights: Record<RecallDomainName, number> = {
+    memory: request.domainWeights?.memory ?? 1.0,
+    business: request.domainWeights?.business ?? 1.0,
+    skills: request.domainWeights?.skills ?? 1.0,
+    tools: request.domainWeights?.tools ?? 1.0,
+    mcp: request.domainWeights?.mcp ?? 1.0,
+    plugins: request.domainWeights?.plugins ?? 1.0,
+  };
+
+  const fusedRanked = fused
+    .map((item) => {
+      const record = byId.get(item.id)!;
+      const domains = record.domains ?? [];
+      const domainBoost = domains.reduce((best, d) => Math.max(best, domainWeights[d] ?? 1.0), 1.0);
+      return { item, domains, domainBoost };
+    })
+    .sort((a, b) =>
+      b.item.rrfScore * b.domainBoost - a.item.rrfScore * a.domainBoost || a.item.id.localeCompare(b.item.id),
+    )
+    .slice(0, topK);
 
   const weights = {
     lexical: request.weights?.lexical ?? 1.0,
@@ -240,7 +293,7 @@ export async function hybridRecall(
   };
   const maxPossibleRrf = (weights.lexical + weights.structure + weights.vector) / (rrfK + 1);
 
-  const hits: HybridRecallHit[] = fused.map((item) => {
+  const hits: HybridRecallHit[] = fusedRanked.map(({ item, domains }) => {
     const record = byId.get(item.id)!;
     const eligibility = record.eligibility ?? 'unknown';
     const confidence = Number(Math.min(1, item.rrfScore / maxPossibleRrf).toFixed(4));
@@ -254,6 +307,7 @@ export async function hybridRecall(
       reviewStatus,
       lanes: item.lanes,
       laneRanks: item.laneRanks,
+      domains,
     };
   });
 
@@ -262,5 +316,5 @@ export async function hybridRecall(
     .filter((fp): fp is ProbeEvidenceFingerprint => fp !== undefined);
   const evidenceDigest = fingerprints.length > 0 ? computeEvidenceDigest(fingerprints) : null;
 
-  return { hits, evidenceDigest, filteredCounts, vectorDegraded };
+  return { hits, evidenceDigest, filteredCounts, vectorDegraded, ...(vectorProvider === undefined ? {} : { vectorProvider }) };
 }

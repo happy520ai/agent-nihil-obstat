@@ -1,0 +1,260 @@
+{
+  "section": "index-coverage",
+  "database": "project-local .ano/cache/knowledge.db (derived cache; not the external source)",
+  "schema_version": 1,
+  "source_count": 1,
+  "slice_count": 3304,
+  "fts_row_count": 3304,
+  "storage_bytes": 18006016,
+  "sources_by_scheme": [
+    {
+      "scheme": "sqlite",
+      "slice_count": 3304,
+      "status": "active"
+    }
+  ],
+  "locator_shapes": {
+    "total": 3304,
+    "with_file_segment": 0,
+    "without_file_segment": 3304,
+    "distinct_source_refs": 1
+  },
+  "coverage_note": "single external sqlite:// source; slices ingested read-only from an authorized snapshot; query set is a small generic-domain sample, not an exhaustive corpus sweep",
+  "locator_file_segment_note": "no locator carries a project-relative file segment; sqlite:// provenance stays unbound and the evidence judge abstains honestly"
+}
+{
+  "section": "direct-fts5",
+  "results": {
+    "supplier": {
+      "direct_hits": 4,
+      "query_token_match_hits": 4,
+      "query_token_match_rate": 1,
+      "query_token_coverage": 1,
+      "first_query_token_match_rank": 1,
+      "top_hit_query_token_match": true,
+      "direct_provenance_complete": true,
+      "distinct_locators": 4
+    },
+    "order": {
+      "direct_hits": 25,
+      "query_token_match_hits": 5,
+      "query_token_match_rate": 0.2,
+      "query_token_coverage": 1,
+      "first_query_token_match_rank": 1,
+      "top_hit_query_token_match": true,
+      "direct_provenance_complete": true,
+      "distinct_locators": 25
+    },
+    "product": {
+      "direct_hits": 25,
+      "query_token_match_hits": 3,
+      "query_token_match_rate": 0.12,
+      "query_token_coverage": 1,
+      "first_query_token_match_rank": 3,
+      "top_hit_query_token_match": false,
+      "direct_provenance_complete": true,
+      "distinct_locators": 25
+    },
+    "inventory": {
+      "direct_hits": 10,
+      "query_token_match_hits": 6,
+      "query_token_match_rate": 0.6,
+      "query_token_coverage": 1,
+      "first_query_token_match_rank": 1,
+      "top_hit_query_token_match": true,
+      "direct_provenance_complete": true,
+      "distinct_locators": 10
+    },
+    "customer": {
+      "direct_hits": 3,
+      "query_token_match_hits": 1,
+      "query_token_match_rate": 0.333,
+      "query_token_coverage": 1,
+      "first_query_token_match_rank": 1,
+      "top_hit_query_token_match": true,
+      "direct_provenance_complete": true,
+      "distinct_locators": 3
+    },
+    "price": {
+      "direct_hits": 22,
+      "query_token_match_hits": 12,
+      "query_token_match_rate": 0.545,
+      "query_token_coverage": 1,
+      "first_query_token_match_rank": 1,
+      "top_hit_query_token_match": true,
+      "direct_provenance_complete": true,
+      "distinct_locators": 22
+    }
+  }
+}
+{
+  "section": "recall-surface-capability-hybrid",
+  "results": {
+    "supplier": {
+      "citations": 0,
+      "citation_provenance_complete": false,
+      "citations_query_relevant": false,
+      "expected_citations": false,
+      "abstain_count": 8,
+      "judge_state_counts": {
+        "abstain": 8
+      },
+      "judge_signal_kinds": {
+        "provenance_missing": 8
+      },
+      "rounds": 1,
+      "effective_rounds": 1,
+      "expansion_termination": "candidate_budget",
+      "budget_exhausted": {
+        "candidates": true,
+        "token": false,
+        "time": false
+      },
+      "index_stats": {
+        "source_count": 1,
+        "slice_count": 3304
+      },
+      "failures": []
+    },
+    "order": {
+      "citations": 0,
+      "citation_provenance_complete": false,
+      "citations_query_relevant": false,
+      "expected_citations": false,
+      "abstain_count": 8,
+      "judge_state_counts": {
+        "abstain": 8
+      },
+      "judge_signal_kinds": {
+        "provenance_missing": 8
+      },
+      "rounds": 1,
+      "effective_rounds": 1,
+      "expansion_termination": "candidate_budget",
+      "budget_exhausted": {
+        "candidates": true,
+        "token": false,
+        "time": false
+      },
+      "index_stats": {
+        "source_count": 1,
+        "slice_count": 3304
+      },
+      "failures": []
+    },
+    "product": {
+      "citations": 0,
+      "citation_provenance_complete": false,
+      "citations_query_relevant": false,
+      "expected_citations": false,
+      "abstain_count": 8,
+      "judge_state_counts": {
+        "abstain": 8
+      },
+      "judge_signal_kinds": {
+        "provenance_missing": 8
+      },
+      "rounds": 1,
+      "effective_rounds": 1,
+      "expansion_termination": "candidate_budget",
+      "budget_exhausted": {
+        "candidates": true,
+        "token": false,
+        "time": false
+      },
+      "index_stats": {
+        "source_count": 1,
+        "slice_count": 3304
+      },
+      "failures": []
+    },
+    "inventory": {
+      "citations": 0,
+      "citation_provenance_complete": false,
+      "citations_query_relevant": false,
+      "expected_citations": false,
+      "abstain_count": 8,
+      "judge_state_counts": {
+        "abstain": 8
+      },
+      "judge_signal_kinds": {
+        "provenance_missing": 8
+      },
+      "rounds": 1,
+      "effective_rounds": 1,
+      "expansion_termination": "candidate_budget",
+      "budget_exhausted": {
+        "candidates": true,
+        "token": false,
+        "time": false
+      },
+      "index_stats": {
+        "source_count": 1,
+        "slice_count": 3304
+      },
+      "failures": []
+    },
+    "customer": {
+      "citations": 0,
+      "citation_provenance_complete": false,
+      "citations_query_relevant": false,
+      "expected_citations": false,
+      "abstain_count": 8,
+      "judge_state_counts": {
+        "abstain": 8
+      },
+      "judge_signal_kinds": {
+        "provenance_missing": 8
+      },
+      "rounds": 1,
+      "effective_rounds": 1,
+      "expansion_termination": "candidate_budget",
+      "budget_exhausted": {
+        "candidates": true,
+        "token": false,
+        "time": false
+      },
+      "index_stats": {
+        "source_count": 1,
+        "slice_count": 3304
+      },
+      "failures": []
+    },
+    "price": {
+      "citations": 0,
+      "citation_provenance_complete": false,
+      "citations_query_relevant": false,
+      "expected_citations": false,
+      "abstain_count": 8,
+      "judge_state_counts": {
+        "abstain": 8
+      },
+      "judge_signal_kinds": {
+        "provenance_missing": 8
+      },
+      "rounds": 1,
+      "effective_rounds": 1,
+      "expansion_termination": "candidate_budget",
+      "budget_exhausted": {
+        "candidates": true,
+        "token": false,
+        "time": false
+      },
+      "index_stats": {
+        "source_count": 1,
+        "slice_count": 3304
+      },
+      "failures": []
+    }
+  }
+}
+{
+  "section": "acceptance-summary",
+  "queries_checked": 6,
+  "direct_queries_with_hits": 6,
+  "surface_queries_with_citations": 0,
+  "surface_queries_with_complete_citations": 0,
+  "surface_queries_with_query_relevant_citations": 0,
+  "accepted": true,
+  "failures": []
+}

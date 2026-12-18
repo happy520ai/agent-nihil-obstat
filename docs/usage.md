@@ -27,9 +27,32 @@ node dist/surface/mcp.js
 ```
 
 MCP server 名为 `ano`，恰有 7 个意图工具：`brief`、`explore`、`recall`、`track`、`note`、`verify`、`audit`。
-七工具已接通：`brief`、`explore`、`recall`、`track(kind=task,operation=create|update|complete|cancel|reopen)`、`track(kind=connection,...)`、`note`、`verify(task/release/context)`、`audit`。`complete` 必须携带已记录的 Gate `evidence_id`，裸 `done` 被拒绝。
+七工具已接通：`brief`、`explore`、`recall`、`track(kind=task,operation=create|update|complete|cancel|reopen)`、`track(kind=connection,...)`、`note`、`verify(task/release/context)`、`audit`。`complete` 必须携带已记录的 Gate `evidence_id`，裸 `done` 被拒绝。`track(kind=task,operation=update)` 可用 `owned_files` 收敛带哈希的本次文件范围，也可用 `declared_files` 以追加事件更正已创建任务的历史声明路径（不修改原始 `task.created` 事件）。
 `recall` 默认查询 `.ano/memory/synthetic/**` 合成历史；`source=connected` 查询显式 Connect 接入的 PM 历史，不扫描客户端。release 裁决必须提供真实 `artifact_path`，不是人工放行。
 P2 分支（仍在七工具内）：`brief` 可选 `include_memory_context=true` 与 `context_budget`，冻结派生 probe manifest；需要原始记录时使用 `source_read=true`，按权威快照分页读取，不用限长摘要替代原文；`recall` 可选 `mode=probe`（只读 AnchorProbe，不冻结、不写账本）；`note` 可选 `operation=revise|relate`；`verify` 可选 `scope=context`（只读校验结构化 draft，不产生 Gate 凭证）。
+
+### 能力资产与业务知识（M39–M41）
+
+`track(kind=capability)` 提供只读的能力目录/加载和显式业务源摄入：`operation=list|load|sync|recall`。`list` 只返回宿主 MCP、Skill、Plugin、Tool 的脱敏元数据；`load` 必须指定已激活资产的 `project_id`、`id`、`version`，不会执行资产。`sync` 仅对显式 `sources` 做只读切片：SQLite 必须只读且只允许单条 SELECT/WITH；`docs://` 支持根目录内 `.txt/.md/.markdown/.json/.csv` UTF-8 文本；`http://` 默认仅 loopback，公网必须逐源显式允许。PDF、Word、Excel 等 Office 文档提取尚未实现，返回 unsupported，不会伪装已索引。`recall(capability_hybrid=true)` 对六域候选做 lexical/structure/vector RRF；`facets` 支持知识库分类/平台/地区/型号/关系 ID、状态和 `as_of` 精确过滤，响应附 `condition_rejections` 与 `coverage_receipt`，设置 `taxonomy_map=true` 时返回仅元数据的导航聚合；C0 显式型号/渠道/地区冲突门禁不可从 Surface 关闭，并支持同源 active `related_ids` 最多一跳扩展；基准 C0_entity 的仓库实体检查仅匹配明确地区仓（如华东仓/华南仓）或具名冷库，避免把“压仓货”“保税仓”等普通复合词误判为显式仓库。M43 冻结基准、未见模板与授权源聚合结果见 [M43 Post-RAG 验收报告](evidence/m43-post-rag-acceptance.md)，其中记录指标分母、真实源只读边界和仍未覆盖的限制。向量旁路默认关闭；仅显式传 `vector_enabled=true` 时才动态加载 sidecar，并尝试 loopback Ollama `bge-m3`。若本机无可用 provider/weights，则不创建向量索引文件，标记 `vector_degraded=true` 和 `no embedding provider configured`，BM25F lexical recall 仍继续。Ollama 超时/错误自动回退到 hash projection 时同样标 degraded；hash projection 只是离线特征哈希，不是神经 embedding 或语义准确性承诺。`brief` 不导入、不初始化 vector sidecar/provider。
+
+业务切片摄入是显式调用的只读报告，不会自动把真实业务数据库写入账本或向量缓存；生产导入、跨项目持久化和公网同步需要单独授权与范围审计。Dashboard 的能力/知识面板只展示注入的只读投影，缺失时显示 unavailable，不伪造条目数。
+
+#### T-271 真实电商知识源验收（显式 opt-in）
+
+默认测试套件不会打开真实业务库。经授权后，可用 `ANO_T271_REAL_DB=1` 与 `ANO_T271_REAL_DB_PATH=<绝对 SQLite 文件路径>` 显式运行 `node --test test/integration/unified-brain-e2e.test.ts`；测试会只读统计 `knowledge` 行数并摄入 `title/category/tags/content/source/created_at/updated_at`，在内存中执行业务域召回，不写真实项目索引、账本或证据文件，也不输出业务正文。它会比较数据库文件大小前后值，作为未发生文件尺寸变化的检查（不是对 SQLite 外部副作用的通用证明）。
+
+最近一次本机授权实测：2,884 行，3,341 个切片，5 条召回结果；数据库大小前后均为 994,267,136 字节。摄入 + 召回约 575 ms（最近一次单机观测：摄入约 66 ms、召回约 509 ms；不是 SLA，机器、磁盘和负载会影响结果）。本测试不设 500 ms 门槛。默认隔离套件仍仅使用合成 fixture；无环境变量时真实库用例不会注册或执行。
+
+#### 真实项目 brief 热路径
+
+在不跳过完整性/鲜度检查的前提下，brief 的 warm 路径经过以下优化（见 docs/evidence/m41-real-knowledge-ingest.md）：
+
+- 项目扫描发现按层并发、用 `readdir` dirent 类型代替逐项 lstat；排除谓词结果按 scan 记忆化。
+- GraphStore 符号/边/调用按需加载，brief 用计数 + 锚点按 id/限定名点查询（`symbols(file, qualified_name)` 索引），不再每次全量物化 15 万级符号表。
+- Ledger 检查点段校验在 worker 池并行（逐字节 SHA-256 不变）；锁的进程身份在异步路径用 execFile 查询，不阻塞事件循环。
+- Connect 当前快照的 blob 校验合并 symlink lstat 与 SHA-256 读取到同一并发池；元数据形状不匹配的 manifest 直接进入内容一致性校验。
+
+这些优化不改变「fresh 才可当新鲜证据」、不跳过任何校验；D:/电商表格工具 上 warm 连续 5 次 brief 约 340–370 ms（冷启动首跑约 650–710 ms，主要是一次性模块加载与首次身份/校验缓存填充，不是 SLA）。回归测试 `full brief over an isolated project stays within budget and never echoes business content` 保证 brief 输出不含业务知识正文。
 
 ### 权威原文读取（source_read=true）
 
@@ -508,6 +531,17 @@ const plan = await structureRiskPlan(root /*, touched? */);
 - 服务层 `verifySurface` 接受 `structure:true`（或 `{...}`）与 `review_items`：前者记录结构覆盖差集（执行测试前向闭包 vs 高风险文件），后者只计为 `untrustedReviewItems`，不参与判定。
 - `strict`（沿用 `policy.unknown`）：未处理的高风险 manual-review 盲点或未覆盖高风险文件**阻止**完成；`advisory`：只记入 `warnings`，不改变裁决；结构证据只出现在 reasons/warnings，不替代执行证据。
 - 不可伪造：权威复核清单由当前图重算并绑定 `evidenceRevision`；伪造 `handled:true` 不被接受。
+
+### 证据检索基准（M42-05 / T-276）
+
+`scripts/bench/evidence-retrieval.ts` 在同一份确定性合成语料（`test/fixtures/evidence-retrieval/manifest.json`，SHA-256 哈希清单）上对比四种配置：BM25/FTS-only、3-lane hybrid RRF、RRF + 1 轮证据引导扩展、RRF + judge + 扩展。指标为 Recall@5、Recall@10、MRR、AllEvidence@10、P50/P95 延迟、索引构建与体积、judge 调用与成本代理（本地规则 judge + 本地 SQLite，成本 0、定价 none，不虚构货币定价）。
+
+```sh
+node scripts/bench/evidence-retrieval.ts                 # 写出 docs/evidence/m42-evidence-retrieval.json
+node --test test/integration/evidence-retrieval-benchmark.test.ts   # 基准可复现性与合成语料完整性
+```
+
+仅合成语料：不触碰任何真实 app.db，不调用外部服务，不构成公开基准声明；运行元数据（Node 版本、平台、git commit）随证据落盘。
 
 ## CLI
 

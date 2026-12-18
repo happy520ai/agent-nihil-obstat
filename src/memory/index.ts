@@ -95,7 +95,51 @@ export {
   type MemoryBriefInput,
 } from './brief.ts';
 export {
+  evaluateConditionConflicts,
+  extractExplicitChannels,
+  extractExplicitModelCodes,
+  extractExplicitRegions,
+  filterByConditionGate,
+  type ConditionConflictResult,
+  type ConditionGateCandidate,
+  type ConditionGateFilterReport,
+  type ConditionGateVocabulary,
+} from './condition-gate.ts';
+export {
   memoryCompatibility,
   memoryPlannedClients,
   type MemoryCompatibilityEntry,
 } from './compat.ts';
+export {
+  KNOWLEDGE_MAP_SCHEMA,
+  COVERAGE_RECEIPT_SCHEMA,
+  KNOWLEDGE_MAP_MAX_BUCKETS,
+  buildCoverageReceipt,
+  buildTaxonomyMap,
+  type CoverageReceipt,
+  type KnowledgeMapBucket,
+  type KnowledgeMapDimension,
+  type KnowledgeMapDimensionProjection,
+  type KnowledgeReceiptInput,
+  type OmittedKnowledgeBucket,
+  type TaxonomyMap,
+} from './knowledge-map.ts';
+export {
+  KNOWLEDGE_INDEX_BOUNDS,
+  KNOWLEDGE_INDEX_SCHEMA,
+  KNOWLEDGE_INDEX_SCHEMA_VERSION,
+  KnowledgeIndex,
+  KnowledgeIndexError,
+  knowledgeSliceDigest,
+  type KnowledgeFacetField,
+  type KnowledgeFacetFilters,
+  type KnowledgeIndexQueryOptions,
+  type KnowledgeIndexSliceInput,
+  type KnowledgeIndexStats,
+  type KnowledgeMetadataRecord,
+  type KnowledgeSearchHit,
+  type KnowledgeSliceRecord,
+  type KnowledgeSliceStatus,
+  type KnowledgeSourceInput,
+  type KnowledgeSourceRecord,
+} from './knowledge-index.ts';

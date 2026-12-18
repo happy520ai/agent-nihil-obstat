@@ -56,7 +56,56 @@ export interface DashboardTimeBucket {
   sessions: number;
 }
 
+export type DashboardCapabilityDomain = 'knowledge' | 'mcp' | 'skills' | 'tools' | 'plugins';
+export type DashboardCapabilityHealth = 'available' | 'unavailable';
+
+/**
+ * Optional read-only capability projection injected by the caller (e.g. the MCP
+ * resource server holding the in-memory capability index). The dashboard never
+ * opens an external database, reads user keys, or derives counts itself; when
+ * the projection is absent every domain is reported as unavailable.
+ */
+export interface DashboardCapabilityProjection {
+  counts: Partial<Record<DashboardCapabilityDomain, number>>;
+  health?: Partial<Record<DashboardCapabilityDomain, DashboardCapabilityHealth>>;
+  source?: string | null;
+  generatedAt?: string | null;
+}
+
+/** Optional read-only business-knowledge projection; counts are null when unavailable. */
+export interface DashboardKnowledgeProjection {
+  status?: 'available' | 'unavailable';
+  sources?: number | null;
+  chunks?: number | null;
+  vectorIndex?: 'available' | 'unavailable';
+  model?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface DashboardCapabilityOverview {
+  available: boolean;
+  counts: Record<DashboardCapabilityDomain, number>;
+  health: Record<DashboardCapabilityDomain, DashboardCapabilityHealth>;
+  source: string | null;
+  generatedAt: string | null;
+  unavailableReasons: string[];
+}
+
+export interface DashboardKnowledgeOverview {
+  status: 'available' | 'unavailable';
+  sources: number | null;
+  chunks: number | null;
+  vectorIndex: 'available' | 'unavailable';
+  model: string | null;
+  updatedAt: string | null;
+  unavailableReasons: string[];
+}
+
 export interface DashboardFilters {
+  /** Read-only capability projection; absent means every domain is unavailable. */
+  capabilities?: DashboardCapabilityProjection | null;
+  /** Read-only business-knowledge projection; absent means unavailable. */
+  knowledge?: DashboardKnowledgeProjection | null;
   start?: string;
   end?: string;
   granularity?: DashboardGranularity;
@@ -105,6 +154,8 @@ export interface DashboardSnapshot {
     tags: Record<string, number>;
     steps: { total: number; done: number; incomplete: number };
   };
+  capabilities: DashboardCapabilityOverview;
+  knowledge: DashboardKnowledgeOverview;
   dataMissing: string[];
   dataQuality: {
     scope: 'project';
@@ -488,6 +539,78 @@ function incrementDimension(target: Record<string, number>, key: string | null):
   target[key ?? 'unavailable'] = (target[key ?? 'unavailable'] ?? 0) + 1;
 }
 
+const capabilityDomains: DashboardCapabilityDomain[] = ['knowledge', 'mcp', 'skills', 'tools', 'plugins'];
+const capabilityLabels: Record<DashboardCapabilityDomain, string> = { knowledge: '业务知识库', mcp: 'MCP 资产', skills: '技能资产', tools: '工具资产', plugins: '插件资产' };
+
+/**
+ * Validate an externally injected capability projection. Non-finite or negative
+ * counts are rejected and reported as unavailable rather than shown as fabricated
+ * values; the dashboard itself never computes counts from PM records.
+ */
+function buildCapabilityOverview(projection: DashboardCapabilityProjection | null | undefined): DashboardCapabilityOverview {
+  const reason = (domain: DashboardCapabilityDomain, why: string): string => `外接能力 · ${capabilityLabels[domain]}：${why}`;
+  const healthOf = (domain: DashboardCapabilityDomain): DashboardCapabilityHealth => {
+    const health = projection?.health?.[domain];
+    return health === 'available' || health === 'unavailable' ? health : 'unavailable';
+  };
+  const overview: DashboardCapabilityOverview = {
+    available: false,
+    counts: { knowledge: 0, mcp: 0, skills: 0, tools: 0, plugins: 0 },
+    health: { knowledge: 'unavailable', mcp: 'unavailable', skills: 'unavailable', tools: 'unavailable', plugins: 'unavailable' },
+    source: null,
+    generatedAt: null,
+    unavailableReasons: [],
+  };
+  if (!projection || typeof projection !== 'object' || !projection.counts || typeof projection.counts !== 'object' || Array.isArray(projection.counts)) {
+    overview.unavailableReasons.push('外接能力：未注入只读能力投影，所有域均不可用');
+    return overview;
+  }
+  overview.available = true;
+  overview.source = typeof projection.source === 'string' ? projection.source.slice(0, 200) : null;
+  overview.generatedAt = isoDate(projection.generatedAt);
+  if (typeof projection.generatedAt === 'string' && !overview.generatedAt) overview.unavailableReasons.push('外接能力：投影生成时间无效，已拒绝展示');
+  for (const domain of capabilityDomains) {
+    const raw = projection.counts[domain];
+    if (raw === undefined || raw === null) {
+      overview.health[domain] = 'unavailable';
+      overview.unavailableReasons.push(reason(domain, '投影未提供该域计数'));
+      continue;
+    }
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || !Number.isInteger(raw) || raw < 0) {
+      overview.health[domain] = 'unavailable';
+      overview.unavailableReasons.push(reason(domain, '投影计数值无效，已拒绝展示'));
+      continue;
+    }
+    overview.counts[domain] = raw;
+    overview.health[domain] = healthOf(domain);
+    if (overview.health[domain] === 'unavailable') overview.unavailableReasons.push(reason(domain, '投影标记该域不可用'));
+  }
+  return overview;
+}
+
+/** Validate an externally injected business-knowledge projection; absent means unavailable. */
+function buildKnowledgeOverview(projection: DashboardKnowledgeProjection | null | undefined): DashboardKnowledgeOverview {
+  const overview: DashboardKnowledgeOverview = {
+    status: 'unavailable', sources: null, chunks: null, vectorIndex: 'unavailable', model: null, updatedAt: null, unavailableReasons: [],
+  };
+  if (!projection || typeof projection !== 'object') {
+    overview.unavailableReasons.push('业务知识库：未注入只读知识投影，状态不可用');
+    return overview;
+  }
+  overview.status = projection.status === 'available' ? 'available' : 'unavailable';
+  const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0 ? value : null);
+  overview.sources = count(projection.sources);
+  overview.chunks = count(projection.chunks);
+  if (overview.status === 'available') {
+    if (overview.sources === null) overview.unavailableReasons.push('业务知识库：来源数不可用');
+    if (overview.chunks === null) overview.unavailableReasons.push('业务知识库：切片数不可用');
+  }
+  overview.vectorIndex = projection.vectorIndex === 'available' ? 'available' : 'unavailable';
+  overview.model = typeof projection.model === 'string' ? projection.model.slice(0, 120) : null;
+  overview.updatedAt = isoDate(projection.updatedAt);
+  return overview;
+}
+
 /** Build a truthful, read-only projection of PM task metadata and recorded session summaries. */
 export function buildDashboardSnapshot(root: string, filters: DashboardFilters = {}): DashboardSnapshot {
   const pmPath = join(root, '.pm');
@@ -639,12 +762,20 @@ export function buildDashboardSnapshot(root: string, filters: DashboardFilters =
   }
   if (taskRecords && taskRecords.length > MAX_TASKS) missing.push('tasks.records_truncated');
   if (taskRecords && tasks.length < Math.min(taskRecords.length, MAX_TASKS)) missing.push('tasks.invalid_records');
+  const capabilities = buildCapabilityOverview(filters.capabilities);
+  const knowledge = buildKnowledgeOverview(filters.knowledge);
   const sourceLabels: Record<string, string> = { pm_directory: 'PM 目录', tasks: '任务数据', sessions: '会话摘要', roadmap: '里程碑数据', changelog: 'PM changelog' };
   const sourceReasons: Record<string, string> = { records: '记录数组不可用', not_regular_file: '不是普通文件，已拒绝读取', not_regular_directory: '不是普通目录，已拒绝读取', too_large: '超过读取上限', records_truncated: '超过 5000 条读取上限，完整性检查仅覆盖已读取记录', invalid_records: '存在无效任务记录，已跳过' };
   const messages = [...new Set(missing)].map((entry) => {
     const [source = '', reason = ''] = entry.split('.');
     return `${sourceLabels[source] ?? source}：${sourceReasons[reason] ?? '文件不存在、不可读或格式无效'}（${entry}）`;
   });
+  if (capabilities.unavailableReasons.length) {
+    messages.push(`外接能力：${capabilities.unavailableReasons.join('；')}（看板不打开外部数据库、不读取用户密钥，投影缺失时不伪造计数）`);
+  }
+  if (knowledge.unavailableReasons.length) {
+    messages.push(`业务知识库：${knowledge.unavailableReasons.join('；')}（知识投影缺失时状态明确标记不可用）`);
+  }
   const issues: DashboardSnapshot['dataQuality']['issues'] = [];
   for (const [field, label] of [['created', '创建时间'], ['updated', '最近更新时间'], ['started_at', '开始时间（已开始任务）'], ['completed_at', '完成时间（已完成任务）'], ['type', '任务类型'], ['priority', '优先级'], ['assignee', '负责人']] as const) {
     const affected = tasks.filter((task) => task.unavailableFields.includes(field));
@@ -664,7 +795,10 @@ export function buildDashboardSnapshot(root: string, filters: DashboardFilters =
     temporalAccuracy: { taskActivity: 'latest-recorded-timestamps', sessionActivity: 'session-summaries', fullTransitionLog: false },
     milestones: [...milestoneMap.values()].sort((a, b) => a.id.localeCompare(b.id)),
     fileHotspots: [...fileMap].map(([file, value]) => ({ file, ...value })).sort((a, b) => b.tasks - a.tasks || a.file.localeCompare(b.file)).slice(0, 100),
-    dimensions, dataMissing: [...new Set(missing)],
+    dimensions,
+    dataMissing: pmReadable ? [...new Set(missing)] : [...new Set(missing)].filter((entry) => !entry.startsWith('capabilities.') && !entry.startsWith('knowledge.')),
+    capabilities,
+    knowledge,
     dataQuality: { scope: 'project', taskCount: tasks.length, issues, messages, limitations },
     sources: { tasks: taskRecords !== null, sessions: sessionRecords !== null, roadmap: roadmapRecords !== null, changelog: changelog !== null },
     appliedFilters: {

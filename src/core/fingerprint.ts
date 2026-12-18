@@ -119,6 +119,9 @@ async function rawLinkTarget(absolute: string): Promise<string | undefined> {
   }
 }
 
+const FINGERPRINT_HASH_BATCH = 64;
+const FINGERPRINT_HASH_CONCURRENCY = 8;
+
 function linkEscape(relativePath: string): boolean {
   return relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath);
 }
@@ -241,6 +244,22 @@ export async function fingerprintTree(root: string, options: FingerprintOptions 
       return;
     }
     entries.sort((a, b) => Buffer.from(a.name).compare(Buffer.from(b.name)));
+    const hashQueue: Array<{ absolute: string; path: string; before: Stats }> = [];
+    const drainHashQueue = async (): Promise<void> => {
+      if (hashQueue.length === 0) return;
+      const batch = hashQueue.splice(0);
+      let nextIndex = 0;
+      const worker = async (): Promise<void> => {
+        for (;;) {
+          const index = nextIndex++;
+          if (index >= batch.length) return;
+          if (timedOut) return;
+          const item = batch[index]!;
+          await hashFile(item.absolute, item.path, item.before);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(FINGERPRINT_HASH_CONCURRENCY, batch.length) }, () => worker()));
+    };
     for (const entry of entries) {
       if (timedOut) return;
       if (scanBudgetExhausted(budget)) {
@@ -372,8 +391,10 @@ export async function fingerprintTree(root: string, options: FingerprintOptions 
         record({ path, code: 'NON_REGULAR_FILE', status: 'degraded', reason: 'non-regular-entry' });
         continue;
       }
-      await hashFile(absolute, path, before);
+      hashQueue.push({ absolute, path, before });
+      if (hashQueue.length >= FINGERPRINT_HASH_BATCH) await drainHashQueue();
     }
+    await drainHashQueue();
   };
 
   await walk(root);

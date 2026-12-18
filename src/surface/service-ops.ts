@@ -34,6 +34,251 @@ import {
   loadReadinessSurface,
   resolveGraphScan,
 } from './service-shared.ts';
+import {
+  createSurfaceCapabilityBridge,
+  type BridgeOptions,
+  type CapabilityAssetCatalog,
+  type KnowledgeSourceSpec,
+  type LoadedCapability,
+} from './service-capabilities.ts';
+import type { HybridCandidateRecord, RecallDomainName } from '../memory/hybrid-recall.ts';
+import type { CapabilityAssetKind } from '../capabilities/asset-contract.ts';
+
+/** Host asset kind -> recall domain for the six-domain fused ranking. */
+const HOST_KIND_DOMAIN: Readonly<Record<string, RecallDomainName>> = {
+  mcp: 'mcp',
+  skill: 'skills',
+  tool: 'tools',
+  plugin: 'plugins',
+};
+
+/** Catalog asset kind -> recall domain; `knowledge` maps to the business domain. */
+const ASSET_KIND_DOMAIN: Readonly<Record<string, RecallDomainName>> = {
+  knowledge: 'business',
+  skill: 'skills',
+  tool: 'tools',
+  workflow: 'tools',
+  mcp: 'mcp',
+  plugin: 'plugins',
+};
+
+const CAPABILITY_DOMAINS: readonly RecallDomainName[] = ['memory', 'business', 'skills', 'tools', 'mcp', 'plugins'];
+
+function capabilityDomains(value: unknown): readonly RecallDomainName[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const domains = value.filter((entry): entry is RecallDomainName =>
+    typeof entry === 'string' && (CAPABILITY_DOMAINS as readonly string[]).includes(entry));
+  return domains.length === 0 ? undefined : [...new Set(domains)];
+}
+
+function capabilityBridgeOptions(payload: Record<string, unknown>): BridgeOptions {
+  // The bridge defaults bind to the real T-264/T-265/T-266/T-267 public
+  // interfaces; capability calls never inject network scanners.
+  return {};
+}
+
+function hostCandidates(entries: readonly { readonly kind: string; readonly id: string; readonly version: string | null; readonly source: string }[]): HybridCandidateRecord[] {
+  return entries.map((entry) => ({
+    id: `host:${entry.kind}:${entry.id}:${entry.version ?? '0'}`,
+    text: `${entry.kind} ${entry.id} ${entry.version ?? ''} ${entry.source}`.trim(),
+    domains: [HOST_KIND_DOMAIN[entry.kind] ?? 'tools'],
+    status: 'active',
+    eligibility: 'legacy_unreviewed',
+  }));
+}
+
+function catalogCandidates(entries: readonly { readonly kind: string; readonly id: string; readonly version: string; readonly status: string }[]): HybridCandidateRecord[] {
+  return entries.map((entry) => ({
+    id: `catalog:${entry.kind}:${entry.id}:${entry.version}`,
+    text: `${entry.kind} ${entry.id} ${entry.version}`,
+    domains: [ASSET_KIND_DOMAIN[entry.kind] ?? 'business'],
+    status: entry.status === 'active' ? 'active' : 'superseded',
+    eligibility: 'governed',
+  }));
+}
+
+function memoryCandidates(ledger: Ledger): HybridCandidateRecord[] {
+  return ledger.listNotes().map((note) => ({
+    id: `memory:${note.id}`,
+    text: note.text,
+    domains: ['memory'],
+    status: 'active',
+    eligibility: 'governed',
+  }));
+}
+
+/** M41-01: capability track payload (list/load/sync/recall). */
+export interface CapabilityTrackSurfaceInput {
+  readonly roots?: readonly string[];
+  readonly sources?: readonly { readonly kind?: string; readonly source: string; readonly roots?: readonly string[]; readonly query?: string; readonly columns?: readonly string[]; readonly params?: readonly unknown[]; readonly allowPublicNetwork?: true; readonly allowedHosts?: readonly string[]; readonly maxChars?: number; readonly overlap?: number; readonly maxRows?: number }[];
+  readonly kind?: string;
+  readonly id?: string;
+  readonly version?: string;
+  readonly project_id?: string;
+  readonly query?: string;
+  readonly domains?: readonly string[];
+  readonly top_k?: number;
+  /** T-275: bounded expansion rounds for evidence-driven recall (1..2). */
+  readonly max_rounds?: number;
+  /** T-275: retrieval candidate budget. */
+  readonly candidate_budget?: number;
+  /** T-275: retrieval token budget. */
+  readonly token_budget?: number;
+  readonly vector_enabled?: boolean;
+  readonly facets?: { readonly category?: string; readonly platform?: string; readonly region?: string; readonly sku_model?: string; readonly related_ids?: string; readonly status?: 'active' | 'superseded' | 'revoked' | 'archived'; readonly as_of?: string };
+  readonly taxonomy_map?: boolean;
+  readonly allow_public_network?: true;
+}
+
+async function buildCatalogForRoot(projectRoot: string): Promise<CapabilityAssetCatalog> {
+  const { buildCapabilityAssetCatalog } = await import('../capabilities/asset-catalog.ts');
+  const built = await buildCapabilityAssetCatalog(projectRoot);
+  return built.catalog;
+}
+
+/** Metadata-only host + catalog listing; never returns asset bodies. */
+export async function capabilityListSurface(root: string, input: CapabilityTrackSurfaceInput): Promise<Record<string, unknown>> {
+  const projectRoot = await existingProjectRoot(root);
+  const bridge = createSurfaceCapabilityBridge(capabilityBridgeOptions({}));
+  const roots = input.roots === undefined || input.roots.length === 0 ? [projectRoot] : input.roots;
+  const listing = await bridge.listCapabilities(roots, await buildCatalogForRoot(projectRoot).catch(() => undefined));
+  return {
+    schema: 'ano.capability-track/1',
+    operation: 'list',
+    host: listing.host,
+    catalog: listing.catalog,
+    domains: CAPABILITY_DOMAINS,
+    untrusted: true,
+    limitations: ['Host entries are redacted metadata snapshots; catalog entries are metadata-only; no asset body is exposed through this listing.'],
+  };
+}
+
+/** Exact-version capability load; fails closed on drift or non-active assets. */
+export async function capabilityLoadSurface(root: string, input: CapabilityTrackSurfaceInput): Promise<Record<string, unknown>> {
+  const projectRoot = await existingProjectRoot(root);
+  const id = typeof input.id === 'string' ? input.id : '';
+  const version = typeof input.version === 'string' ? input.version : '';
+  const projectId = typeof input.project_id === 'string' ? input.project_id : '';
+  if (!id || !version) throw new Error('capability load requires payload.id and payload.version');
+  if (!projectId) throw new Error('capability load requires payload.project_id');
+  const catalog = await buildCatalogForRoot(projectRoot);
+  const bridge = createSurfaceCapabilityBridge(capabilityBridgeOptions({}));
+  const loaded: LoadedCapability = await bridge.loadCapability(projectRoot, catalog, {
+    project_id: projectId,
+    kind: (input.kind ?? 'skill') as CapabilityAssetKind,
+    id,
+    version,
+  });
+  return {
+    schema: 'ano.capability-track/1',
+    operation: 'load',
+    asset: loaded.asset,
+    evidence: loaded.evidence,
+    untrusted: true,
+    limitations: ['The loaded asset is the exact pinned version resolved through the project catalog; loading never executes or transmits the asset.'],
+  };
+}
+
+/** Read-only ingestion of explicit business knowledge sources; loopback-only by default. */
+export async function capabilitySyncSurface(root: string, input: CapabilityTrackSurfaceInput): Promise<Record<string, unknown>> {
+  const projectRoot = await existingProjectRoot(root);
+  const specs: KnowledgeSourceSpec[] = (input.sources ?? []).map((source) => ({
+    kind: source.kind as KnowledgeSourceSpec['kind'],
+    source: source.source,
+    ...(source.roots === undefined ? {} : { roots: source.roots }),
+    ...(source.query === undefined ? {} : { query: source.query }),
+    ...(source.columns === undefined ? {} : { columns: source.columns }),
+    ...(source.params === undefined ? {} : { params: source.params }),
+    ...(source.allowPublicNetwork === true ? { allowPublicNetwork: true } : {}),
+    ...(source.allowedHosts === undefined ? {} : { allowedHosts: source.allowedHosts }),
+    ...(source.maxChars === undefined ? {} : { maxChars: source.maxChars }),
+    ...(source.overlap === undefined ? {} : { overlap: source.overlap }),
+    ...(source.maxRows === undefined ? {} : { maxRows: source.maxRows }),
+  }));
+  if (specs.length === 0) throw new Error('capability sync requires payload.sources');
+  const bridge = createSurfaceCapabilityBridge(capabilityBridgeOptions({}));
+  // T-275: explicit sync is the only path that refreshes the persistent local
+  // index cache; sources stay read-only and no network is implicit.
+  const report = await bridge.syncKnowledgeIndexed(projectRoot, specs);
+  return {
+    operation: 'sync',
+    schema: report.schema,
+    // Backward-compatible projection of the ingested items.
+    items: report.ingested,
+    totalSlices: report.ingested.reduce((sum, item) => sum + item.sliceCount, 0),
+    indexed: report.indexed,
+    index_stats: report.index_stats,
+    failures: report.failures,
+    untrusted: true,
+    limitations: ['Ingestion is read-only on every source; http:// sources default to loopback and require explicit allowPublicNetwork=true for public hosts.', 'Only this explicit sync writes the persistent knowledge index cache; recall paths never do.'],
+  };
+}
+
+/** Six-domain fused recall over memory/business/skills/tools/mcp/plugins candidates. */
+export async function capabilityRecallSurface(root: string, input: CapabilityTrackSurfaceInput): Promise<Record<string, unknown>> {
+  const projectRoot = await existingProjectRoot(root);
+  const query = typeof input.query === 'string' ? input.query : '';
+  if (!query) throw new Error('capability recall requires payload.query');
+  const ledger = await Ledger.open(projectRoot);
+  try {
+    const bridge = createSurfaceCapabilityBridge(capabilityBridgeOptions({}));
+    const roots = input.roots === undefined || input.roots.length === 0 ? [projectRoot] : input.roots;
+    const host = await bridge.listHostCapabilities(roots);
+    const catalog = await buildCatalogForRoot(projectRoot).catch(() => undefined);
+    const candidates: HybridCandidateRecord[] = [
+      ...hostCandidates(host),
+      ...(catalog === undefined ? [] : catalogCandidates(catalog.entries)),
+      ...memoryCandidates(ledger),
+    ];
+    const domains = capabilityDomains(input.domains) ?? CAPABILITY_DOMAINS;
+    const topK = typeof input.top_k === 'number' ? input.top_k : 10;
+    // T-275: evidence-driven recall over the persistent knowledge index
+    // (read-only) plus the assembled record set; returns citations with full
+    // provenance, per-candidate judge states, bounded-expansion rounds and
+    // budget flags. The legacy hybrid response fields stay for compatibility.
+    const evidence = await bridge.evidenceRecall(projectRoot, {
+      query,
+      candidates,
+      domains,
+      topK,
+      ...(input.max_rounds === undefined ? {} : { maxRounds: input.max_rounds }),
+      ...(input.candidate_budget === undefined ? {} : { candidateBudget: input.candidate_budget }),
+      ...(input.token_budget === undefined ? {} : { tokenBudget: input.token_budget }),
+      ...(input.vector_enabled === true ? { vector: { enabled: true } } : {}),
+      ...(input.facets === undefined ? {} : { facets: input.facets }),
+      ...(input.taxonomy_map === undefined ? {} : { includeTaxonomyMap: input.taxonomy_map }),
+    });
+    const legacy = await bridge.hybridSearch(query, candidates, domains, topK);
+    return {
+      schema: 'ano.capability-track/1',
+      operation: 'recall',
+      query,
+      domains,
+      hits: legacy.hits,
+      evidence_digest: legacy.evidenceDigest,
+      filtered_counts: legacy.filteredCounts,
+      vector_degraded: evidence.vector_degraded,
+      ...(evidence.vector_degraded_reason === undefined ? {} : { vector_degraded_reason: evidence.vector_degraded_reason }),
+      ...(evidence.vector_provider === undefined ? {} : { vector_provider: evidence.vector_provider }),
+      candidate_domains: CAPABILITY_DOMAINS,
+      // T-275 evidence-driven fields.
+      citations: evidence.citations,
+      judge_states: evidence.judge_states,
+      rounds: evidence.rounds,
+      effective_rounds: evidence.effectiveRounds,
+      expansion: evidence.expansion,
+      budget_exhausted: evidence.budget_exhausted,
+      abstain: evidence.abstain,
+      index_stats: evidence.index_stats,
+      condition_rejections: evidence.condition_rejections,
+      ...(evidence.coverage_receipt === undefined ? {} : { coverage_receipt: evidence.coverage_receipt }),
+      ...(evidence.taxonomy_map === undefined ? {} : { taxonomy_map: evidence.taxonomy_map }),
+      untrusted: true,
+      limitations: ['Candidates are assembled from read-only host snapshots, the project catalog and ledger notes; the persistent index is read and never written by recall; nothing is fetched or executed implicitly.'],
+    };
+  } finally { ledger.close(); }
+}
 
 /** Task-only coverage tier; absent means the unchanged T1 strict default. */
 function verifyTier(value: unknown): 'T0' | 'T1' | undefined {
@@ -133,7 +378,20 @@ export async function note(root: string, input: NoteSurfaceInput): Promise<Recor
   } finally { ledger.close(); }
 }
 
-export async function recall(root: string, input: RecallSurfaceInput & { readonly record_ids?: readonly string[] }): Promise<Record<string, unknown>> {
+export async function recall(root: string, input: RecallSurfaceInput & {
+  readonly record_ids?: readonly string[];
+  /** M41-01: six-domain fused candidate filter for legacy-mode hits. */
+  readonly domains?: readonly string[];
+  /** M41-01: capability-hybrid recall switch. */
+  readonly capability_hybrid?: true;
+  /** M41-01: fused result size for capability-hybrid recall. */
+  readonly top_k?: number;
+  /** M41-01: explicit roots for host/catalog capability discovery. */
+  readonly capability_roots?: readonly string[];
+  readonly vector_enabled?: boolean;
+  readonly facets?: { readonly category?: string; readonly platform?: string; readonly region?: string; readonly sku_model?: string; readonly related_ids?: string; readonly status?: 'active' | 'superseded' | 'revoked' | 'archived'; readonly as_of?: string };
+  readonly taxonomy_map?: boolean;
+}): Promise<Record<string, unknown>> {
   if (input.record_ids !== undefined && input.record_ids.length > 0) {
     const projectRoot = await existingProjectRoot(root);
     const ledger = await Ledger.open(projectRoot);
@@ -160,6 +418,20 @@ export async function recall(root: string, input: RecallSurfaceInput & { readonl
     } finally {
       ledger.close();
     }
+  }
+  // Capability-hybrid is its own strict branch: its free-text query belongs to
+  // the knowledge index, never to the legacy synthetic-history query parser.
+  if (input.capability_hybrid === true) {
+    const capabilityProjectRoot = await existingProjectRoot(root);
+    const capabilityInput: CapabilityTrackSurfaceInput = {
+      ...(input.query === undefined ? {} : { query: input.query }),
+      ...(input.domains === undefined ? {} : { domains: input.domains }),
+      ...(input.top_k === undefined ? {} : { top_k: input.top_k }),
+      ...(input.capability_roots === undefined ? {} : { roots: input.capability_roots }),
+      ...(input.facets === undefined ? {} : { facets: input.facets }),
+      ...(input.taxonomy_map === undefined ? {} : { taxonomy_map: input.taxonomy_map }),
+    };
+    return await capabilityRecallSurface(capabilityProjectRoot, capabilityInput);
   }
   // Connected mode reads the imported store directly and is valid for non-Node,
   // non-Git roots; the native mode keeps its existing root validation.

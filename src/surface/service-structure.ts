@@ -353,13 +353,42 @@ export async function trackTaskUpdate(root: string, input: Record<string, unknow
     }
     if (status === 'done') throw new Error('task update cannot set done; use complete with a recorded Gate evidence_id');
     const ownedFiles = readOwnedFilesClaim(input);
-    const patch: { status?: 'todo' | 'in_progress' | 'cancelled'; ownedFiles?: { path: string; sha256: string }[] } = {};
+    const declaredFiles = readDeclaredFiles(input);
+    const patch: { status?: 'todo' | 'in_progress' | 'cancelled'; ownedFiles?: { path: string; sha256: string }[]; declaredFiles?: string[] } = {};
     if (status !== undefined) patch.status = status as 'todo' | 'in_progress' | 'cancelled';
     if (ownedFiles !== undefined) patch.ownedFiles = ownedFiles;
-    if (Object.keys(patch).length === 0) throw new Error('task update requires a non-done status or owned_files');
+    if (declaredFiles !== undefined) patch.declaredFiles = declaredFiles;
+    if (Object.keys(patch).length === 0) throw new Error('task update requires a non-done status, owned_files or declared_files');
     const updated = await ledger.updateTask(id, patch, idemKey);
     return { duplicate: false, task: updated, ...takeoverField, ...(await structureField()) };
   } finally { ledger.close(); }
+}
+
+/**
+ * Reads an explicit correction to a task's declared file list.
+ *
+ * The ledger is append-only, so a historical path typo cannot be edited in
+ * place. This accepted update appends the corrected list while preserving the
+ * original `task.created` event and its hash chain.
+ */
+function readDeclaredFiles(input: Record<string, unknown>): string[] | undefined {
+  const value = input.declared_files;
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) throw new Error('declared_files must be a non-empty array');
+  const declared: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'string' || item.trim().length === 0) throw new Error('declared_files entries must be non-empty paths');
+    try {
+      assertProjectPath(item);
+    } catch {
+      throw new Error(`declared_files path must be project-relative: ${item}`);
+    }
+    if (seen.has(item)) throw new Error(`declared_files paths must be unique: ${item}`);
+    seen.add(item);
+    declared.push(item);
+  }
+  return declared;
 }
 
 /**

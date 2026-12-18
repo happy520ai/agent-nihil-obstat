@@ -1,0 +1,479 @@
+{
+  "schemaVersion": 1,
+  "fixture": "evidence-retrieval",
+  "synthetic": true,
+  "project_scope": "m42-bench",
+  "generated_by": "M42 T-276 synthetic corpus generator (deterministic; no real data)",
+  "description": "Deterministic synthetic multi-hop corpus for the M42 evidence-retrieval benchmark. link-* slices carry ref-<topic> tokens that the expansion extractor feeds into round 2, so judge-local (q3) and link-metrics-all (q6) are gold evidence reachable only after one expansion hop.",
+  "sources": [
+    {
+      "source_key": "src-core",
+      "source_ref": "fixture://synthetic/evidence-retrieval/core",
+      "source_digest": "52b9318685817232dff39a27e393d66d75c6f9b38391291b1c24b3360e4d55b7",
+      "captured_at": "2026-12-13T00:00:00.000Z",
+      "slices": [
+        {
+          "slice_id": "core-rrf",
+          "text": "Reciprocal rank fusion merges ranked lists from multiple retrieval lanes by summing 1/(k+rank) over lanes; ties are broken by stable id order.",
+          "locator": "fixture://synthetic/evidence-retrieval/core#core-rrf",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/evidence-retrieval.ts"
+          ],
+          "symbols": [
+            "EvidenceRetrievalOrchestrator",
+            "reciprocalRankFusionScore"
+          ],
+          "evidence_payload": "Reciprocal rank fusion merges ranked lists from multiple retrieval lanes by summing 1/(k+rank) over lanes; ties are broken by stable id order. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "core-budget",
+          "text": "The orchestrator bounds rounds to at most two, candidates to eight and tokens to 4096; budget exhaustion is reported, never silent.",
+          "locator": "fixture://synthetic/evidence-retrieval/core#core-budget",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/evidence-retrieval.ts"
+          ],
+          "symbols": [
+            "EvidenceRetrievalOrchestrator"
+          ],
+          "evidence_payload": "The orchestrator bounds rounds to at most two, candidates to eight and tokens to 4096; budget exhaustion is reported, never silent. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "core-lanes",
+          "text": "Three lanes exist: lexical over tokens, structure over files and symbols, and vector over local embeddings.",
+          "locator": "fixture://synthetic/evidence-retrieval/core#core-lanes",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/evidence-retrieval.ts"
+          ],
+          "symbols": [
+            "EVIDENCE_RETRIEVAL_LANES"
+          ],
+          "evidence_payload": "Three lanes exist: lexical over tokens, structure over files and symbols, and vector over local embeddings. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "core-judge-gate",
+          "text": "A judge gate accepts, abstains or rejects candidates; an abstain excludes the candidate and is always reported.",
+          "locator": "fixture://synthetic/evidence-retrieval/core#core-judge-gate",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/evidence-retrieval.ts"
+          ],
+          "symbols": [
+            "EvidenceJudgeProvider"
+          ],
+          "evidence_payload": "A judge gate accepts, abstains or rejects candidates; an abstain excludes the candidate and is always reported. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        }
+      ]
+    },
+    {
+      "source_key": "src-judge",
+      "source_ref": "fixture://synthetic/evidence-retrieval/judge",
+      "source_digest": "993f05e8800ab5a8da76e08c86950a9c557fdf219f3372c8bf480d09075cb4f0",
+      "captured_at": "2026-12-13T00:00:00.000Z",
+      "slices": [
+        {
+          "slice_id": "judge-schema",
+          "text": "Evidence judgment binds candidate id, content digest, project scope, source locator and freshness before any outcome is derived.",
+          "locator": "fixture://synthetic/evidence-retrieval/judge#judge-schema",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/evidence-judge.ts"
+          ],
+          "symbols": [
+            "EvidenceJudgment",
+            "judgeEvidence"
+          ],
+          "evidence_payload": "Evidence judgment binds candidate id, content digest, project scope, source locator and freshness before any outcome is derived. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "judge-local",
+          "text": "The local rule provider judges lexically with overlap thresholds 0.1 weak and 0.3 strong; it never calls a model.",
+          "locator": "fixture://synthetic/evidence-retrieval/judge#judge-local",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/evidence-judge.ts"
+          ],
+          "symbols": [
+            "createLocalRuleEvidenceJudgeProvider"
+          ],
+          "evidence_payload": "The local rule provider judges lexically with overlap thresholds 0.1 weak and 0.3 strong; it never calls a model. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "judge-failclosed",
+          "text": "Unsupported provider, provider error or provider timeout degrades to abstain; the judge never fabricates support it did not observe.",
+          "locator": "fixture://synthetic/evidence-retrieval/judge#judge-failclosed",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/evidence-judge.ts"
+          ],
+          "symbols": [
+            "judgeEvidence"
+          ],
+          "evidence_payload": "Unsupported provider, provider error or provider timeout degrades to abstain; the judge never fabricates support it did not observe. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        }
+      ]
+    },
+    {
+      "source_key": "src-index",
+      "source_ref": "fixture://synthetic/evidence-retrieval/index",
+      "source_digest": "fde2ddd42a0a28c577fbafd82745169572d0306a8891c4251a9ff3ce0c8df2f6",
+      "captured_at": "2026-12-13T00:00:00.000Z",
+      "slices": [
+        {
+          "slice_id": "index-cache",
+          "text": "The knowledge index is a derived SQLite FTS5 cache rebuilt from authoritative slices; it never opens a business database.",
+          "locator": "fixture://synthetic/evidence-retrieval/index#index-cache",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/knowledge-index.ts"
+          ],
+          "symbols": [
+            "KnowledgeIndex"
+          ],
+          "evidence_payload": "The knowledge index is a derived SQLite FTS5 cache rebuilt from authoritative slices; it never opens a business database. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "index-fts",
+          "text": "FTS5 porter unicode61 tokenizes slice text and bm25 ranks matches; expired rows are hidden unless include_inactive is set.",
+          "locator": "fixture://synthetic/evidence-retrieval/index#index-fts",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/knowledge-index.ts"
+          ],
+          "symbols": [
+            "KnowledgeIndex"
+          ],
+          "evidence_payload": "FTS5 porter unicode61 tokenizes slice text and bm25 ranks matches; expired rows are hidden unless include_inactive is set. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "index-rebuild",
+          "text": "Rebuild wipes and re-creates every row deterministically; identical inputs always produce identical rowids and digests.",
+          "locator": "fixture://synthetic/evidence-retrieval/index#index-rebuild",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "src/memory/knowledge-index.ts"
+          ],
+          "symbols": [
+            "KnowledgeIndex"
+          ],
+          "evidence_payload": "Rebuild wipes and re-creates every row deterministically; identical inputs always produce identical rowids and digests. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        }
+      ]
+    },
+    {
+      "source_key": "src-links",
+      "source_ref": "fixture://synthetic/evidence-retrieval/links",
+      "source_digest": "c973424e37c447f6460e63f6fb79a1fc7a22d0d4806762b6d700b460da17f010",
+      "captured_at": "2026-12-13T00:00:00.000Z",
+      "slices": [
+        {
+          "slice_id": "link-judge-evidence",
+          "text": "To judge retrieval quality, follow ref-judge-schema and ref-judge-local for the evidence gate details.",
+          "locator": "fixture://synthetic/evidence-retrieval/links#link-judge-evidence",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/links/retrieval-quality.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "To judge retrieval quality, follow ref-judge-schema and ref-judge-local for the evidence gate details. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "link-judge-freshness",
+          "text": "The freshness window is 90 days by default; expired evidence must not anchor a necessary outcome. See ref-index-cache for rebuild semantics.",
+          "locator": "fixture://synthetic/evidence-retrieval/links#link-judge-freshness",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/links/freshness.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "The freshness window is 90 days by default; expired evidence must not anchor a necessary outcome. See ref-index-cache for rebuild semantics. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "link-metrics-recall",
+          "text": "Recall at k measures the gold evidence fraction inside the top k; mean reciprocal rank averages 1/rank of the first gold hit. See ref-link-metrics-all for coverage at ten.",
+          "locator": "fixture://synthetic/evidence-retrieval/links#link-metrics-recall",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/links/metrics.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "Recall at k measures the gold evidence fraction inside the top k; mean reciprocal rank averages 1/rank of the first gold hit. See ref-link-metrics-all for coverage at ten. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "link-metrics-all",
+          "text": "Coverage at ten counts questions whose complete gold set appears inside ten results; expansion should raise it. See ref-link-metrics-recall.",
+          "locator": "fixture://synthetic/evidence-retrieval/links#link-metrics-all",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/links/metrics.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "Coverage at ten counts questions whose complete gold set appears inside ten results; expansion should raise it. See ref-link-metrics-recall. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "link-expansion-rounds",
+          "text": "Expansion feeds extracted terms back into the next retrieval round; a quiet extractor stops expansion early.",
+          "locator": "fixture://synthetic/evidence-retrieval/links#link-expansion-rounds",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/links/expansion.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "Expansion feeds extracted terms back into the next retrieval round; a quiet extractor stops expansion early. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "link-anchoring",
+          "text": "Anchoring binds a judgment to one source locator so every outcome stays recomputable. The pinning rule then locks the winner.",
+          "locator": "fixture://synthetic/evidence-retrieval/links#link-anchoring",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/links/anchoring.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "Anchoring binds a judgment to one source locator so every outcome stays recomputable. The pinning rule then locks the winner. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "link-hidden-evidence",
+          "text": "The winner rule locks the champion: the strongest in-force record beats foreign or contradicting rows.",
+          "locator": "fixture://synthetic/evidence-retrieval/links#link-hidden-evidence",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/links/anchoring.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "The winner rule locks the champion: the strongest in-force record beats foreign or contradicting rows. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        },
+        {
+          "slice_id": "link-vector-lane",
+          "text": "The vector lane in this benchmark is a deterministic token overlap stand-in; no embedding service is used. See ref-link-expansion-rounds.",
+          "locator": "fixture://synthetic/evidence-retrieval/links#link-vector-lane",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/links/vector.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "The vector lane in this benchmark is a deterministic token overlap stand-in; no embedding service is used. See ref-link-expansion-rounds. Gold evidence payload for this slice repeats the slice vocabulary so the local rule judge finds strong support."
+        }
+      ]
+    },
+    {
+      "source_key": "src-distract",
+      "source_ref": "fixture://synthetic/evidence-retrieval/distractors",
+      "source_digest": "6f91cfb291ef1a515ffbf0949630a1283a4bd73dba9efa3bbb855e8ddf470651",
+      "captured_at": "2026-12-13T00:00:00.000Z",
+      "slices": [
+        {
+          "slice_id": "distractor-rrf-k60",
+          "text": "The rrf constant k sixty balances lane contributions; larger k flattens rank differences between lanes.",
+          "locator": "fixture://synthetic/evidence-retrieval/distractors#distractor-rrf-k60",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/notes/rrf-notes.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "Unrelated boilerplate about shipping labels and warehouse pallets; contains none of the retrieval vocabulary."
+        },
+        {
+          "slice_id": "distractor-recall-def",
+          "text": "Recall at five divides hits by cases; precision divides hits by retrieved results.",
+          "locator": "fixture://synthetic/evidence-retrieval/distractors#distractor-recall-def",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/notes/metrics-notes.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "Unrelated boilerplate about shipping labels and warehouse pallets; contains none of the retrieval vocabulary."
+        },
+        {
+          "slice_id": "distractor-bm25-rank",
+          "text": "bm25 ranking favors documents with rare terms; porter stemming merges morphological variants of a word.",
+          "locator": "fixture://synthetic/evidence-retrieval/distractors#distractor-bm25-rank",
+          "valid_from": "2026-12-13T00:00:00.000Z",
+          "valid_to": null,
+          "status": "active",
+          "files": [
+            "docs/notes/fts-notes.md"
+          ],
+          "symbols": [],
+          "evidence_payload": "Unrelated boilerplate about shipping labels and warehouse pallets; contains none of the retrieval vocabulary."
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "query": "reciprocal rank fusion lanes",
+      "gold_slice_ids": [
+        "core-rrf",
+        "core-lanes"
+      ],
+      "hops": 1
+    },
+    {
+      "id": "q2",
+      "query": "orchestrator budget rounds candidates tokens",
+      "gold_slice_ids": [
+        "core-budget"
+      ],
+      "hops": 1
+    },
+    {
+      "id": "q3",
+      "query": "evidence judge gate abstain reject",
+      "gold_slice_ids": [
+        "core-judge-gate",
+        "judge-schema",
+        "judge-local"
+      ],
+      "hops": 2
+    },
+    {
+      "id": "q4",
+      "query": "knowledge index fts5 cache rebuild",
+      "gold_slice_ids": [
+        "index-cache",
+        "index-fts",
+        "index-rebuild"
+      ],
+      "hops": 1
+    },
+    {
+      "id": "q5",
+      "query": "judge freshness window expired evidence anchor",
+      "gold_slice_ids": [
+        "link-judge-freshness",
+        "judge-schema"
+      ],
+      "hops": 1
+    },
+    {
+      "id": "q6",
+      "query": "recall mean reciprocal rank all evidence top k",
+      "gold_slice_ids": [
+        "link-metrics-recall",
+        "link-metrics-all"
+      ],
+      "hops": 2
+    },
+    {
+      "id": "q7",
+      "query": "expansion rounds extractor quiet stop",
+      "gold_slice_ids": [
+        "link-expansion-rounds"
+      ],
+      "hops": 1
+    },
+    {
+      "id": "q8",
+      "query": "vector lane deterministic token overlap embedding service",
+      "gold_slice_ids": [
+        "link-vector-lane"
+      ],
+      "hops": 1
+    },
+    {
+      "id": "q9",
+      "query": "judge local rule provider overlap thresholds model",
+      "gold_slice_ids": [
+        "judge-local"
+      ],
+      "hops": 1
+    },
+    {
+      "id": "q10",
+      "query": "retrieval quality evidence gate details schema",
+      "gold_slice_ids": [
+        "link-judge-evidence",
+        "judge-schema"
+      ],
+      "hops": 1
+    },
+    {
+      "id": "q11",
+      "query": "degradation abstain judge fabricates support provider",
+      "gold_slice_ids": [
+        "judge-failclosed",
+        "core-judge-gate"
+      ],
+      "hops": 1
+    },
+    {
+      "id": "q12",
+      "query": "judgment source locator recomputable pinning",
+      "gold_slice_ids": [
+        "link-anchoring",
+        "link-hidden-evidence"
+      ],
+      "hops": 2
+    }
+  ],
+  "hashes": {
+    "slices": {
+      "core-rrf": "57d41e66c639f1534512cad8221b626052148c1138a7b241ea411f4137404919",
+      "core-budget": "18385437556ad60c02c881c84d4e98d56ff9cf93ead48371b79936e4e8c5ae5d",
+      "core-lanes": "312cad2e3b61462193489491b498d67410b2bbf3a9537c0af8ed54bbeef7aa95",
+      "core-judge-gate": "101130844ce52e74bfa75968244a3efe95477d95d19bca9d3f46d4f5b0f385fc",
+      "judge-schema": "58cef64a46ca44a01f9d8213030f7341f9be204bbfc0ee636e420a0c0266f1d6",
+      "judge-local": "f6982188ea3e41c9c8faf597cfb0e674ebf55cd48676ecc741647116dfc7010b",
+      "judge-failclosed": "3ec66db64665508bf40197b93900ca80c5a174bb56c3359ceaae85efba6049ea",
+      "index-cache": "f539fac19a445d710c91d472f2a712c5d0b88e05359c1bcbcf41753398c1006f",
+      "index-fts": "78a2b5382887da28ad990f8ecce284a12cd9020f38172937ee824c738e5d91f3",
+      "index-rebuild": "73149383e654029a57fb5d549e516e49277aaa448e81b62dca5147b29818d726",
+      "link-judge-evidence": "6b24b331ddba3b525ba43a7eeb118d20e0ef504d5c0f05f7f36b1cfbab9803a1",
+      "link-judge-freshness": "5056a1145efaab403e8386ca22f2f9b567f1b12e675d817f9df6519ec3dcd4fe",
+      "link-metrics-recall": "8773ccd41b412b57ed46b4c4e3c344075a4f7000c94c69c123f65fdb3988e89c",
+      "link-metrics-all": "fd89c69535fe9795688e11838f74a6eb40d9e525c080c1b1ea0586a5c07533e9",
+      "link-expansion-rounds": "e7a77da425cc306c6bc4539cf54e5e9d11785c2e286182aa73dbf647386e3ee8",
+      "link-anchoring": "7eb590cc6c5cc26ec4d3227ec6497bfcfae79ed83db11f6daa8938dd2fc0f45c",
+      "link-hidden-evidence": "5e32e0f623e217514419ecf330fa2dde657585e4b86a5dc966ff2606bb6762e6",
+      "link-vector-lane": "e18139cfdd8cc7395a9e7d3ea13d36f38d93afbe498a9283bed03f469f5a22ee",
+      "distractor-rrf-k60": "d3dd71dc9ea833ca220c58aadd41c99654e9161e7a9a470d7e0c62d608843bf9",
+      "distractor-recall-def": "7c34512b8db2213bc7aaf1b9fafd904b5950c612435f42cc04c8ecb45be543ff",
+      "distractor-bm25-rank": "c760fc16657c8f192c46dbedf137f784563c58c99467607a6171f1d59aea409e"
+    },
+    "manifest": "8660a6677c62720763b230a9d22e0f0b875881f5ff64c9250861d03cb8a5ff7e"
+  }
+}

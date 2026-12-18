@@ -11,6 +11,7 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { runCli } from '../../src/surface/cli.ts';
+import { brief as briefService } from '../../src/surface/service-brief.ts';
 import { detectInstallation } from '../../src/surface/doctor.ts';
 import { startUiServer } from '../../src/surface/ui.ts';
 import { toolCatalog, humanOnlyCommands } from '../../src/surface/tool-catalog.ts';
@@ -406,4 +407,253 @@ test('schema pin check covers exactly seven tools and ledger event kinds', () =>
   assert.equal(toolCatalog.length, 7);
   assert.deepEqual(toolCatalog.map((tool) => tool.name), ['brief', 'explore', 'recall', 'track', 'note', 'verify', 'audit']);
   assert.ok(humanOnlyCommands.includes('baseline approve'));
+});
+
+test('brief service accepts an explicit scan without a second scan resolution', async () => {
+  const root = await gitProject();
+  try {
+    const result = await briefService(root, { scan: { startRoot: root, allowMissingPmRoot: true } });
+    assert.equal(result.phase, 'P7');
+    assert.equal((result.graph as Record<string, unknown>).status, 'ok');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('brief returns an explicit read-only capability overview without exposing asset bodies', async () => {
+  const root = await gitProject();
+  try {
+    await write(root, 'skills/analytics/SKILL.md', '---\nname: analytics\nid: analytics\nversion: "1.0.0"\ndescription: Overview fixture\n---\nPrivate capability body.\n');
+    const transport = new StdioClientTransport({ command: process.execPath, args: [mcpPath], env: { ...process.env, ANO_ROOT: root }, stderr: 'pipe' });
+    const client = new Client({ name: 'ano-brief-capability-test', version: '1.0.0' });
+    await client.connect(transport);
+    try {
+      const listed = await client.callTool({ name: 'brief', arguments: { root, capability_roots: [root] } });
+      assert.equal(listed.isError, undefined, JSON.stringify(listed));
+      const result = resultText(listed);
+      const capabilities = result.capabilities as Record<string, unknown>;
+      assert.equal(capabilities.schema, 'ano.capability-track/1');
+      assert.equal(capabilities.source, 'explicit-roots');
+      assert.deepEqual(capabilities.domains, ['memory', 'business', 'skills', 'tools', 'mcp', 'plugins']);
+      assert.ok((capabilities.host as Array<Record<string, unknown>>).some((asset) => asset.kind === 'skill' && asset.id === 'analytics'));
+      assert.ok(!JSON.stringify(listed).includes('Private capability body'));
+    } finally { await client.close(); }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('track kind=capability lists host assets as redacted metadata without asset bodies', async () => {
+  const root = await gitProject();
+  try {
+    await write(root, 'skills/analytics/SKILL.md', '---\nname: analytics\nid: analytics\nversion: "1.0.0"\ndescription: Aggregates metrics\n---\nBody text never exposed.\n');
+    const transport = new StdioClientTransport({ command: process.execPath, args: [mcpPath], env: { ...process.env, ANO_ROOT: root }, stderr: 'pipe' });
+    const client = new Client({ name: 'ano-capability-test', version: '1.0.0' });
+    await client.connect(transport);
+    try {
+      const listed = await client.callTool({
+        name: 'track',
+        arguments: { root, idem_key: 'cap-list', kind: 'capability', operation: 'list', payload: {} },
+      });
+      assert.equal(listed.isError, undefined, JSON.stringify(listed));
+      const result = resultText(listed);
+      assert.equal(result.operation, 'list');
+      const host = result.host as Array<Record<string, unknown>>;
+      assert.ok(host.some((entry) => entry.kind === 'skill' && entry.id === 'analytics'));
+      const skill = host.find((entry) => entry.kind === 'skill')!;
+      assert.equal(skill.source, 'skills/analytics/SKILL.md');
+      assert.equal(skill.status, 'active');
+      assert.equal(skill.version, '1.0.0');
+      // Metadata-only: the asset body must never leak through listing.
+      assert.ok(!JSON.stringify(listed).includes('Body text never exposed'));
+      // Host entries are scoped to capability domains.
+      assert.deepEqual(result.domains, ['memory', 'business', 'skills', 'tools', 'mcp', 'plugins']);
+    } finally {
+      await client.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
+});
+
+test('capability sync ingests explicit docs:// sources read-only and blocks implicit public network', async () => {
+  const root = await gitProject();
+  try {
+    await write(root, 'docs/catalog.md', '# Catalog\nRuns of revenue by region.\n');
+    const transport = new StdioClientTransport({ command: process.execPath, args: [mcpPath], env: { ...process.env, ANO_ROOT: root }, stderr: 'pipe' });
+    const client = new Client({ name: 'ano-capability-test', version: '1.0.0' });
+    await client.connect(transport);
+    try {
+      const synced = await client.callTool({
+        name: 'track',
+        arguments: { root, idem_key: 'cap-sync-docs', kind: 'capability', operation: 'sync', payload: { sources: [{ kind: 'docs', source: 'docs://docs/catalog.md', roots: [root] }] } },
+      });
+      assert.equal(synced.isError, undefined, JSON.stringify(synced));
+      const result = resultText(synced);
+      assert.equal(result.operation, 'sync');
+      assert.equal(result.schema, 'ano.service-capabilities/1');
+      const items = result.items as Array<Record<string, unknown>>;
+      const first = items[0];
+      assert.ok(first);
+      assert.equal(items.length, 1);
+      assert.equal(first.status, 'ok');
+      assert.equal(first.sliceCount, 1);
+      assert.equal(result.totalSlices, 1);
+      assert.equal(result.failures, 0);
+      // Public network is never implicit: a non-loopback http target is refused in-band.
+      const blocked = await client.callTool({
+        name: 'track',
+        arguments: { root, idem_key: 'cap-sync-http', kind: 'capability', operation: 'sync', payload: { sources: [{ kind: 'http', source: 'http://example.invalid/catalog' }] } },
+      });
+      assert.equal(blocked.isError, undefined, JSON.stringify(blocked));
+      const blockedResult = resultText(blocked);
+      const blockedItems = blockedResult.items as Array<Record<string, unknown>>;
+      const blockedFirst = blockedItems[0];
+      assert.ok(blockedFirst);
+      assert.equal(blockedItems.length, 1);
+      assert.equal(blockedFirst.status, 'failed');
+      assert.equal(blockedResult.failures, 1);
+      assert.match(String(blockedFirst.error), /public network|allowPublicNetwork/i);
+    } finally {
+      await client.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
+});
+
+test('recall capability_hybrid fuses host, catalog and memory candidates across six domains', async () => {
+  const root = await gitProject();
+  try {
+    await write(root, 'skills/analytics/SKILL.md', '---\nname: analytics\nid: analytics\nversion: "2.0.0"\ndescription: Hybrid recall fixture\n---\nSkills domain candidate.\n');
+    await write(root, 'docs/catalog.md', '# Catalog\nRevenue runs by region.\n');
+    const transport = new StdioClientTransport({ command: process.execPath, args: [mcpPath], env: { ...process.env, ANO_ROOT: root }, stderr: 'pipe' });
+    const client = new Client({ name: 'ano-capability-test', version: '1.0.0' });
+    await client.connect(transport);
+    try {
+      const recalled = await client.callTool({
+        name: 'recall',
+        arguments: { root, capability_hybrid: true, query: 'analytics revenue', domains: ['skills', 'business', 'memory'], top_k: 10 },
+      });
+      assert.equal(recalled.isError, undefined, JSON.stringify(recalled));
+      const result = resultText(recalled);
+      assert.equal(result.operation, 'recall');
+      assert.equal(result.schema, 'ano.capability-track/1');
+      assert.deepEqual(result.domains, ['skills', 'business', 'memory']);
+      assert.ok((result.hits as unknown[]).length > 0);
+      assert.deepEqual(result.candidate_domains, ['memory', 'business', 'skills', 'tools', 'mcp', 'plugins']);
+      assert.ok(result.filtered_counts && typeof result.filtered_counts === 'object');
+      const vector = await client.callTool({
+        name: 'recall',
+        arguments: { root, capability_hybrid: true, query: 'analytics revenue', domains: ['business'], top_k: 10, vector_enabled: true },
+      });
+      assert.equal(vector.isError, undefined, JSON.stringify(vector));
+      const vectorResult = resultText(vector);
+      assert.equal(vectorResult.vector_degraded, true, 'no configured local model/provider fails safe');
+      assert.match(String(vectorResult.vector_degraded_reason), /no embedding provider configured/);
+      // capability_hybrid is mutually exclusive with legacy probe/source params.
+      const refused = await client.callTool({
+        name: 'recall',
+        arguments: { root, capability_hybrid: true, query: 'x', mode: 'probe' },
+      });
+      assert.equal(refused.isError, true);
+      assert.match(JSON.stringify(refused), /capability_hybrid/i);
+    } finally {
+      await client.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
+});
+test('T-275 capability sync persists the knowledge index and evidence-driven recall returns citations, judge states and bounded expansion', async () => {
+  const root = await gitProject();
+  try {
+    await write(root, 'docs/catalog.md', '# Catalog\nRuns of revenue by region.\n');
+    const transport = new StdioClientTransport({ command: process.execPath, args: [mcpPath], env: { ...process.env, ANO_ROOT: root }, stderr: 'pipe' });
+    const client = new Client({ name: 'ano-t275-test', version: '1.0.0' });
+    await client.connect(transport);
+    try {
+      // Explicit sync is the only path that writes the persistent local index.
+      const synced = await client.callTool({
+        name: 'track',
+        arguments: { root, idem_key: 't275-sync', kind: 'capability', operation: 'sync', payload: { sources: [{ kind: 'docs', source: 'docs://docs/catalog.md', roots: [root] }] } },
+      });
+      assert.equal(synced.isError, undefined, JSON.stringify(synced));
+      const syncResult = resultText(synced);
+      assert.equal(syncResult.operation, 'sync');
+      assert.deepEqual(syncResult.index_stats, { source_count: 1, slice_count: 1 });
+      assert.equal(syncResult.failures, 0);
+
+      // Evidence-driven recall over the persistent index: citations carry
+      // full provenance, judge states are recorded, expansion rounds and
+      // budget flags are exposed, and legacy hybrid fields stay compatible.
+      const recalled = await client.callTool({
+        name: 'recall',
+        arguments: { root, capability_hybrid: true, query: 'revenue', domains: ['business'], top_k: 5, max_rounds: 2 },
+      });
+      assert.equal(recalled.isError, undefined, JSON.stringify(recalled));
+      const result = resultText(recalled);
+      assert.equal(result.operation, 'recall');
+      assert.equal(result.schema, 'ano.capability-track/1');
+      const citations = result.citations as Array<Record<string, unknown>>;
+      assert.ok(citations.length > 0, 'evidence recall produced citations');
+      const first = citations[0]!;
+      assert.equal(first.source_ref, 'docs://docs/catalog.md');
+      assert.equal(first.source_digest, (syncResult.indexed as Array<Record<string, unknown>>)[0]!.source_digest);
+      assert.equal(typeof first.source_key, 'string');
+      assert.equal(typeof first.locator, 'string');
+      assert.equal(typeof first.captured_at, 'string');
+      assert.equal(first.status, 'active');
+      assert.equal(typeof first.rank, 'number');
+      assert.equal(typeof first.domains, 'object');
+      // Judge states: every judged candidate carries outcome/provider/signals.
+      const judgeStates = result.judge_states as Array<Record<string, unknown>>;
+      assert.ok(judgeStates.length > 0, 'judge states recorded');
+      const judged = judgeStates.find((entry) => entry.candidateId === first.id);
+      assert.ok(judged, 'citation has a judge state');
+      assert.ok(['necessary', 'insufficient', 'uncertain', 'abstain'].includes(String(judged.outcome)));
+      assert.equal(judged.provider, 'local-rule');
+      assert.ok(Array.isArray(judged.signals), 'judge state carries signals');
+      // Bounded expansion: rounds visible within the 1..2 cap, budget flags
+      // present. A one-slice fixture legitimately stops after one round when no
+      // new terms/candidates are discovered.
+      assert.ok((result.rounds as number) >= 1 && (result.rounds as number) <= 2, `rounds within bounds: ${String(result.rounds)}`);
+      assert.ok((result.effective_rounds as number) >= 1 && (result.effective_rounds as number) <= 2, `effective_rounds within bounds: ${String(result.effective_rounds)}`);
+      const termination = (result.expansion as Record<string, unknown>).termination;
+      assert.ok(['no_new_terms', 'no_new_candidates', 'rounds_cap', 'candidate_budget', 'token_budget'].includes(String(termination)), `termination recorded: ${String(termination)}`);
+      assert.equal(typeof result.expansion, 'object');
+      assert.deepEqual(result.budget_exhausted, { candidates: false, token: false, time: false });
+      assert.equal(typeof result.abstain, 'object');
+      assert.equal((result.index_stats as Record<string, number>).source_count, 1);
+      // Legacy hybrid fields remain for backward compatibility. The legacy
+      // candidate set (host/catalog/memory) has no 'revenue' text, so hits
+      // may legitimately be empty here; the fields themselves must persist.
+      assert.ok(Array.isArray(result.hits));
+      assert.ok(result.filtered_counts && typeof result.filtered_counts === 'object');
+      assert.ok(result.evidence_digest === null || typeof result.evidence_digest === 'string');
+      assert.equal(typeof result.vector_degraded, 'boolean');
+      // Evidence-driven bounds are rejected without capability_hybrid=true.
+      const refused = await client.callTool({
+        name: 'recall',
+        arguments: { root, query: 'x', max_rounds: 2 },
+      });
+      assert.equal(refused.isError, true);
+      assert.match(JSON.stringify(refused), /max_rounds.*capability_hybrid|capability_hybrid.*max_rounds/i);
+      // Bounds stay bounded: max_rounds is capped at 2 by the schema.
+      const overBudget = await client.callTool({
+        name: 'recall',
+        arguments: { root, capability_hybrid: true, query: 'x', max_rounds: 3 },
+      });
+      assert.equal(overBudget.isError, true);
+      assert.match(JSON.stringify(overBudget), /max_rounds/i);
+    } finally {
+      await client.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    throw error;
+  }
 });

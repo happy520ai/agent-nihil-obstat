@@ -70,6 +70,11 @@ test('M18-D task update requires a non-done status and complete requires Gate ev
   assert.equal(track.safeParse({ ...base, operation: 'complete', payload: { id: 'T-1' } }).success, false);
   assert.equal(track.safeParse({ ...base, operation: 'cancel', payload: { id: '' } }).success, false);
   assert.equal(track.safeParse({ ...base, operation: 'reopen', payload: { id: 'T-1' } }).success, true);
+  assert.equal(track.safeParse({ ...base, operation: 'update', payload: { id: 'T-1', declared_files: ['src/a.ts'] } }).success, true, 'declared files may be corrected on update');
+  assert.equal(track.safeParse({ ...base, operation: 'update', payload: { id: 'T-1', declared_files: [] } }).success, false);
+  assert.equal(track.safeParse({ ...base, operation: 'update', payload: { id: 'T-1', declared_files: [''] } }).success, false);
+  assert.equal(track.safeParse({ ...base, operation: 'create', payload: { id: 'T-1', declared_files: ['src/a.ts'] } }).success, false, 'declared_files correction is update-only');
+  assert.equal(track.safeParse({ ...base, operation: 'reopen', payload: { id: 'T-1', declared_files: ['src/a.ts'] } }).success, false);
 });
 
 test('M18-D track connection payload rejects non-skip conflicts and bad digests', () => {
