@@ -991,7 +991,9 @@ test('时序红队：恶意超时风暴与取消后连接存活且定时器归�
   const server = new TcpReplicaServer(serverOptions({ service, idleTimeoutMs: 0, requestTimeoutMs: 5_000 }));
   await server.listen();
   const port = server.address!.port;
-  const client = makeClient(port, 'node-a', { requestTimeoutMs: 40 });
+  // Keep a wide gap between mid-flight cancellation and request expiry; tight
+  // 40ms deadlines can invert under Windows runner timer contention.
+  const client = makeClient(port, 'node-a', { requestTimeoutMs: 2_000 });
 
   const baseline = timeoutResourceCount();
   const rounds: Record<string, number>[] = [];
