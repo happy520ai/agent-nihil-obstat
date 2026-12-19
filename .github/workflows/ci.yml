@@ -37,7 +37,7 @@ jobs:
       # Only test/integration/verify-pytest.test.ts consumes ANO_TEST_PYTHON; the
       # other python-* suites are pure Node and ignore it, so passing the env to
       # npm test adds Python coverage to the pytest group without touching the rest.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         id: setup-python
         with:
           python-version: '3.14'
