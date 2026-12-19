@@ -194,11 +194,34 @@ test('claude-code parse：公开文档字段归一化', () => {
   assert.deepEqual(input.targetPaths, ['/tmp/project/src/a.ts']);
 });
 
-test('claude-code parse：缺字段/未知事件抛错', () => {
-  assert.throws(() => parseClaudeCodeStdin('{}'));
-  assert.throws(() => parseClaudeCodeStdin(JSON.stringify({
-    hook_event_name: 'UnknownEvent', session_id: 's', cwd: '/tmp',
-  })));
+test('claude-code parse：拒绝非 JSON、非对象、缺字段和未处理事件', () => {
+  assert.throws(() => parseClaudeCodeStdin('not json'), /not valid JSON/u);
+  assert.throws(() => parseClaudeCodeStdin('[]'), /must be a JSON object/u);
+  assert.throws(() => parseClaudeCodeStdin('{}'), /missing hook_event_name/u);
+  assert.throws(() => parseClaudeCodeStdin(JSON.stringify({ hook_event_name: 'UnknownEvent', session_id: 's', cwd: '/tmp' })), /not handled/u);
+  assert.throws(() => parseClaudeCodeStdin(JSON.stringify({ hook_event_name: 'SessionStart', cwd: '/tmp' })), /missing session_id/u);
+  assert.throws(() => parseClaudeCodeStdin(JSON.stringify({ hook_event_name: 'SessionStart', session_id: 's', cwd: '' })), /missing cwd/u);
+  assert.throws(() => parseClaudeCodeStdin(JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', cwd: '/tmp' })), /missing tool_name/u);
+});
+
+test('claude-code parse：PreToolUse tolerates tool_input without a file_path', () => {
+  const input = parseClaudeCodeStdin(JSON.stringify({
+    hook_event_name: 'PreToolUse', session_id: 'cc-sess', cwd: '/tmp/project',
+    tool_name: 'Bash', tool_input: { command: 'pwd' },
+  }));
+  assert.equal(input.event, 'pre-tool');
+  assert.equal(input.targetPaths, undefined);
+});
+
+test('claude-code parse：Stop only records a boolean stop_hook_active value', () => {
+  const active = parseClaudeCodeStdin(JSON.stringify({
+    hook_event_name: 'Stop', session_id: 'cc-sess', cwd: '/tmp/project', stop_hook_active: true,
+  }));
+  const omitted = parseClaudeCodeStdin(JSON.stringify({
+    hook_event_name: 'Stop', session_id: 'cc-sess', cwd: '/tmp/project', stop_hook_active: 'true',
+  }));
+  assert.equal(active.stopContinuation, true);
+  assert.equal(omitted.stopContinuation, undefined);
 });
 
 test('claude-code render：PreToolUse deny = exit 2 + permissionDecision', () => {
@@ -209,11 +232,40 @@ test('claude-code render：PreToolUse deny = exit 2 + permissionDecision', () =>
   assert.equal(out.hookSpecificOutput['hookEventName'], 'PreToolUse');
 });
 
-test('claude-code render：Stop continue 带 systemMessage', () => {
-  const result = renderClaudeCodeDecision({ kind: 'continue', reason: 'r', checklist: ['i'] }, 'stop');
-  const out = JSON.parse(result.stdout) as Record<string, unknown>;
-  assert.equal(out['decision'], 'block');
-  assert.match(String(out['systemMessage']), /i/);
+test('claude-code render：PreToolUse 映射 ask、allow 和降级原因', () => {
+  const ask = renderClaudeCodeDecision({ kind: 'ask', reason: 'confirm' }, 'pre-tool');
+  assert.equal(ask.exitCode, 0);
+  assert.equal(JSON.parse(ask.stdout).hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(JSON.parse(ask.stdout).hookSpecificOutput.permissionDecisionReason, 'confirm');
+
+  const allow = renderClaudeCodeDecision({ kind: 'allow' }, 'pre-tool');
+  assert.equal(allow.exitCode, 0);
+  assert.equal(JSON.parse(allow.stdout).hookSpecificOutput.permissionDecision, 'allow');
+  assert.equal(JSON.parse(allow.stdout).hookSpecificOutput.permissionDecisionReason, '');
+
+  const degraded = renderClaudeCodeDecision({ kind: 'allow', degraded: { code: 'GRAPH_STALE', detail: 'stale' } }, 'pre-tool');
+  assert.match(JSON.parse(degraded.stdout).hookSpecificOutput.permissionDecisionReason, /GRAPH_STALE/u);
+});
+
+test('claude-code render：Stop decision branches and regular-event context', () => {
+  const continuing = renderClaudeCodeDecision({ kind: 'continue', reason: 'r', checklist: ['i'] }, 'stop');
+  const continueOut = JSON.parse(continuing.stdout) as Record<string, unknown>;
+  assert.equal(continueOut['decision'], 'block');
+  assert.match(String(continueOut['systemMessage']), /i/);
+
+  const emptyChecklist = renderClaudeCodeDecision({ kind: 'continue', reason: 'r', checklist: [] }, 'stop');
+  assert.equal(JSON.parse(emptyChecklist.stdout).systemMessage, 'r');
+  assert.equal(JSON.parse(renderClaudeCodeDecision({ kind: 'context', additionalContext: 'ctx' }, 'stop').stdout).systemMessage, 'ctx');
+  assert.equal(JSON.parse(renderClaudeCodeDecision({ kind: 'ask', reason: 'ask' }, 'stop').stdout).systemMessage, 'ask');
+  assert.deepEqual(JSON.parse(renderClaudeCodeDecision({ kind: 'allow' }, 'stop').stdout), {});
+
+  assert.deepEqual(JSON.parse(renderClaudeCodeDecision({ kind: 'context', additionalContext: 'ctx' }, 'session-start').stdout), {
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'ctx' },
+  });
+  assert.deepEqual(JSON.parse(renderClaudeCodeDecision({ kind: 'deny', reason: 'blocked', remedy: 'manual' }, 'prompt').stdout), {
+    hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'blocked' },
+  });
+  assert.deepEqual(JSON.parse(renderClaudeCodeDecision({ kind: 'allow' }, 'prompt').stdout), {});
 });
 
 // ---------------------------------------------------------------------------
