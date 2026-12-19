@@ -95,22 +95,32 @@ test('zcode parse：只有 snake_case 字段也能归一化', () => {
   assert.deepEqual(input.targetPaths, ['D:\\Temp\\ano-s8-work\\项目 with spaces\\src\\x.ts']);
 });
 
-test('zcode parse：PreToolUse 使用 S8 确认的 file_path 提取目标路径，忽略其他键', () => {
+test('zcode parse：PreToolUse 从有效 file_path 提取目标路径，忽略无效 dual field', () => {
   const input = parseZcodeStdin(JSON.stringify(S8_PRE_TOOL_USE));
   assert.equal(input.toolName, 'Bash');
   assert.equal(input.targetPaths, undefined); // Bash 的 tool_input 只有 command/description
   assert.equal(input.hostExtra?.['riskLevel'], 'high');
+
+  const camelPath = { ...S8_PRE_TOOL_EDIT, tool_input: null, toolInput: { file_path: '/tmp/project/src/a.ts' } };
+  assert.deepEqual(parseZcodeStdin(JSON.stringify(camelPath)).targetPaths, ['/tmp/project/src/a.ts']);
+  const wrongPathType = { ...S8_PRE_TOOL_EDIT, tool_input: { file_path: 17 }, toolInput: null };
+  assert.equal(parseZcodeStdin(JSON.stringify(wrongPathType)).targetPaths, undefined);
 });
 
-test('zcode parse：Stop 读取 stop_hook_active 双字段', () => {
+test('zcode parse：Stop 读取 stop_hook_active 双字段及 camelCase 回退', () => {
   assert.equal(parseZcodeStdin(JSON.stringify(S8_STOP)).stopContinuation, false);
   const active = { ...S8_STOP, stop_hook_active: true, stopHookActive: true };
   assert.equal(parseZcodeStdin(JSON.stringify(active)).stopContinuation, true);
+  const fallback = { ...S8_STOP, stop_hook_active: 'invalid', stopHookActive: true };
+  assert.equal(parseZcodeStdin(JSON.stringify(fallback)).stopContinuation, true);
+  const falseFallback = { ...S8_STOP, stop_hook_active: null, stopHookActive: false };
+  assert.equal(parseZcodeStdin(JSON.stringify(falseFallback)).stopContinuation, false);
 });
 
 test('zcode parse：非 JSON / 缺字段 / 未处理事件都抛错，交由 CLI fail-closed', () => {
   assert.throws(() => parseZcodeStdin('not json'));
   assert.throws(() => parseZcodeStdin('[]'));
+  assert.throws(() => parseZcodeStdin(JSON.stringify({ ...S8_SESSION_START, hook_event_name: undefined, hookEventName: undefined })), /missing hook_event_name/u);
   assert.throws(() => parseZcodeStdin(JSON.stringify({ ...S8_SESSION_START, session_id: undefined, sessionId: undefined })));
   assert.throws(() => parseZcodeStdin(JSON.stringify({ ...S8_SESSION_START, hook_event_name: 'PermissionRequest', hookEventName: 'PermissionRequest' })), /not handled/);
   assert.throws(() => parseZcodeStdin(JSON.stringify({ ...S8_PRE_TOOL_EDIT, tool_name: undefined, tool_input: undefined })));
@@ -205,13 +215,13 @@ test('claude-code parse：拒绝非 JSON、非对象、缺字段和未处理事�
   assert.throws(() => parseClaudeCodeStdin(JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', cwd: '/tmp' })), /missing tool_name/u);
 });
 
-test('claude-code parse：PreToolUse tolerates tool_input without a file_path', () => {
-  const input = parseClaudeCodeStdin(JSON.stringify({
-    hook_event_name: 'PreToolUse', session_id: 'cc-sess', cwd: '/tmp/project',
-    tool_name: 'Bash', tool_input: { command: 'pwd' },
-  }));
-  assert.equal(input.event, 'pre-tool');
-  assert.equal(input.targetPaths, undefined);
+test('claude-code parse：PreToolUse tolerates absent, malformed and pathless tool_input', () => {
+  const base = { hook_event_name: 'PreToolUse', session_id: 'cc-sess', cwd: '/tmp/project', tool_name: 'Bash' };
+  for (const toolInput of [undefined, null, 'not-an-object', { command: 'pwd' }]) {
+    const input = parseClaudeCodeStdin(JSON.stringify({ ...base, tool_input: toolInput }));
+    assert.equal(input.event, 'pre-tool');
+    assert.equal(input.targetPaths, undefined);
+  }
 });
 
 test('claude-code parse：Stop only records a boolean stop_hook_active value', () => {
