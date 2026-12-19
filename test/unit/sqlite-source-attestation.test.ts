@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,11 @@ const COLUMNS = ['id', 'title', 'category', 'tags', 'content', 'source', 'create
 const NOW = '2026-12-16T00:00:00.000Z';
 
 async function fixture(): Promise<{ root: string; dbPath: string; policy: AuthorizedSqliteSourcePolicy; close: () => Promise<void> }> {
-  const root = await mkdtemp(join(tmpdir(), 'ano-sqlite-attest-'));
+  const temporaryRoot = await mkdtemp(join(tmpdir(), 'ano-sqlite-attest-'));
+  // macOS resolves /var/folders through a symlink to /private/var; the
+  // attestor deliberately rejects symlink-aliased paths, so fixtures must use
+  // the canonical path just like the configured production policy does.
+  const root = await realpath(temporaryRoot);
   const dbPath = join(root, 'fixture.db');
   const db = new DatabaseSync(dbPath);
   try {

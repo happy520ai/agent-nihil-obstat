@@ -32,6 +32,8 @@ export interface FingerprintOptions {
   maxFileBytes?: number;
   /** Shared scan budget (T-104 `ResolvedProjectScan.budgets`); one is created when absent. */
   budgets?: ScanBudget;
+  /** Test seam for deterministic filesystem-read failures; defaults to `node:fs/promises.readFile`. */
+  readFile?: (path: string) => Promise<Buffer>;
   /** Optional T-104 link predicate; overrides `followLinks` when provided. */
   shouldFollowLink?: (relativePath: string) => boolean;
   /** Escalation hook: return 'degrade' to record instead of throwing. */
@@ -146,6 +148,7 @@ export async function fingerprintTree(root: string, options: FingerprintOptions 
   };
   const followLinks = options.followLinks ?? false;
   const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const readSourceFile = options.readFile ?? readFile;
   const shouldFollow = options.shouldFollowLink ?? ((_relativePath: string) => followLinks);
   const budget = options.budgets ?? createScanBudget();
 
@@ -202,7 +205,7 @@ export async function fingerprintTree(root: string, options: FingerprintOptions 
         size = result.size;
         streamed = true;
       } else {
-        const bytes = await readFile(absolute);
+        const bytes = await readSourceFile(absolute);
         hash = createHash('sha256').update(bytes).digest('hex');
         size = bytes.length;
       }

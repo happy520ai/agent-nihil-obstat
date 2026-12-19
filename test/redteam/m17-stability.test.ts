@@ -29,6 +29,7 @@ import net from 'node:net';
 import test, { type TestContext } from 'node:test';
 import { ulid } from '../../src/core/ulid.ts';
 import { Ledger } from '../../src/ledger/ledger.ts';
+import { readProcessIdentity } from '../../src/core/process-identity.ts';
 import { hashEvent, ledgerEventSchema, type LedgerEvent } from '../../src/ledger/event.ts';
 import { exportCommittedEvents } from '../../src/memory/replication.ts';
 import {
@@ -121,6 +122,10 @@ function processExists(pid: number): boolean {
 
 function alivePids(pids: Iterable<number>): number[] {
   return [...pids].filter((pid) => processExists(pid));
+}
+
+function processIdentity(pid: number): string | null {
+  return readProcessIdentity(pid, 2_000)?.key ?? null;
 }
 
 /** Number of live Timeout resources (undefined when the platform cannot report). */
@@ -594,7 +599,7 @@ function zeroClusterStats(): ReturnType<HaCluster['resourceStats']> {
 
 test('重复运行压力：崩溃重启副本三次迭代行为一致', { timeout: TEST_TIMEOUT }, async (t) => {
   const signatures: Record<string, unknown>[] = [];
-  const pids = new Set<number>();
+  const pids = new Map<number, string | null>();
 
   for (let iteration = 0; iteration < 3; iteration += 1) {
     const fixture = await buildLedgerFixture(t, iteration);
@@ -613,7 +618,7 @@ test('重复运行压力：崩溃重启副本三次迭代行为一致', { timeou
       await stopQuietly(transport, replica);
     });
     assert.ok(replica.pid !== null);
-    if (replica.pid !== null) pids.add(replica.pid);
+    if (replica.pid !== null) pids.set(replica.pid, processIdentity(replica.pid));
 
     const applied = await transport.apply(replica, fixture.envelopes, { projectScope: SCOPE });
     assert.equal(applied.applied, fixture.envelopes.length);
@@ -637,7 +642,7 @@ test('重复运行压力：崩溃重启副本三次迭代行为一致', { timeou
     });
     assert.notEqual(restarted.pid, deadPid);
     assert.ok(restarted.pid !== null && processExists(restarted.pid));
-    if (restarted.pid !== null) pids.add(restarted.pid);
+    if (restarted.pid !== null) pids.set(restarted.pid, processIdentity(restarted.pid));
     await waitFor(() => processExists(deadPid) === false, PROCESS_REAP_MS, 'old worker pid stays dead');
 
     const resumedCursor = (await transport.status(restarted)).commitIndex;
@@ -667,8 +672,14 @@ test('重复运行压力：崩溃重启副本三次迭代行为一致', { timeou
   assert.equal(signatures.length, 3);
   assert.deepEqual(signatures[1], signatures[0]);
   assert.deepEqual(signatures[2], signatures[0]);
-  const survivors = alivePids(pids);
-  assert.deepEqual(survivors, [], `no child PID may survive the stress run: ${JSON.stringify(survivors)}`);
+  const survivors = [...pids].flatMap(([pid, identity]) => {
+    if (!processExists(pid)) return [];
+    const currentIdentity = processIdentity(pid);
+    // The OS may reuse a reaped PID before this final sweep. A matching process
+    // identity, not PID equality alone, is the leak criterion.
+    return identity !== null && currentIdentity !== identity ? [] : [pid];
+  });
+  assert.deepEqual(survivors, [], `no original child process may survive the stress run: ${JSON.stringify(survivors)}`);
 });
 
 test('进程竞态：同一 handle 并发 restart 只启动一个替换进程', { timeout: TEST_TIMEOUT }, async (t) => {

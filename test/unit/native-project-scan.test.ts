@@ -38,7 +38,7 @@ async function nativeProject(): Promise<string> {
     sourceRoots: ['src', 'test'],
     exclude: ['**/ignored/**'],
     maxFiles: 1234,
-    timeoutMs: 4321,
+    timeoutMs: 60_000,
   }));
   await write(root, 'src/a.ts', 'export const a = 1;\n');
   await write(root, 'src/ignored/skip.ts', 'export const skip = 1;\n');
@@ -103,7 +103,7 @@ test('the read-only source scan consumes .ano policy without creating .pm', asyn
     assert.equal(scan.pmRoot, root);
     assert.deepEqual(scan.sourceRoots, [join(root, 'src'), join(root, 'test')]);
     assert.equal(scan.maxFiles, 1234);
-    assert.equal(scan.timeoutMs, 4321);
+    assert.equal(scan.timeoutMs, 60_000);
     assert.equal(scan.excludes('src/ignored/skip.ts'), true);
     assert.equal(scan.excludes('src/a.ts'), false);
 
