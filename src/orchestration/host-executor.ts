@@ -211,6 +211,8 @@ export interface HostAcceptance {
   /** Fresh report digest bound by the controller. */
   readonly reportDigest: string;
   readonly reportCreatedAt: string;
+  /** Independent JSON report artifact checked by the acceptance verifier. */
+  readonly reportReference?: string;
   readonly sourceDigest: string;
   readonly planDigest: string;
 }
