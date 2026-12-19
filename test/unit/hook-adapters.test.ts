@@ -197,6 +197,7 @@ test('claude-code parse：公开文档字段归一化', () => {
 test('claude-code parse：拒绝非 JSON、非对象、缺字段和未处理事件', () => {
   assert.throws(() => parseClaudeCodeStdin('not json'), /not valid JSON/u);
   assert.throws(() => parseClaudeCodeStdin('[]'), /must be a JSON object/u);
+  assert.throws(() => parseClaudeCodeStdin(JSON.stringify({ hook_event_name: 42 })), /missing hook_event_name/u);
   assert.throws(() => parseClaudeCodeStdin('{}'), /missing hook_event_name/u);
   assert.throws(() => parseClaudeCodeStdin(JSON.stringify({ hook_event_name: 'UnknownEvent', session_id: 's', cwd: '/tmp' })), /not handled/u);
   assert.throws(() => parseClaudeCodeStdin(JSON.stringify({ hook_event_name: 'SessionStart', cwd: '/tmp' })), /missing session_id/u);
