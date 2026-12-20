@@ -259,6 +259,7 @@ export class LoopForgeHostSessionAdapter implements HostSessionAdapter {
       // text remains untrusted and is not interpreted by this adapter.
       prompt,
       maxAttempts: 1,
+      idempotencyKey: call.idempotencyKey,
     };
     if (this.workspace !== undefined) payload['workspace'] = this.workspace;
     if (this.runnerId !== undefined) payload['runnerId'] = this.runnerId;
@@ -309,7 +310,10 @@ export class LoopForgeHostSessionAdapter implements HostSessionAdapter {
 
   async cancel(executionId: string, reason: string): Promise<void> {
     this.ensureConfigured();
-    if (executionId.trim() === '') throw new LoopForgeAdapterError('LOOPFORGE_BINDING_MISMATCH', 'cannot cancel an empty execution id');
+    if (executionId.trim() === '') throw new LoopForgeBindingMismatchError('cannot cancel an empty execution id');
+    if (!this.bindings.has(executionId)) {
+      throw new LoopForgeBindingMismatchError(`no local receipt binding exists for ${executionId}`);
+    }
     await this.request(`/api/runners/tasks/${encodeURIComponent(executionId)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason: reason.slice(0, 4000) }),
@@ -319,6 +323,15 @@ export class LoopForgeHostSessionAdapter implements HostSessionAdapter {
   private ensureConfigured(): void {
     if (this.baseUrl === '' || this.token === '') {
       throw new LoopForgeAdapterError('LOOPFORGE_CONFIGURATION_MISSING', 'LoopForge baseUrl and bearer token are required; refusing the host call');
+    }
+    let url: URL;
+    try {
+      url = new URL(this.baseUrl);
+    } catch {
+      throw new LoopForgeAdapterError('LOOPFORGE_CONFIGURATION_MISSING', 'LoopForge baseUrl must be a valid HTTPS URL; refusing the host call');
+    }
+    if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') {
+      throw new LoopForgeAdapterError('LOOPFORGE_CONFIGURATION_MISSING', 'LoopForge baseUrl must use HTTPS without embedded credentials; refusing the host call');
     }
     if (typeof this.fetchImpl !== 'function') {
       throw new LoopForgeAdapterError('LOOPFORGE_CONFIGURATION_MISSING', 'fetch is unavailable; refusing the host call');

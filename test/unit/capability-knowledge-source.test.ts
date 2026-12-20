@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -460,7 +460,6 @@ test('package barrel exposes the read-through factory and existing lifecycle typ
 
 import { createHash } from 'node:crypto';
 import * as http from 'node:http';
-import { symlinkSync } from 'node:fs';
 import { canonicalJson } from '../../src/core/canonical.ts';
 
 test('M39-02 isAllowedSourceRef keeps neat:// and fixture:// compatible and admits the new schemes', () => {
@@ -723,14 +722,19 @@ test('M39-02 docs ingest blocks root escapes and binary content, and honestly re
   }
 });
 
-test('M39-02 docs ingest rejects symlinked files inside the root', () => {
+test('M39-02 docs ingest rejects symlinked files and parent directories inside the root', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ano-m39-docs-sym-'));
+  const outside = mkdtempSync(join(tmpdir(), 'ano-m39-docs-outside-'));
   try {
     writeFileSync(join(dir, 'real.md'), 'real notes');
+    writeFileSync(join(outside, 'outside.md'), 'outside notes');
     symlinkSync(join(dir, 'real.md'), join(dir, 'link.md'));
+    symlinkSync(outside, join(dir, 'linked-dir'), 'junction');
     assert.throws(() => ingestDocsSource({ source: 'docs://link.md', roots: [dir] }), toErrorCode('INGEST_BLOCKED'));
+    assert.throws(() => ingestDocsSource({ source: 'docs://linked-dir/outside.md', roots: [dir] }), toErrorCode('INGEST_BLOCKED'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
   }
 });
 
@@ -782,6 +786,55 @@ test('M39-02 http ingest re-validates every redirect hop against the network pol
     const hops = await ingestHttpSource({ source: `http://127.0.0.1:${port}/start` });
     assert.equal(hops.status, 'ok');
     assert.ok(hops.slices[0]!.text.includes('redirected facts'));
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('M39-02 http ingest drops caller headers on cross-origin redirects', async () => {
+  const receivedHeaders: Array<string | string[] | undefined> = [];
+  const destination = http.createServer((request, response) => {
+    receivedHeaders.push(request.headers['x-private-marker']);
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('redirected facts');
+  });
+  await new Promise<void>(resolve => destination.listen(0, '127.0.0.1', resolve));
+  const destinationPort = (destination.address() as { port: number }).port;
+  const source = http.createServer((request, response) => {
+    receivedHeaders.push(request.headers['x-private-marker']);
+    response.writeHead(302, { location: `http://127.0.0.1:${destinationPort}/facts` });
+    response.end();
+  });
+  await new Promise<void>(resolve => source.listen(0, '127.0.0.1', resolve));
+  const sourcePort = (source.address() as { port: number }).port;
+  try {
+    const result = await ingestHttpSource({
+      source: `http://127.0.0.1:${sourcePort}/start`,
+      allowPublicNetwork: true,
+      headers: { 'x-private-marker': 'private-value' },
+    });
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(receivedHeaders, ['private-value', undefined]);
+  } finally {
+    await Promise.all([
+      new Promise<void>(resolve => source.close(() => resolve())),
+      new Promise<void>(resolve => destination.close(() => resolve())),
+    ]);
+  }
+});
+
+test('M39-02 http ingest stops reading a chunked body once maxBytes is exceeded', async () => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.write('x'.repeat(1024));
+    response.end('y'.repeat(1024));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  try {
+    const result = await ingestHttpSource({ source: `http://127.0.0.1:${port}/large`, maxBytes: 1024 });
+    assert.equal(result.status, 'failed');
+    assert.match(result.error ?? '', /exceeds the 1024 byte read limit/u);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }

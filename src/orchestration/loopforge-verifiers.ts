@@ -57,17 +57,26 @@ function digest(value: unknown): value is string {
 function readArtifact(reference: string, options: LoopForgeArtifactOptions): unknown | null {
   if (!nonEmpty(reference) || reference.includes('://')) return null;
   const root = resolve(options.artifactRoot ?? process.cwd());
-  const candidate = isAbsolute(reference) ? resolve(reference) : resolve(root, reference);
+  let realRoot: string | null = null;
   if (options.artifactRoot !== undefined) {
-    const relativePath = relative(root, candidate);
-    if (relativePath.startsWith('..') || isAbsolute(relativePath)) return null;
+    try {
+      realRoot = realpathSync(root);
+      if (!statSync(realRoot).isDirectory()) return null;
+    } catch {
+      return null;
+    }
   }
+  const candidate = isAbsolute(reference) ? resolve(reference) : resolve(root, reference);
   let path: string;
   try {
     path = realpathSync(candidate);
     if (!statSync(path).isFile()) return null;
   } catch {
     return null;
+  }
+  if (realRoot !== null) {
+    const relativePath = relative(realRoot, path);
+    if (relativePath.startsWith('..') || isAbsolute(relativePath)) return null;
   }
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as unknown;
@@ -163,6 +172,9 @@ export function createLoopForgeAcceptanceVerifier(
     if (report['schema'] !== LOOPFORGE_ACCEPTANCE_REPORT_SCHEMA || report['status'] !== 'success') return false;
     if (reportDigest(report) !== input.acceptance.reportDigest) return false;
 
+    const reportCreatedAt = reportString(report, 'createdAt');
+    if (reportCreatedAt === null || reportCreatedAt !== input.acceptance.reportCreatedAt) return false;
+    if (Number.isNaN(Date.parse(reportCreatedAt))) return false;
     const taskId = reportString(report, 'taskId');
     const executionId = reportString(report, 'executionId');
     const verifierId = reportString(report, 'verifierId');

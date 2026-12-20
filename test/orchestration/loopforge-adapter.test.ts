@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -125,6 +125,7 @@ test('management POST/GET/cancel binds task, plan, source and prompt digests', a
   assert.equal(posted.headers.get('authorization'), 'Bearer runner-token');
   assert.equal((posted.body as JsonRecord).runnerId, 'runner-1');
   assert.equal((posted.body as JsonRecord).maxAttempts, 1);
+  assert.equal((posted.body as JsonRecord).idempotencyKey, 'idem-1');
   assert.equal((posted.body as JsonRecord).metadata, undefined);
   const encoded = String((posted.body as JsonRecord).prompt);
   assert.ok(encoded.startsWith('ANO_BINDING_V1 '));
@@ -148,6 +149,35 @@ test('management POST/GET/cancel binds task, plan, source and prompt digests', a
   assert.deepEqual(requests[2]?.body, { reason: 'controller timeout' });
 });
 
+test('cancel refuses an execution without a local dispatch binding', async () => {
+  let calls = 0;
+  const fetchMock: typeof fetch = async () => {
+    calls += 1;
+    return jsonResponse({ ok: true });
+  };
+  const adapter = new LoopForgeHostSessionAdapter({ baseUrl: 'https://loopforge.invalid', token: 'secret', fetch: fetchMock });
+  await assert.rejects(
+    adapter.cancel('foreign-execution', 'operator request'),
+    (error: unknown) => error instanceof LoopForgeBindingMismatchError,
+  );
+  assert.equal(calls, 0);
+});
+
+test('LoopForge refuses plaintext or credential-bearing base URLs before a host call', async () => {
+  let calls = 0;
+  const fetchMock: typeof fetch = async () => {
+    calls += 1;
+    return jsonResponse({});
+  };
+  for (const baseUrl of ['http://loopforge.invalid', 'https://user:pass@loopforge.invalid']) {
+    const adapter = new LoopForgeHostSessionAdapter({ baseUrl, token: 'secret', fetch: fetchMock });
+    await assert.rejects(
+      adapter.dispatch(dispatchCall()),
+      (error: unknown) => error instanceof LoopForgeAdapterError && error.code === 'LOOPFORGE_CONFIGURATION_MISSING',
+    );
+  }
+  assert.equal(calls, 0);
+});
 test('GET binding drift is rejected instead of becoming an observation', async () => {
   let phase = 0;
   const fetchMock: typeof fetch = async (_input, init) => {
@@ -193,6 +223,28 @@ test('probe artifact verifier requires all LoopForge operations and matching evi
   const incomplete = { ...artifact, operations: { ...artifact.operations, cancel: false } };
   await writeFile(join(root, 'incomplete.json'), JSON.stringify(incomplete));
   assert.equal(verifier({ provider: 'loopforge', authorizationScope: 'management:runners', evidence: { ...evidence, reference: 'incomplete.json' } }), false);
+});
+
+test('probe artifact verifier rejects a symlink that resolves outside artifactRoot', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'ano-loopforge-probe-root-'));
+  const outside = await mkdtemp(join(tmpdir(), 'ano-loopforge-probe-outside-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  const artifact = {
+    schema: LOOPFORGE_PROBE_ARTIFACT_SCHEMA,
+    status: 'success',
+    provider: 'loopforge',
+    authorizationScope: 'management:runners',
+    operations: { create: true, dispatch: true, observe: true, cancel: true, permissionBridge: true },
+  };
+  await writeFile(join(outside, 'probe.json'), JSON.stringify(artifact));
+  await symlink(outside, join(root, 'linked'), 'junction');
+  const verifier = createLoopForgeCapabilityEvidenceVerifier({ artifactRoot: root });
+  assert.equal(verifier({
+    provider: 'loopforge',
+    authorizationScope: 'management:runners',
+    evidence: { kind: 'runtime-probe', reference: 'linked/probe.json', observedAt: '2026-12-19T00:00:00.000Z' },
+  }), false);
 });
 
 test('acceptance verifier checks independent report digest and execution bindings', async t => {
@@ -245,6 +297,7 @@ test('acceptance verifier checks independent report digest and execution binding
   };
   const verifier = createLoopForgeAcceptanceVerifier({ artifactRoot: root });
   assert.equal(verifier({ receipt, observation, acceptance }), true);
+  assert.equal(verifier({ receipt, observation, acceptance: { ...acceptance, reportCreatedAt: '2026-12-19T00:02:00.000Z' } }), false);
   assert.equal(verifier({ receipt, observation, acceptance: { ...acceptance, reportDigest: 'f'.repeat(64) } }), false);
   assert.equal(verifier({ receipt, observation: { ...observation, sourceDigest: 'c'.repeat(64) }, acceptance }), false);
 });

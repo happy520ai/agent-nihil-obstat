@@ -120,6 +120,9 @@ export async function startAnoHttpServer(options: HttpMcpServerOptions): Promise
   if (!LOOPBACK_HOSTS.has(host) && options.allowRemote !== true) {
     throw new Error(`Refusing non-loopback HTTP bind (${host}) without allowRemote=true`);
   }
+  if (!LOOPBACK_HOSTS.has(host) && options.tls === undefined) {
+    throw new Error(`Refusing non-loopback HTTP bind (${host}) without TLS`);
+  }
   assertTlsTransportConfig({
     ...(options.requireTls === undefined ? {} : { requireTls: options.requireTls }),
     ...(options.tls === undefined ? {} : { tls: options.tls }),

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, statSync } from 'node:fs';
-import { isAbsolute, resolve, sep } from 'node:path';
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { canonicalJson } from '../core/canonical.ts';
 import {
@@ -92,7 +92,7 @@ function configuredRoot(root: string): string {
   if (!stat.isDirectory()) {
     throw new KnowledgeIngestError('INGEST_INVALID', 'ingest roots must be directories');
   }
-  return resolve(trimmed);
+  return realpathSync(trimmed);
 }
 
 /** Resolve a source-relative path strictly inside a root; reject symlinks and escapes. */
@@ -106,6 +106,16 @@ function resolveInsideRoot(root: string, relativePath: string): string {
   if (!within) {
     throw new KnowledgeIngestError('INGEST_BLOCKED', 'source path escapes the configured ingest root');
   }
+  let realAbsolute: string;
+  try {
+    realAbsolute = realpathSync(absolute);
+  } catch {
+    throw new KnowledgeIngestError('INGEST_UNAVAILABLE', 'source path does not exist');
+  }
+  const realRelative = relative(root, realAbsolute);
+  if (realRelative.startsWith('..') || isAbsolute(realRelative)) {
+    throw new KnowledgeIngestError('INGEST_BLOCKED', 'source path resolves outside the configured ingest root');
+  }
   let stat;
   try {
     stat = lstatSync(absolute);
@@ -115,7 +125,7 @@ function resolveInsideRoot(root: string, relativePath: string): string {
   if (stat.isSymbolicLink()) {
     throw new KnowledgeIngestError('INGEST_BLOCKED', 'source paths must not be symlinks');
   }
-  return absolute;
+  return realAbsolute;
 }
 
 /** Decode a local file as UTF-8 text; refuse binary content honestly. */
@@ -413,10 +423,26 @@ async function fetchHttpCapped(url: URL, headers: Record<string, string>, timeou
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     throw new KnowledgeIngestError('INGEST_FAILED', `response exceeds the ${maxBytes} byte read limit`);
   }
-  const buffer = new Uint8Array(await response.arrayBuffer());
-  if (buffer.length > maxBytes) {
-    throw new KnowledgeIngestError('INGEST_FAILED', `response exceeds the ${maxBytes} byte read limit`);
+  const reader = response.body?.getReader();
+  if (reader === undefined) return { status: response.status, location: null, text: '' };
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      const chunk = next.value;
+      total += chunk.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new KnowledgeIngestError('INGEST_FAILED', `response exceeds the ${maxBytes} byte read limit`);
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    reader.releaseLock();
   }
+  const buffer = Buffer.concat(chunks.map(chunk => Buffer.from(chunk)));
   const text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
   return { status: response.status, location: null, text };
 }
@@ -443,16 +469,21 @@ export async function ingestHttpSource(options: HttpIngestOptions): Promise<Know
   }
 
   let text = '';
+  let requestHeaders = headers;
   try {
     for (let hop = 0; hop < 6; hop += 1) {
       // Every redirect hop is re-validated against the same network policy.
-      const fetched = await fetchHttpCapped(target.url, headers, timeoutMs, maxBytes);
+      const fetched = await fetchHttpCapped(target.url, requestHeaders, timeoutMs, maxBytes);
       if (fetched.location) {
         const next = new URL(fetched.location, target.url);
         if (next.protocol !== target.url.protocol) {
           throw new KnowledgeIngestError('INGEST_BLOCKED', 'redirects must keep the same protocol');
         }
+        const sameOrigin = next.origin === target.url.origin;
         target = validateHttpTarget(next.href, allowPublic, allowedHosts);
+        // Never forward caller-supplied headers, which may contain credentials
+        // under a non-standard name, to a different origin.
+        requestHeaders = sameOrigin ? requestHeaders : {};
         continue;
       }
       text = fetched.text;
