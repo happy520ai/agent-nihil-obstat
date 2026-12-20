@@ -1,18 +1,36 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
   createKnowledgeSource,
   createReadThroughKnowledgeSource,
+  createKnowledgeSliceSource,
+  isAllowedSourceRef,
   KnowledgeSourceError,
   knowledgeSourceExamples,
+  knowledgeSliceExamples,
+  sliceDigest,
   sourceFactDigest,
   sourceRecordDigest,
+  validateKnowledgeSlice,
   validateSourceRecord,
   type KnowledgeSourceReadPort,
+  type SliceLookupResult,
   type SourceFactPayload,
   type SourceReadResult,
   type SourceRecord,
 } from '../../src/capabilities/knowledge-source.ts';
+import {
+  ingestDocsSource,
+  ingestHttpSource,
+  ingestKnowledgeSource,
+  ingestSqliteSource,
+  KnowledgeIngestError,
+  type KnowledgeIngestReport,
+  type SqliteIngestOptions,
+} from '../../src/capabilities/knowledge-ingest.ts';
 
 const NOW = '2026-12-11T00:00:00.000Z';
 
@@ -434,4 +452,410 @@ test('package barrel exposes the read-through factory and existing lifecycle typ
   };
   const ledger = await api.createAssetLifecycleLedger(options);
   assert.equal(ledger.file_backed, false);
+});
+
+// ---------------------------------------------------------------------------
+// M39-02: generic read-only ingest adapters (sqlite://, docs://, http://)
+// ---------------------------------------------------------------------------
+
+import { createHash } from 'node:crypto';
+import * as http from 'node:http';
+import { canonicalJson } from '../../src/core/canonical.ts';
+
+test('M39-02 isAllowedSourceRef keeps neat:// and fixture:// compatible and admits the new schemes', () => {
+  for (const prefix of ['neat://', 'fixture://', 'sqlite://', 'docs://', 'http://', 'https://']) {
+    assert.equal(isAllowedSourceRef(`${prefix}example`), true, prefix);
+  }
+  for (const ref of ['file:///etc/passwd', 'gcs://bucket/key', 'ftp://host/file', '']) {
+    assert.equal(isAllowedSourceRef(ref), false, ref);
+  }
+});
+
+test('M39-02 existing neat:// and fixture:// records still validate unchanged', () => {
+  for (const record of knowledgeSourceExamples()) {
+    assert.equal(record.source_ref.startsWith('fixture://'), true);
+    const validated = validateSourceRecord(record);
+    assert.equal(validated.sku, record.sku);
+  }
+  const neat = validateSourceRecord({
+    sku: 'SKU-NE-003', source_ref: 'neat://snapshots/catalog',
+    source_digest: 'a'.repeat(64),
+    captured_at: NOW, valid_from: NOW, valid_to: null, status: 'active',
+  });
+  assert.equal(neat.source_ref, 'neat://snapshots/catalog');
+});
+
+test('M39-02 sliceDigest is deterministic and binds provenance inputs', () => {
+  const input = {
+    slice_id: 'slice-digest-001', source_ref: 'sqlite://data/catalog.db',
+    text: 'sku=SKU-001\nname=Widget', locator: 'sqlite://data/catalog.db#row:1',
+  };
+  const first = sliceDigest(input);
+  assert.equal(first.length, 64);
+  assert.match(first, /^[a-f0-9]{64}$/u);
+  assert.equal(first, sliceDigest({ ...input, fields: {} }));
+  assert.notEqual(first, sliceDigest({ ...input, text: 'changed' }));
+  assert.notEqual(first, sliceDigest({ ...input, locator: 'sqlite://data/catalog.db#row:2' }));
+  assert.notEqual(first, sliceDigest({ ...input, source_ref: 'docs://data/catalog.db' }));
+  const withFields = sliceDigest({ ...input, fields: { sku: 'SKU-001' } });
+  assert.notEqual(withFields, first);
+});
+
+test('M39-02 validateKnowledgeSlice rejects unknown schemes and locator/source_ref mismatch', () => {
+  const base = knowledgeSliceExamples()[0]!;
+  assert.throws(() => validateKnowledgeSlice({ ...base, source_ref: 'file:///etc/passwd' }), toErrorCode('SOURCE_INVALID'));
+  assert.throws(() => validateKnowledgeSlice({ ...base, locator: 'other://elsewhere#chunk-1' }), toErrorCode('SOURCE_INVALID'));
+  assert.throws(() => validateKnowledgeSlice({ ...base, text: '' }), toErrorCode('SOURCE_INVALID'));
+  assert.equal(validateKnowledgeSlice(base).status, 'active');
+});
+
+test('M39-02 slice source lookup returns exact evidence and fails closed on unknown/conflict/stale/expired', () => {
+  const now = '2026-06-01T00:00:00.000Z';
+  const slices = knowledgeSliceExamples();
+  const source = createKnowledgeSliceSource(slices);
+  assert.equal(source.isAvailable(), true);
+
+  const hit = source.lookup('slice-fixture-001', now);
+  assert.equal(hit.slice_id, 'slice-fixture-001');
+  assert.equal(hit.evidence.source_ref, 'fixture://synthetic/slices');
+  assert.equal(hit.evidence.asset_id, 'knowledge.slice.slice-fixture-001');
+  assert.equal(hit.evidence.asset_version, '1.0.0');
+  assert.equal(hit.evidence.freshness, 'snapshot-only');
+  assert.equal(hit.evidence.source_digest, sliceDigest({
+    slice_id: 'slice-fixture-001', source_ref: 'fixture://synthetic/slices',
+    text: 'synthetic slice text', locator: 'fixture://synthetic/slices#slice-1',
+  }));
+
+  assert.throws(() => source.lookup('slice-missing', now), toErrorCode('SOURCE_UNKNOWN'));
+  assert.throws(() => source.lookup('slice-fixture-001', 'not-a-date'), toErrorCode('SOURCE_INVALID'));
+
+  const conflictSource = createKnowledgeSliceSource([
+    { ...slices[0]!, slice_id: 'slice-conflict' },
+    { ...slices[0]!, slice_id: 'slice-conflict', source_digest: sliceDigest({
+      slice_id: 'slice-conflict', source_ref: 'fixture://synthetic/slices',
+      text: 'synthetic slice text', locator: 'fixture://synthetic/slices#slice-1',
+    }) },
+  ]);
+  assert.throws(() => conflictSource.lookup('slice-conflict', now), toErrorCode('SOURCE_CONFLICT'));
+
+  const staleSource = createKnowledgeSliceSource([{ ...slices[0]!, slice_id: 'slice-stale', valid_from: '2027-01-01T00:00:00.000Z' }]);
+  assert.throws(() => staleSource.lookup('slice-stale', now), toErrorCode('SOURCE_STALE'));
+
+  const expiredSource = createKnowledgeSliceSource([{ ...slices[0]!, slice_id: 'slice-expired', valid_to: '2026-01-01T00:00:00.000Z' }]);
+  assert.throws(() => expiredSource.lookup('slice-expired', now), toErrorCode('SOURCE_EXPIRED'));
+});
+
+test('M39-02 slice source honours revoked status and unavailable state', () => {
+  const now = '2026-06-01T00:00:00.000Z';
+  const base = knowledgeSliceExamples()[0]!;
+  const revokedOnly = createKnowledgeSliceSource([{ ...base, slice_id: 'slice-revoked', status: 'revoked' }]);
+  assert.throws(() => revokedOnly.lookup('slice-revoked', now), toErrorCode('SOURCE_MISSING'));
+
+  const mixed = createKnowledgeSliceSource([
+    { ...base, slice_id: 'slice-mixed', status: 'revoked' },
+    { ...base, slice_id: 'slice-mixed', status: 'active' },
+  ]);
+  const hit = mixed.lookup('slice-mixed', now);
+  assert.equal(hit.evidence.status, 'active');
+
+  const unavailable = createKnowledgeSliceSource([base]);
+  unavailable.setUnavailable();
+  assert.equal(unavailable.isAvailable(), false);
+  assert.throws(() => unavailable.lookup('slice-fixture-001'), toErrorCode('SOURCE_UNAVAILABLE'));
+});
+
+test('M39-02 sqlite ingest preserves absolute source paths while reading a parameterized query', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ano-m39-sqlite-'));
+  const dbPath = join(dir, 'catalog.db');
+  const sqlite = await import('node:sqlite');
+  const writer = new sqlite.DatabaseSync(dbPath);
+  writer.exec('CREATE TABLE products (sku TEXT, name TEXT)');
+  writer.exec("INSERT INTO products VALUES ('SKU-001', 'Widget'), ('SKU-002', 'Gadget')");
+  writer.close();
+
+  try {
+    const report = await ingestSqliteSource({
+      source: `sqlite://${dbPath.replaceAll('\\', '/')}`,
+      roots: [dir],
+      query: 'SELECT sku, name FROM products WHERE sku > ?',
+      params: ['SKU-000'],
+    });
+    assert.equal(report.schema, 'ano.knowledge-ingest/1');
+    assert.equal(report.source_kind, 'sqlite');
+    assert.equal(report.status, 'ok');
+    assert.equal(report.slice_count, report.slices.length);
+    assert.equal(report.slice_count, 2);
+    assert.equal(new Set(report.slices.map(slice => slice.slice_id)).size, 2);
+    for (const slice of report.slices) {
+      assert.equal(slice.source_ref, report.source_ref);
+      assert.match(slice.locator, /^sqlite:\/\/.*#row:\d+#chunk-\d+$/u);
+      assert.equal(slice.source_digest, sliceDigest({
+        slice_id: slice.slice_id, source_ref: slice.source_ref,
+        text: slice.text, locator: slice.locator,
+      }));
+      assert.equal(slice.status, 'active');
+    }
+    assert.ok(report.slices[0]!.text.includes('sku=SKU-001'));
+    assert.ok(report.slices.some(slice => slice.text.includes('name=Gadget')));
+
+    const recomputed = createHash('sha256').update(canonicalJson({
+      source_ref: report.source_ref, source_kind: 'sqlite',
+      captured_at: report.captured_at, slice_digests: report.slice_digests,
+    })).digest('hex');
+    assert.equal(recomputed, report.source_digest);
+    assert.equal(report.error, undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M39-02 sqlite ingest keeps stable unique ids above 1000 rows and fails closed on row overflow', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ano-m39-sqlite-many-'));
+  const dbPath = join(dir, 'catalog.db');
+  const sqlite = await import('node:sqlite');
+  const writer = new sqlite.DatabaseSync(dbPath);
+  writer.exec('CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)');
+  const insert = writer.prepare('INSERT INTO products (id, name) VALUES (?, ?)');
+  for (let id = 1; id <= 1001; id += 1) insert.run(id, `product-${id}`);
+  writer.close();
+
+  try {
+    const report = await ingestSqliteSource({
+      source: `sqlite://${dbPath}`,
+      roots: [dir],
+      query: 'SELECT id, name FROM products ORDER BY id',
+      maxRows: 1500,
+    });
+    assert.equal(report.status, 'ok');
+    assert.equal(report.slice_count, 1001);
+    assert.equal(new Set(report.slices.map(slice => slice.slice_id)).size, 1001);
+    assert.equal(report.slices[1000]!.locator, `${report.source_ref}#row:1001#chunk-1`);
+
+    const overflow = await ingestSqliteSource({
+      source: `sqlite://${dbPath}`,
+      roots: [dir],
+      query: 'SELECT id, name FROM products ORDER BY id',
+      maxRows: 1000,
+    });
+    assert.equal(overflow.status, 'failed');
+    assert.equal(overflow.slice_count, 0);
+    assert.match(overflow.error ?? '', /row count exceeds the 1000 row limit/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M39-02 sqlite ingest rejects non-SELECT statements and reports failures without leaking payloads', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ano-m39-sqlite-bad-'));
+  const dbPath = join(dir, 'catalog.db');
+  const sqlite = await import('node:sqlite');
+  const writer = new sqlite.DatabaseSync(dbPath);
+  writer.exec('CREATE TABLE t (a TEXT)');
+  writer.exec("INSERT INTO t VALUES ('x')");
+  writer.close();
+
+  try {
+    // Non-SELECT statements are refused before the database is ever opened.
+    await assert.rejects(
+      () => ingestSqliteSource({ source: `sqlite://${dbPath}`, roots: [dir], query: 'DELETE FROM t' }),
+      toErrorCode('INGEST_INVALID'),
+    );
+    await assert.rejects(
+      () => ingestSqliteSource({ source: `sqlite://${join(dir, 'absent.db')}`, roots: [dir], query: 'SELECT a FROM t' }),
+      toErrorCode('INGEST_UNAVAILABLE'),
+    );
+    // Read failures after a successful open degrade to a redacted failed report.
+    const badQuery = await ingestSqliteSource({
+      source: `sqlite://${dbPath}`, roots: [dir],
+      query: 'SELECT missing_column FROM t',
+    });
+    assert.equal(badQuery.status, 'failed');
+    assert.equal(badQuery.slice_count, 0);
+    assert.match(badQuery.error ?? '', /read failed/u);
+    assert.ok(!badQuery.error!.includes('x'), 'failure text must not leak row payloads');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M39-02 docs ingest reads text documents inside the configured root', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ano-m39-docs-'));
+  try {
+    writeFileSync(join(dir, 'notes.md'), '# Title\n\nWidget pricing notes\n');
+    const report = ingestDocsSource({ source: 'docs://notes.md', roots: [dir] });
+    assert.equal(report.status, 'ok');
+    assert.equal(report.source_kind, 'docs');
+    assert.ok(report.slice_count >= 1);
+    assert.ok(report.slices[0]!.text.includes('Widget pricing notes'));
+    assert.ok(report.slices.every(slice => slice.locator.startsWith('docs://notes.md')));
+
+    const small = ingestDocsSource({ source: 'docs://notes.md', roots: [dir], maxChars: 256 });
+    assert.ok(small.slice_count <= report.slice_count);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M39-02 docs ingest blocks root escapes and binary content, and honestly refuses PDF/Office', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ano-m39-docs-sec-'));
+  try {
+    writeFileSync(join(dir, 'outside.md'), 'outside root');
+    assert.throws(() => ingestDocsSource({ source: 'docs://../../outside.md', roots: [dir] }), toErrorCode('INGEST_BLOCKED'));
+
+    // A non-whitelisted extension degrades to an honest failed report.
+    writeFileSync(join(dir, 'data.bin'), Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00]));
+    const bin = ingestDocsSource({ source: 'docs://data.bin', roots: [dir] });
+    assert.equal(bin.status, 'failed');
+    assert.match(bin.error ?? '', /unsupported document type/u);
+
+    // Binary content inside a whitelisted text extension is refused.
+    writeFileSync(join(dir, 'notes.txt'), Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00]));
+    assert.throws(() => ingestDocsSource({ source: 'docs://notes.txt', roots: [dir] }), toErrorCode('INGEST_UNSUPPORTED'));
+
+    writeFileSync(join(dir, 'manual.pdf'), '%PDF-1.4 fake');
+    const pdf = ingestDocsSource({ source: 'docs://manual.pdf', roots: [dir] });
+    assert.equal(pdf.status, 'failed');
+    assert.match(pdf.error ?? '', /PDF and Office extraction is not implemented/u);
+    assert.equal(pdf.slice_count, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M39-02 docs ingest rejects symlinked files and parent directories inside the root', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ano-m39-docs-sym-'));
+  const outside = mkdtempSync(join(tmpdir(), 'ano-m39-docs-outside-'));
+  try {
+    writeFileSync(join(dir, 'real.md'), 'real notes');
+    writeFileSync(join(outside, 'outside.md'), 'outside notes');
+    symlinkSync(join(dir, 'real.md'), join(dir, 'link.md'));
+    symlinkSync(outside, join(dir, 'linked-dir'), 'junction');
+    assert.throws(() => ingestDocsSource({ source: 'docs://link.md', roots: [dir] }), toErrorCode('INGEST_BLOCKED'));
+    assert.throws(() => ingestDocsSource({ source: 'docs://linked-dir/outside.md', roots: [dir] }), toErrorCode('INGEST_BLOCKED'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('M39-02 http ingest allows loopback, blocks public hosts by default and rejects credentials', async () => {
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('loopback catalog facts');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  try {
+    const ok = await ingestHttpSource({ source: `http://127.0.0.1:${port}/facts` });
+    assert.equal(ok.status, 'ok');
+    assert.equal(ok.source_kind, 'http');
+    assert.ok(ok.slices[0]!.text.includes('loopback catalog facts'));
+    assert.ok(ok.slices.every(slice => slice.locator.startsWith(ok.source_ref)));
+
+    assert.rejects(() => ingestHttpSource({ source: 'http://example.com/facts' }), toErrorCode('INGEST_BLOCKED'));
+
+    assert.rejects(
+      () => ingestHttpSource({ source: `http://user:pass@127.0.0.1:${port}/facts` }),
+      toErrorCode('INGEST_BLOCKED'),
+    );
+
+    assert.rejects(
+      () => ingestHttpSource({
+        source: `http://127.0.0.1:${port}/facts`, headers: { authorization: 'Bearer secret' },
+      }),
+      toErrorCode('INGEST_BLOCKED'),
+    );
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('M39-02 http ingest re-validates every redirect hop against the network policy', async () => {
+  const server = http.createServer((request, response) => {
+    if (request.url === '/start') {
+      response.writeHead(302, { location: '/end' });
+      response.end();
+    } else {
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      response.end('redirected facts');
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  try {
+    const hops = await ingestHttpSource({ source: `http://127.0.0.1:${port}/start` });
+    assert.equal(hops.status, 'ok');
+    assert.ok(hops.slices[0]!.text.includes('redirected facts'));
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('M39-02 http ingest drops caller headers on cross-origin redirects', async () => {
+  const receivedHeaders: Array<string | string[] | undefined> = [];
+  const destination = http.createServer((request, response) => {
+    receivedHeaders.push(request.headers['x-private-marker']);
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.end('redirected facts');
+  });
+  await new Promise<void>(resolve => destination.listen(0, '127.0.0.1', resolve));
+  const destinationPort = (destination.address() as { port: number }).port;
+  const source = http.createServer((request, response) => {
+    receivedHeaders.push(request.headers['x-private-marker']);
+    response.writeHead(302, { location: `http://127.0.0.1:${destinationPort}/facts` });
+    response.end();
+  });
+  await new Promise<void>(resolve => source.listen(0, '127.0.0.1', resolve));
+  const sourcePort = (source.address() as { port: number }).port;
+  try {
+    const result = await ingestHttpSource({
+      source: `http://127.0.0.1:${sourcePort}/start`,
+      allowPublicNetwork: true,
+      headers: { 'x-private-marker': 'private-value' },
+    });
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(receivedHeaders, ['private-value', undefined]);
+  } finally {
+    await Promise.all([
+      new Promise<void>(resolve => source.close(() => resolve())),
+      new Promise<void>(resolve => destination.close(() => resolve())),
+    ]);
+  }
+});
+
+test('M39-02 http ingest stops reading a chunked body once maxBytes is exceeded', async () => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/plain' });
+    response.write('x'.repeat(1024));
+    response.end('y'.repeat(1024));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  try {
+    const result = await ingestHttpSource({ source: `http://127.0.0.1:${port}/large`, maxBytes: 1024 });
+    assert.equal(result.status, 'failed');
+    assert.match(result.error ?? '', /exceeds the 1024 byte read limit/u);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('M39-02 ingestKnowledgeSource dispatches on kind and rejects unknown kinds', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ano-m39-dispatch-'));
+  try {
+    writeFileSync(join(dir, 'readme.txt'), 'dispatch facts');
+    const docs = await ingestKnowledgeSource('docs', { source: 'docs://readme.txt', roots: [dir] });
+    assert.equal(docs.status, 'ok');
+    assert.equal(docs.source_kind, 'docs');
+    await assert.rejects(() => ingestKnowledgeSource('gcs', {}), toErrorCode('INGEST_INVALID'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M39-02 KnowledgeIngestError carries its fail-closed code', () => {
+  const error = new KnowledgeIngestError('INGEST_BLOCKED', 'blocked');
+  assert.equal(error.code, 'INGEST_BLOCKED');
+  assert.equal(error.message, '[INGEST_BLOCKED] blocked');
+  assert.equal(error.name, 'KnowledgeIngestError');
 });

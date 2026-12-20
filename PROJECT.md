@@ -1,7 +1,7 @@
 # Agent Nihil Obstat — 项目仪表盘
 
 > ⚠️ 本文件由 pm-mcp 自动生成（勿手改）。状态账本写入后自动刷新；手动刷新用 regenerate_dashboard。
-> 生成时间: 2026-12-13T01:07:26.662Z
+> 生成时间: 2026-12-18T06:52:52.976Z
 > 以追加式账本、代码图、历史检索和机器证据实现任务与发布裁决的 TypeScript 工具。
 
 ## 🗺️ 路线图
@@ -67,6 +67,11 @@ flowchart LR
 ✅ [██████████] 100% M36 M36 S3 三路混合召回、微协议与秒级热恢复（4/4）
 ✅ [██████████] 100% M37 M37 S4 多租户服务化脑库（2/2）
 ✅ [██████████] 100% M38 M38 内部审计清零与核心大文件模块化拆分（3/3）
+✅ [██████████] 100% M39 M39 通用业务知识脑库与账本热启动（替代传统 RAG）（3/3）
+✅ [██████████] 100% M40 M40 MCP / 工具 / 技能 / 插件 全资产统一纳管（3/3）
+✅ [██████████] 100% M41 M41 7 大 MCP 工具全脑合一与 Dashboard 全景面板（3/3）
+✅ [██████████] 100% M42 M42 SAG2-inspired evidence-first retrieval frontier（5/5）
+✅ [██████████] 100% M43 M43 ANO Post-RAG v1 可验证状态编译知识脑产品化（5/5）
 
 ## 🎯 当前焦点
 - （无进行中任务。从 backlog 挑一个开始，或 add_task 创建。）
@@ -76,12 +81,12 @@ flowchart LR
 |---|---|
 | 漂移（防幻觉） | ✅ 无 |
 | 债务（反挤出） | ✅ 无未清债务 |
-| churn（变更率） | ⚠️ 热点 src/surface/service.ts(37), src/surface/cli.ts(32), docs/usage.md(21) |
+| churn（变更率） | ⚠️ 热点 src/surface/service.ts(38), src/surface/cli.ts(32), docs/usage.md(28) |
 | 安全 | ✅ 无未处理发现 |
-| 调试知识 | 35 条记录 |
-| 测试背书 | 73/73 个功能带测试 |
+| 调试知识 | 37 条记录 |
+| 测试背书 | 78/78 个功能带测试 |
 | 语义治理 | 16 模块 / 0 接口 / 0 仓库 |
-| 质量矩阵 | ✅ 2026-12-13 01:06（命令 10/10；证据 execution_only） |
+| 质量矩阵 | ✅ 2026-12-18 06:49（命令 1/1；证据 coverage_observed） |
 | 标准化验收 | ⚠️ 尚无正式评价报告 |
 | 自动编排 | ✅ completed（目标已完成并验收（2026-12-12T15:53:55.558Z）：M31（T-197–T-231）全部 11/11 任务及 M31 里程碑已具备真实证据验收关闭：T-197 PID复用锁归因已留证（60s宿主超时标[数据缺失]）；T-207 ZCode重启后实测 ano-dashboard 0.2.4 与 governance audit ok=true；T-229 GitHub Actions 6-leg CI run https://github.com/happy520ai/agent-nihil-obstat/actions/runs/48989759752 (122b0f0) 6/6 success，ADR-015 O3 soak D:/Temp/ano-o3-soak-20261212-v2.json (605009ms/4318 req/0 err)，本机全单元质量矩阵 .pm/quality-runs/quality-20261212-151821-250-0000.json (SHA-256 5b1359c9803d6c0f5f252ee21d95836ffb07d9b7cd9c004cfc65c66d797edad5, source.stable=true, 8/8 passed, coverage 3060/3060, L/B/F=97.82/88.69/97.13)。安全审计与生产发布/cutover 边界继续保持诚实明示。）· 并发 1 · 轮次 35/500 |
 
@@ -102,7 +107,7 @@ flowchart LR
 - 实时语义结果：pm://architecture / audit_governance；跨仓：pm://portfolio。
 
 ## 📋 任务
-- 总览: done 262
+- 总览: done 282
 
 ## 🧩 功能清单
 ### surface
@@ -113,6 +118,7 @@ flowchart LR
 - ✅ F-043 brief CLI --json 兼容性 — brief 显式接受 --json，保持默认 JSON 输出契约、未知标志拒绝及上下文预算校验，并在帮助中展示。
 - ✅ F-046 Snapshot-bound authoritative source paging — Lossless cursor paging for ANO ledger events, PM task records, and allowlisted p
 - ✅ F-075 多租户分片隔离与认证 MCP-over-HTTP/SSE 服务化入口 — MultiTenantShardRouter fail-closed 租户隔离、TLS/Bearer 常量时间鉴权与可选 MCP-over-HTTP/SSE 服
+- ✅ F-078 M41 七工具统一脑 Surface 与 Dashboard 能力面板 — 保持七个 MCP 工具，接入多域能力、显式知识同步与只读 Dashboard。真实 app.db 内容摄入尚未验收。
 ### ledger
 - ✅ F-002 追加式 segment 账本 — 追加式 segment 账本：单链哈希、批次校验和、CRLF 容错、幂等视图与可重建 SQLite 缓存。
 - ✅ F-011 PM 到 ANO 主导迁移 — 只读 .pm/ 的 plan/apply/status/reconcile 迁移：plan 零写并给出任务映射与来源摘要；apply 绑定 expected_s
@@ -212,23 +218,29 @@ flowchart LR
 - ✅ F-069 NE 只读试点请求运行时与证据化草稿 — 端到端串联目录/生命周期/技能/工具/知识源，输出逐项绑定来源与摘要的本地只读草稿，缺证据或冲突全 fail closed。
 - ✅ F-070 NE 试点质量评测、红队与阻断门 — 覆盖11类功能与红队场景，依据 M32-01 基线阈值执行精确匹配、引用一致与未授权写入硬阻断。
 - ✅ F-071 NE 影子运行与受控只读试点运行时 — T-241 受控只读影子与试点执行器，输出监测计数（无证据回答/冲突/过期/工具失败/写阻断）并执行新版本停用与回退演练。
+- ✅ F-077 M40 六域能力资产契约与只读宿主扫描 — knowledge/skill/tool/workflow/mcp/plugin 资产契约、脱敏只读发现与运行时桥接。
+### memory/business-knowledge
+- ✅ F-076 M39 通用业务知识摄入、增量混合召回与账本热启动 — 只读 SQLite/docs/http 业务知识切片、来源指纹与 provenance；Hash/Ollama 向量旁路 RRF；冷启动 checkpoint。
+### memory/evidence-retrieval
+- ✅ F-079 M42 持久化证据优先检索与有界多跳裁决 — 独立 FTS5 派生索引、本地隐私预算裁决、有界证据扩展和同语料消融基准；报告仅支持合成语料结论。
+### memory-recall
+- ✅ F-080 M43 Post-RAG v1 状态编译知识脑与验证回执 — 多字段 BM25F 检索、TaxonomyMap/CoverageReceipt、C0 确定性条件门禁、一跳 related_ids 与显式 opt-in 的本
 
 ## 🏛️ 架构决策（最近）
+- [ADR-013-授权立项-M43（ANO-Post-RAG-v1-可验证状态编译知识脑产品化）](.pm/decisions/ADR-013-授权立项-M43（ANO-Post-RAG-v1-可验证状态编译知识脑产品化）.md)
 - [ADR-012-陈炯炯具名批准立项-M33–M37（ANO-轻量化外接记忆大脑-S0–S4-演进](.pm/decisions/ADR-012-陈炯炯具名批准立项-M33–M37（ANO-轻量化外接记忆大脑-S0–S4-演进.md)
 - [ADR-011-M32-T-241-NE-影子运行与受控只读试点具名批准](.pm/decisions/ADR-011-M32-T-241-NE-影子运行与受控只读试点具名批准.md)
 - [ADR-010-ADR-015-O3-长时稳定性-soak-与-T-229-远端-CI-推送具名](.pm/decisions/ADR-010-ADR-015-O3-长时稳定性-soak-与-T-229-远端-CI-推送具名.md)
 - [ADR-009-M22-按-Administrator-具名判定闭环，指标缺口不回填](.pm/decisions/ADR-009-M22-按-Administrator-具名判定闭环，指标缺口不回填.md)
-- [ADR-008-M23-PM-证据验收与-fixture-only-降级收口](.pm/decisions/ADR-008-M23-PM-证据验收与-fixture-only-降级收口.md)
 
 ## 📜 最近会话
-- 2026-12-13 [?] T-262 M38-03 拆分超 500 行核心大文件 src/surface/service.ts 与 src/memory/ha-cluster.ts：将 src/surface/service.ts（2230行）拆分为 service-shared/brief/structure/migration/ops/clients + service.ts（均 <500 LOC），将 src/memory/ha-cluster.ts（1791行）拆分为 ha-wire/ha-tcp/ha-node/ha-cluster（均 <500 LOC），保持全部公开导出兼容且零新增循环依赖。
-  - 改动: src/surface/service.ts, src/surface/service-shared.ts, src/surface/service-brief.ts, src/surface/service-structure.ts, src/surface/service-migration.ts, src/surface/service-ops.ts, src/surface/service-clients.ts, src/memory/ha-cluster.ts 等 11 个
-- 2026-12-13 [?] T-261 M38-02 消除全部 5 处同模块文件级循环依赖（file-cycle = 0）：下沉 clients/types.ts 注册委托与不可用层骨架、ledger/event.ts 共享错误与类型、memory/probe-contract.ts 探针基础接口、memory/probe-merge.ts 与 memory/leader-state.ts 共享结构接口，使 audit_governance 的模块环（cycles=0）与文件环（file cycles=0）全部清零。
-  - 改动: src/clients/types.ts, src/clients/doctor.ts, src/ledger/event.ts, src/ledger/append.ts, src/ledger/views.ts, src/ledger/source-read.ts, src/memory/probe-contract.ts, src/memory/probe.ts 等 13 个
-- 2026-12-13 [?] T-260 M38-01 清零 PM 结构漂移（T-173/T-177）、治理门禁错误与安全规则字符串假阳性：修正 T-173/T-177 历史关联路径（src/core/setup.ts -> src/surface/setup.ts），补齐子包 test/build 脚本与治理策略消除 3 项 quality-kind-missing error，排除 s5-atomic-append.json 超限扫描告警，并为 src/audit/security.ts 的 danger/eval 与 danger/new-function 增加字面量引号边界守卫消除 src/ 假阳性。
-  - 改动: src/audit/security.ts, test/unit/audit-security.test.ts, plugins/ano-dashboard/package.json, scripts/package.json
-- 2026-12-13 [?] T-262 M38-03 拆分超 500 行核心大文件 src/surface/service.ts 与 src/memory/ha-cluster.ts：T-261 完成(audit_governance errors=0, warnings=0, cycles=0, file cycles=0)，开始 M38-03 拆分 ha-cluster.ts 与 service.ts (<500 LOC)
-- 2026-12-13 [?] T-261 M38-02 消除全部 5 处同模块文件级循环依赖（file-cycle = 0）：T-260 完成(src high/med=0, T-173/177 已修复)，开始 M38-02 消除全部 5 处同模块文件级循环依赖
+- 2026-12-18 [?] T-282 收口维护：修复 SEC-107 SQL 插值告警、可追加更正 declared_files、清零 drift 与 M41 闭环：收口闭环完成：1) 修复 SEC-107：src/capabilities/sqlite-source-attestation.ts buildQuery 由 SQL 模板插值改为固定关键字数组 join，保留 IDENTIFIER 白名单与 quoteIdentifier；PM audit_security 复扫无未处理发现（74 个既有 accepted 仍保留）。2) 新增 append-only declared_files 更正能力（ledger/views/service-structure/tool-catalog + docs + 单测），更正 T-264/T-266/T-269/T-270 历史声明，T-269 以 T0 Gate 证据 b5578130-bc05-410d-ac67-91df79cf04b9 完成，ano audit drift ok=true；原始 task.created 事件未改写。3) 将共享知识切片 digest 移到 src/core/knowledge-digest.ts，消除 governance 未声明 capabilities→memory 依赖；governance/license ok=true。4) M41 里程碑按既有 T-271 人工验收例外标记 done。5) 当前源码完整根矩阵通过：.pm/quality-runs/quality-20261218-064335-901-0000.json，SHA-256 53858903899ad25b40d3f7a0f891e11f5b469313d4b4348a2043779e5c840283，source.stable=true，966 files/18,711,371 bytes，source 指纹 2991eaf906684809fd405773a4e91422a91c524d196a42f33f0938b5c0c1e747；coverage-only 报告 .pm/quality-runs/quality-20261218-064921-869-0000.json，SHA-256 78e4884f39c7b9e0d686c1f4a90efbd9f64e4a98a3a907f86b32caf826d05dba，coverage_observed 3360/3360 passed、0 fail/skip，L/B/F=97.70/88.10/97.05；root test/build/typecheck/coverage、plugin test/build、scripts test/build/typecheck、pytest fixture 10/10 units passed。ANO 累计 security findings 228 条仍 open（历史测试 fixture 与运营脚本模式，沿用既有诚实边界，未宣称清零）。
+  - 改动: src/capabilities/sqlite-source-attestation.ts, src/core/knowledge-digest.ts, src/ledger/ledger.ts, src/ledger/views.ts, src/surface/service-structure.ts, src/surface/tool-catalog.ts, test/unit/ledger-store.test.ts, test/unit/surface-service.test.ts 等 11 个
+- 2026-12-18 [ZCode] T-271 M41-03 全脑端到端集成验收与真实电商项目（D:/电商表格工具 2845 条知识）实测闭环：按 Administrator 于 2026-12-18 明确授权的人工验收例外关闭 T-271；不宣称 500ms brief 性能目标达标或已证明性能极限。真实项目 r26 六样本均 complete、Graph freshness=fresh，cold=603.92ms，warm p50=475.65ms/p95=510.63ms，有2/6样本超过500ms。授权外部 SQLite knowledge 表只读重摄入后当前派生索引3375 slices，6/6 generic query 有完整、query-relevant citations。当前源码全根质量矩阵通过且 source.stable=true（3358 coverage tests、0失败/跳过）。人工接受实测性能偏差；drift 5项 high 和 security open findings 仍保留，未声称审计清零。
+  - 改动: src/capabilities/sqlite-source-attestation.ts, src/capabilities/knowledge-ingest.ts, src/memory/evidence-judge.ts, src/surface/service-capabilities.ts, src/memory/knowledge-index.ts, test/unit/sqlite-source-attestation.test.ts, test/integration/unified-brain-e2e.test.ts, scripts/bench-timing/recall-acceptance.ts
+- 2026-12-18 [ZCode] T-271 M41-03 全脑端到端集成验收与真实电商项目（D:/电商表格工具 2845 条知识）实测闭环：2026-12-18 最新受控六样本 brief 报告 docs/evidence/m41-brief-acceptance-20261218-r26-postsync.json（generated_at=2026-12-18T04:31:16.501Z）：all_complete=true、六次 Graph freshness=fresh，但 cold=603.92ms，warm=[510.63,463.12,475.65,482.45,459.96]ms、warm p50=475.65ms、p95/max=510.63ms；cold 与 warm 第1次超 500ms，门槛未过。授权 app.db 在 r26 前后均为 999972864 bytes、mtime=2026-12-18T03:45:00.177Z。已依 2026-12-16 原具名授权只读重摄入 knowledge 到派生索引，3375 slices；docs/evidence/m41-recall-attested-20261218-r2.json accepted=true，6/6 查询有完整且 query-relevant citations。最终全根质量矩阵报告 .pm/quality-runs/quality-20261218-044756-483-0000.json，SHA-256=4d1500c0ab858f56cf6a57f57c4ff30934192826bff02750b0c1e0619de288b5；ok=true、source.stable=true，965 files/18,704,035 bytes，before/after/current SHA-256-tree-v1=5085e73baa85a512497a0de1a4ec5809bdca778f01a3c24c21e15ec3516847bc。Root test/build/typecheck/coverage、plugin test/build、scripts test/build/typecheck、pytest fixture 10/10 units passed；coverage observed 3358/3358，0 failed/skipped，lines/branches/functions=97.68/88.03/97.05。最终矩阵前必需审计：governance ok=true，license ok=true；drift 有5个 high task-file-missing（涉及 T-264/T-266/T-269/T-270 的既有声明路径），security 有 open findings，包括测试 fixture 中可确认的合成 secret-like literals 与低危 shell-exec patterns；因 findings 仍 open，未宣称 security audit clean。
+- 2026-12-18 [ZCode] T-271 M41-03 全脑端到端集成验收与真实电商项目（D:/电商表格工具 2845 条知识）实测闭环：2026-12-18 当前源码完整 brief 复测 r24=冷1202.18ms/热 p50 517.49ms、r25=冷572.30ms/热p50 471.13ms、r26=冷603.92ms/热 p50 475.65ms/p95 510.63ms，均未满足冷+五热全部<500ms；每轮 all_complete=true 且 Graph fresh。授权 app.db mtime/size 在 r26 前后稳定（999972864 bytes, 2026-12-18T03:45:00.177Z）。发现索引过期后，按原授权只读同步 knowledge 表，当前 3375 slices，recall 6/6 complete/query-relevant accepted；证据 docs/evidence/m41-brief-acceptance-20261218-r26-postsync.json 和 docs/evidence/m41-recall-attested-20261218-r2.json。审计：drift 报 T-269/T-270/T-264/T-266 路径缺失 5 项；security findings 含 high 级 fixture literal 模式 3项和 shell-exec 低危，license clean。
+- 2026-12-17 [ZCode] T-271 M41-03 全脑端到端集成验收与真实电商项目（D:/电商表格工具 2845 条知识）实测闭环：2026-12-17 最终受控四线程 Graph metadata + 16线程 Connect 全部重验六样本，报告 docs/evidence/m41-brief-acceptance-20261217-r5.json；all_complete=true，但性能门槛仍失败：cold=656.00ms，warm=[541.80,513.43,536.59,531.53,517.80]ms，warm p50=531.53ms、p95=541.80ms，cold+五个warm全部>=500ms。phase p50：Connect blob lstat/read/hash=313.89ms，Connect verify=477.17ms，Graph open=389.38ms，Git touched=220.60ms（重叠不可相加）。授权 app.db size=994,267,136、mtime=2026-12-17T10:52:53.501Z，benchmark前后未变。Graph freshness误判修复及 Connect完整性测试通过，但单次并发调优不足以满足阈值。
 
 ---
 stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, connect, clients, context, orchestration, capabilities, memory, gate, audit, readiness, surface, index, plugins, scripts · exposure: local · license: MIT

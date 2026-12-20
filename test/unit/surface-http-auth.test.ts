@@ -50,6 +50,10 @@ describe('S4-02 TLS/Token auth & optional MCP-over-HTTP/SSE server', () => {
     const authSecret = randomBytes(16).toString('hex');
     await assert.rejects(() => startAnoHttpServer({ root, authToken: 'short' }), /16 characters/);
     await assert.rejects(() => startAnoHttpServer({ root, host: '0.0.0.0', authToken: authSecret }), /non-loopback/);
+    await assert.rejects(
+      () => startAnoHttpServer({ root, host: '0.0.0.0', allowRemote: true, authToken: authSecret }),
+      /without TLS/u,
+    );
 
     const server = await startAnoHttpServer({ root, authToken: authSecret, maxBodyBytes: 4096 });
     handles.push(server);

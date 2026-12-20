@@ -257,8 +257,29 @@ export function matchesGlob(pattern: string, path: string): boolean {
 
 export function isExcluded(relativePath: string, globs: readonly string[] = DEFAULT_EXCLUDES): boolean {
   const normalized = normalizeRelativePath(relativePath);
-  for (const glob of globs) if (compileGlob(glob).test(normalized)) return true;
+  const compiled = compiledGlobs(globs);
+  for (const entry of compiled) if (entry.regex.test(normalized)) return true;
   return false;
+}
+
+/**
+ * Compile a glob array once and keep it indexed by array identity. Exclude
+ * sets are typically the same resolved array reused for every tree entry, so
+ * without this cache each entry pays one compiled-array lookup per glob.
+ */
+const compiledGlobSets = new WeakMap<readonly string[], readonly CompiledGlob[]>();
+
+interface CompiledGlob {
+  readonly glob: string;
+  readonly regex: RegExp;
+}
+
+function compiledGlobs(globs: readonly string[]): readonly CompiledGlob[] {
+  const cached = compiledGlobSets.get(globs);
+  if (cached !== undefined) return cached;
+  const compiled = globs.map((glob) => ({ glob, regex: compileGlob(glob) }));
+  compiledGlobSets.set(globs, compiled);
+  return compiled;
 }
 
 const SECRET_DIRECTORY_SEGMENTS = new Set(['secrets', 'secret', 'credentials', 'credential']);
@@ -408,6 +429,47 @@ async function listDirectory(directory: string, deps: ProjectScanDeps): Promise<
   } catch {
     return [];
   }
+}
+
+interface TypedDirectoryEntry {
+  readonly name: string;
+  readonly absolutePath: string;
+  readonly isDirectory: boolean;
+  readonly isSymbolicLink: boolean;
+}
+
+/**
+ * Directory listing with entry types for discovery. The production path
+ * uses readdir's Dirent types (no per-entry lstat, which dominated discovery
+ * on a large Git root); injected-test deps that only supply string names fall
+ * back to lstat per entry so their observable call pattern is preserved.
+ */
+async function listDirectoryTyped(directory: string, deps: ProjectScanDeps): Promise<TypedDirectoryEntry[]> {
+  if (deps.readdir !== undefined) {
+    const names = await listDirectory(directory, deps);
+    return await mapConcurrent(names, DISCOVERY_STAT_CONCURRENCY, async (name) => {
+      const absolutePath = join(directory, name);
+      const stats = await safeLstat(absolutePath, deps);
+      return {
+        name,
+        absolutePath,
+        isDirectory: stats !== undefined && !stats.isSymbolicLink() && stats.isDirectory(),
+        isSymbolicLink: stats !== undefined && stats.isSymbolicLink(),
+      };
+    });
+  }
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.map((entry) => ({
+    name: entry.name,
+    absolutePath: join(directory, entry.name),
+    isDirectory: entry.isDirectory(),
+    isSymbolicLink: entry.isSymbolicLink(),
+  }));
 }
 
 async function readTextFile(path: string, deps: ProjectScanDeps): Promise<string | undefined> {
@@ -625,6 +687,28 @@ async function readPackageName(path: string, deps: ProjectScanDeps): Promise<str
 // Discovery
 // ---------------------------------------------------------------------------
 
+/** Per-directory stat window: large enough to overlap syscalls, small enough to bound open handles. */
+const DISCOVERY_STAT_CONCURRENCY = 32;
+
+/**
+ * Map with a bounded in-flight window, preserving input order in the result.
+ * A task that throws rejects the whole map; callers only pass per-entry probes
+ * that already swallow expected errors.
+ */
+async function mapConcurrent<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await run(items[index] as T);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 interface DiscoveryArgs {
   startRoot: string;
   gitRoot: string;
@@ -646,43 +730,63 @@ async function hasDirectoryChild(directory: string, deps: ProjectScanDeps): Prom
 async function discoverSourceRoots(args: DiscoveryArgs): Promise<ScanDiscovery> {
   const { startRoot, gitRoot, excludeGlobs, maxDepth, onAmbiguity, deps } = args;
   const candidates: ScanCandidate[] = [];
-  const queue: { absolutePath: string; relativePath: string; depth: number }[] = [
-    { absolutePath: gitRoot, relativePath: '.', depth: 0 },
-  ];
   const visited = new Set<string>([gitRoot]);
   let depthReached = 0;
   let truncated = false;
 
-  while (queue.length > 0) {
-    const node = queue.shift()!;
-    depthReached = Math.max(depthReached, node.depth);
-
-    if (await pathExists(join(node.absolutePath, 'package.json'), deps)) {
-      const name = await readPackageName(join(node.absolutePath, 'package.json'), deps);
-      candidates.push({
-        relativePath: node.relativePath,
-        absolutePath: node.absolutePath,
-        depth: node.depth,
-        ...(name !== undefined ? { name } : {}),
-      });
+  // Level-synchronous BFS: every directory at one depth is inspected in
+  // parallel (bounded), and only then the next level starts. The serial
+  // version awaited one directory at a time, so a Git root with ~200
+  // top-level entries paid 200 sequential readdir+lstat rounds. Selection
+  // order and the first-seen visited rule are preserved: within a level the
+  // node order is deterministic, and a directory discovered twice in the
+  // same level keeps its first path.
+  let level: { absolutePath: string; relativePath: string; depth: number }[] = [
+    { absolutePath: gitRoot, relativePath: '.', depth: 0 },
+  ];
+  while (level.length > 0) {
+    depthReached = Math.max(depthReached, level[0]!.depth);
+    const inspected = await mapConcurrent(level, DISCOVERY_STAT_CONCURRENCY, async (node) => {
+      const packagePath = join(node.absolutePath, 'package.json');
+      // Probe package.json and read the directory listing together; both are
+      // independent reads of the same directory.
+      const [packageStats, typedEntries] = await Promise.all([
+        safeLstat(packagePath, deps),
+        node.depth >= maxDepth ? Promise.resolve(undefined) : listDirectoryTyped(node.absolutePath, deps),
+      ]);
+      // A package.json entry exists when the probe lstat succeeded (the serial
+      // rule); its name may still be unreadable without disqualifying the node.
+      const hasPackage = packageStats !== undefined;
+      const name = hasPackage ? await readPackageName(packagePath, deps) : undefined;
+      if (typedEntries === undefined) {
+        return { node, hasPackage, name, entries: undefined, truncated: await hasDirectoryChild(node.absolutePath, deps) };
+      }
+      return { node, hasPackage, name, entries: typedEntries, truncated: false };
+    });
+    const nextLevel: { absolutePath: string; relativePath: string; depth: number }[] = [];
+    for (const result of inspected) {
+      const { node } = result;
+      if (result.hasPackage) {
+        candidates.push({
+          relativePath: node.relativePath,
+          absolutePath: node.absolutePath,
+          depth: node.depth,
+          ...(result.name !== undefined ? { name: result.name } : {}),
+        });
+      }
+      if (result.truncated) truncated = true;
+      if (result.entries === undefined) continue;
+      const relativeNode = node.relativePath === '.' ? '' : `${node.relativePath}/`;
+      for (const entry of result.entries) {
+        if (entry.isSymbolicLink || !entry.isDirectory) continue;
+        const relativePath = `${relativeNode}${entry.name}`;
+        if (isExcluded(relativePath, excludeGlobs)) continue;
+        if (visited.has(entry.absolutePath)) continue;
+        visited.add(entry.absolutePath);
+        nextLevel.push({ absolutePath: entry.absolutePath, relativePath, depth: node.depth + 1 });
+      }
     }
-
-    if (node.depth >= maxDepth) {
-      if (await hasDirectoryChild(node.absolutePath, deps)) truncated = true;
-      continue;
-    }
-
-    const names = await listDirectory(node.absolutePath, deps);
-    for (const name of names) {
-      const absolutePath = join(node.absolutePath, name);
-      const stats = await safeLstat(absolutePath, deps);
-      if (stats === undefined || stats.isSymbolicLink() || !stats.isDirectory()) continue;
-      const relativePath = node.relativePath === '.' ? name : `${node.relativePath}/${name}`;
-      if (isExcluded(relativePath, excludeGlobs)) continue;
-      if (visited.has(absolutePath)) continue;
-      visited.add(absolutePath);
-      queue.push({ absolutePath, relativePath, depth: node.depth + 1 });
-    }
+    level = nextLevel;
   }
 
   candidates.sort((a, b) => a.depth - b.depth || Buffer.from(a.relativePath).compare(Buffer.from(b.relativePath)));
@@ -709,8 +813,7 @@ async function discoverSourceRoots(args: DiscoveryArgs): Promise<ScanDiscovery> 
   };
 }
 
-async function assertInsideGitRoot(candidate: string, gitRoot: string, deps: ProjectScanDeps): Promise<void> {
-  const realCandidate = await realpathSafe(candidate, deps);
+async function assertInsideGitRoot(candidate: string, gitRoot: string, deps: ProjectScanDeps): Promise<void> {  const realCandidate = await realpathSafe(candidate, deps);
   const realGitRoot = await realpathSafe(gitRoot, deps);
   if (!isWithin(realCandidate, realGitRoot)) {
     throw new ProjectScanError('SOURCE_ROOT_OUTSIDE_GIT_ROOT', `Source root is outside the Git root: ${candidate}`);
@@ -882,7 +985,22 @@ export async function resolveProjectScan(
     const segments = glob.split('/');
     return segments.slice(0, -1).map((_, index) => segments.slice(0, index + 1).join('/'));
   }))];
-  const excludes = (relativePath: string, isDirectory = false): boolean => {
+  // Both predicates are pure functions of (path, isDirectory); graph/brief run
+  // them over the same tree repeatedly (metadata walk, parity walk, fingerprint
+  // walk). A bounded per-scan memo turns each repeated ~125-glob check into a
+  // map hit while keeping identical semantics.
+  const excludeMemo = new Map<string, boolean>();
+  const includeMemo = new Map<string, boolean>();
+  const EXCLUDE_MEMO_LIMIT = 65_536;
+  const memoized = (memo: Map<string, boolean>, key: string, compute: () => boolean): boolean => {
+    const cached = memo.get(key);
+    if (cached !== undefined) return cached;
+    const value = compute();
+    if (memo.size >= EXCLUDE_MEMO_LIMIT) memo.clear();
+    memo.set(key, value);
+    return value;
+  };
+  const excludes = (relativePath: string, isDirectory = false): boolean => memoized(excludeMemo, `${isDirectory ? 'd' : 'f'}:${relativePath}`, () => {
     const bases = relativeBases(relativePath, gitRoot, sourceRoots);
     for (const base of bases) if (isSecretPath(base)) return true;
     if (bases.some((base) => matchesAnyGlob(includeGlobs, base))) return false;
@@ -890,11 +1008,12 @@ export async function resolveProjectScan(
     // this exception does not re-admit unrelated files or sibling directories.
     if (isDirectory && bases.some((base) => matchesAnyGlob(includeAncestors, base))) return false;
     return bases.some((base) => matchesAnyGlob(excludeGlobs, base));
-  };
+  });
   const includes = (relativePath: string): boolean => {
     const bases = relativeBases(relativePath, gitRoot, sourceRoots);
     return bases.some((base) => !isSecretPath(base) && matchesAnyGlob(includeGlobs, base));
   };
+  const includesMemoized = (relativePath: string): boolean => memoized(includeMemo, normalizeRelativePath(relativePath), () => includes(relativePath));
 
   const ignoredPmRoots: string[] = [];
   for (const sourceRoot of sourceRoots) {
@@ -908,7 +1027,7 @@ export async function resolveProjectScan(
     pmRoot,
     sourceRoots,
     excludes,
-    includes,
+    includes: includesMemoized,
     shouldFollowLink: (relativePath: string) => shouldFollowLink(relativePath, followLinks),
     excludeGlobs: [...excludeGlobs],
     includeGlobs: [...includeGlobs],

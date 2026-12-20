@@ -208,6 +208,7 @@ test('controlled pilot rejects unapproved, writable/external-send scope, empty c
     catalog: f.catalogStable, knowledge_source: f.source,
     knowledge_asset: { id: 'knowledge.ne.sku', version: '1.0.0' },
     tool_runtime: f.toolRuntime,
+    now: () => f.now,
     cases: [
       { id: 'expect-wrong', channel: 'shadow', request: { project_id: f.projectId, sku: 'SKU-NE-404', question: 'q' }, expected_status: 'answered' },
       { id: 'bad-tool', channel: 'controlled-readonly', request: { project_id: f.projectId, sku: 'SKU-NE-001', question: 'q', tool_id: 'tool.missing' } },

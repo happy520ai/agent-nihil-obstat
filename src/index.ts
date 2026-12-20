@@ -144,7 +144,30 @@ export {
   type DagActivationResult,
   type DagActivationRunner,
 } from './orchestration/pm-adapter.ts';
+export {
+  LoopForgeHostSessionAdapter,
+  LoopForgeDagActivationRunner,
+  createLoopForgeDagActivationRunner,
+  LoopForgeAdapterError,
+  LoopForgeBindingMismatchError,
+  LOOPFORGE_PROVIDER,
+  LOOPFORGE_API_SCHEMA,
+  type LoopForgeAdapterOptions,
+  type LoopForgeDagActivationRequestFactory,
+} from './orchestration/loopforge-adapter.ts';
+export {
+  createLoopForgeCapabilityEvidenceVerifier,
+  createLoopForgeAcceptanceVerifier,
+  createLoopForgeAcceptanceVerifierForReport,
+  LOOPFORGE_PROBE_ARTIFACT_SCHEMA,
+  LOOPFORGE_ACCEPTANCE_REPORT_SCHEMA,
+  LOOPFORGE_REQUIRED_PROBE_OPERATIONS,
+  type LoopForgeArtifactOptions,
+  type LoopForgeAcceptance,
+  type LoopForgeAcceptanceReport,
+} from './orchestration/loopforge-verifiers.ts';
 export { exportProject } from './surface/export.ts';
+
 export { startUiServer, renderPanel, escapeHtml, UI_HOST, UI_CSP } from './surface/ui.ts';
 export {
   planConnection,

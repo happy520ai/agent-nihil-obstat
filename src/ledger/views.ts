@@ -487,11 +487,19 @@ function applyViewEvent(db: DatabaseSync, event: LedgerEvent): void {
     db.prepare('INSERT INTO tasks (id, status, declared_files, owned_files, title, verdict, created_event, creation_canonical, updated_event) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)')
       .run(id, status, JSON.stringify(declared), owned === undefined ? null : JSON.stringify(owned), typeof payload.title === 'string' ? payload.title : null, event.id, canonicalForEvent(event.kind, payload), event.id);
   } else if (event.kind === 'task.updated') {
-    const taskQuery = 'SELECT status, verdict, original_status, verified, migration_warning, owned_files FROM tasks WHERE id = ?';
-    const existing = db.prepare(taskQuery).get(id) as { status: string; verdict: string | null; original_status: string | null; verified: number | null; migration_warning: string | null; owned_files: string | null } | undefined;
+    const taskQuery = 'SELECT status, declared_files, verdict, original_status, verified, migration_warning, owned_files FROM tasks WHERE id = ?';
+    const existing = db.prepare(taskQuery).get(id) as { status: string; declared_files: string; verdict: string | null; original_status: string | null; verified: number | null; migration_warning: string | null; owned_files: string | null } | undefined;
     if (!existing) throw new LedgerIntegrityError('Update for unknown task: ' + id);
     const status = payload.status ?? existing.status;
     if (!isTaskStatus(status)) throw new LedgerIntegrityError('Invalid task status');
+    let declaredJson = existing.declared_files;
+    if (Object.hasOwn(payload, 'declared_files')) {
+      const declared = requiredArray(payload, 'declared_files', event);
+      if (declared.length === 0 || declared.some((file) => typeof file !== 'string' || file.trim().length === 0)) {
+        throw new LedgerIntegrityError('task.updated requires declared_files to be a non-empty array of paths');
+      }
+      declaredJson = JSON.stringify(declared);
+    }
     // `verdict: null` clears a prior completion verdict (used by reopenTask).
     const verdict = Object.hasOwn(payload, 'verdict')
       ? (payload.verdict === null ? null : JSON.stringify(payload.verdict))
@@ -504,8 +512,8 @@ function applyViewEvent(db: DatabaseSync, event: LedgerEvent): void {
     const migrationWarning = typeof payload.migration_warning === 'string' ? payload.migration_warning : existing.migration_warning;
     const owned = ownedFilesFromPayload(payload, event);
     const ownedJson = owned === undefined ? existing.owned_files : JSON.stringify(owned);
-    db.prepare('UPDATE tasks SET status = ?, verdict = ?, updated_event = ?, original_status = ?, verified = ?, migration_warning = ?, owned_files = ? WHERE id = ?')
-      .run(status, verdict, event.id, originalStatus, verified, migrationWarning, ownedJson, id);
+    db.prepare('UPDATE tasks SET status = ?, declared_files = ?, verdict = ?, updated_event = ?, original_status = ?, verified = ?, migration_warning = ?, owned_files = ? WHERE id = ?')
+      .run(status, declaredJson, verdict, event.id, originalStatus, verified, migrationWarning, ownedJson, id);
   } else if (event.kind === 'evidence.recorded') {
     if (!db.prepare('SELECT id FROM tasks WHERE id = ?').get(id)) throw new LedgerIntegrityError(`Evidence for unknown task ${id}`);
     const evidence = requiredRecord(payload, 'evidence', event);
@@ -1177,6 +1185,63 @@ export function readTask(db: DatabaseSync, id: string): LedgerTask | undefined {
   return row ? rowToTask(row) : undefined;
 }
 export function readTasks(db: DatabaseSync): LedgerTask[] { return (db.prepare('SELECT * FROM tasks ORDER BY id').all() as Record<string, unknown>[]).map(rowToTask); }
+
+/** Read only brief-visible task fields and a SQL-projected verdict summary. */
+export function readBriefTasks(db: DatabaseSync, limit: number): { tasks: LedgerTask[]; total: number; continuityTasks: Array<{ id: string; declaredFiles: string[] }> } {
+  const totalRow = db.prepare('SELECT COUNT(*) AS total FROM tasks').get() as { total: number } | undefined;
+  const continuityTasks = db.prepare('SELECT id,declared_files FROM tasks').all() as Array<{ id: string; declared_files: string }>;
+  const total = Number(totalRow?.total ?? 0);
+  const ordering = total > limit ? "CASE WHEN status='in_progress' THEN 0 ELSE 1 END,id" : 'id';
+  const rows = db.prepare(`
+    SELECT id,status,declared_files,owned_files,title,original_status,verified,migration_warning,
+      CASE WHEN verdict IS NULL THEN NULL ELSE json_object(
+        'status',json_array(json_type(verdict,'$.status'),json_extract(verdict,'$.status')),
+        'level',json_array(json_type(verdict,'$.level'),json_extract(verdict,'$.level')),
+        'evidenceId',json_array(json_type(verdict,'$.evidenceId'),json_extract(verdict,'$.evidenceId')),
+        'freshness',json_array(json_type(verdict,'$.freshness'),CASE WHEN json_type(verdict,'$.freshness') IN ('object','array') THEN json(json_extract(verdict,'$.freshness')) ELSE json_extract(verdict,'$.freshness') END),
+        'blastRadius',json(json_object(
+          'impacted',CASE WHEN json_type(verdict,'$.blastRadius.impacted')='array' THEN json_array_length(verdict,'$.blastRadius.impacted') ELSE 0 END,
+          'covered',CASE WHEN json_type(verdict,'$.blastRadius.covered')='array' THEN json_array_length(verdict,'$.blastRadius.covered') ELSE 0 END,
+          'uncovered',CASE WHEN json_type(verdict,'$.blastRadius.uncovered')='array' THEN json_array_length(verdict,'$.blastRadius.uncovered') ELSE 0 END,
+          'advisory',CASE WHEN json_type(verdict,'$.blastRadius.advisory')='array' THEN json_array_length(verdict,'$.blastRadius.advisory') ELSE 0 END,
+          'highCenters',CASE WHEN json_type(verdict,'$.blastRadius.risk.highCenters')='array' THEN json_array_length(verdict,'$.blastRadius.risk.highCenters') END
+        ))
+      ) END AS verdict_projection
+    FROM tasks ORDER BY ${ordering} LIMIT ?
+  `).all(limit) as Array<Record<string, unknown>>;
+  const tasks = rows.map((row): LedgerTask => {
+    const status = String(row.status);
+    if (!isTaskStatus(status)) throw new LedgerIntegrityError('Invalid cached task status');
+    const task: LedgerTask = { id: String(row.id), status, declaredFiles: JSON.parse(String(row.declared_files)) as string[] };
+    if (row.owned_files !== null && row.owned_files !== undefined) task.ownedFiles = JSON.parse(String(row.owned_files)) as LedgerOwnedFile[];
+    if (row.title !== null && row.title !== undefined) task.title = String(row.title);
+    if (row.original_status !== null && row.original_status !== undefined) task.originalStatus = String(row.original_status);
+    if (row.verified !== null && row.verified !== undefined) task.verified = Number(row.verified) === 1;
+    if (row.migration_warning !== null && row.migration_warning !== undefined) task.migrationWarning = String(row.migration_warning);
+    if (row.verdict_projection !== null && row.verdict_projection !== undefined) {
+      const projection = JSON.parse(String(row.verdict_projection)) as Record<string, unknown>;
+      const verdict: Record<string, unknown> = {};
+      for (const key of ['status', 'level', 'evidenceId', 'freshness'] as const) {
+        const [kind, value] = projection[key] as [string | null, unknown];
+        if (kind !== null) verdict[key] = value;
+      }
+      const blast = projection.blastRadius as Record<string, unknown>;
+      verdict.blastRadius = {
+        impacted: Number(blast.impacted ?? 0), covered: Number(blast.covered ?? 0),
+        uncovered: Number(blast.uncovered ?? 0), advisory: Number(blast.advisory ?? 0),
+        ...(Number(blast.highCenters ?? 0) > 0 ? { highCenters: Number(blast.highCenters) } : {}),
+      };
+      task.verdict = verdict;
+    }
+    return task;
+  });
+  return {
+    tasks,
+    total,
+    continuityTasks: continuityTasks.map((row) => ({ id: String(row.id), declaredFiles: JSON.parse(row.declared_files) as string[] })),
+  };
+}
+
 export function readTaskCreationCanonical(db: DatabaseSync, id: string): string | undefined { return (db.prepare('SELECT creation_canonical FROM tasks WHERE id = ?').get(id) as { creation_canonical?: string } | undefined)?.creation_canonical; }
 export function readTaskCreatedEventId(db: DatabaseSync, id: string): string | undefined { return (db.prepare('SELECT created_event FROM tasks WHERE id = ?').get(id) as { created_event?: string } | undefined)?.created_event; }
 export function readEventById(db: DatabaseSync, id: string): LedgerEvent | undefined { const row = db.prepare('SELECT event_json FROM events WHERE event_id = ?').get(id) as { event_json?: string } | undefined; return row ? ledgerEventSchema.parse(JSON.parse(String(row.event_json))) : undefined; }

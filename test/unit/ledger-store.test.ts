@@ -121,6 +121,29 @@ test('task CRUD and evidence reads materialize from the log', async (t) => {
   ledger.close();
 });
 
+test('task declared files can be corrected append-only and replay rejects malformed corrections', async (t) => {
+  const root = await rootFor(t);
+  const ledger = await Ledger.open(root, { sessionId: 'DECLARED', clock: () => 4500 });
+  await ledger.createTask('T1', ['src/typo.ts'], 'Declared files');
+  const updated = await ledger.updateTask('T1', { declaredFiles: ['src/actual.ts', 'test/actual.test.ts'] }, 'declared-fix');
+  assert.deepEqual(updated.declaredFiles, ['src/actual.ts', 'test/actual.test.ts']);
+  assert.equal(updated.status, 'todo');
+
+  await assert.rejects(ledger.updateTask('T1', { declaredFiles: [] }), /declaredFiles must be a non-empty array of paths/u);
+  await assert.rejects(ledger.updateTask('T1', { declaredFiles: ['src/actual.ts', '   '] }), /declaredFiles must be a non-empty array of paths/u);
+  await assert.rejects(ledger.updateTask('T1', {}), /status, verdict, ownedFiles or declaredFiles/u);
+  await assert.rejects(
+    ledger.append({ kind: 'task.updated', payload: { task_id: 'T1', declared_files: [''] } }, 'declared-bad'),
+    /declared_files to be a non-empty array of paths/u,
+  );
+  await assert.rejects(
+    ledger.append({ kind: 'task.updated', payload: { task_id: 'T1', declared_files: 'nope' } }, 'declared-not-array'),
+    /declared_files array/u,
+  );
+  assert.deepEqual(ledger.getTask('T1')?.declaredFiles, ['src/actual.ts', 'test/actual.test.ts']);
+  ledger.close();
+});
+
 test('reopening the same session appends to one segment instead of creating another', async (t) => {
   const root = await rootFor(t);
   const first = await Ledger.open(root, { sessionId: 'SAME', clock: () => 5000 });
@@ -243,4 +266,18 @@ test('a complete batch with a bad checksum is rejected as corrupt committed data
   await writeFile(path, `${lines.join('\n')}\n`);
 
   await assert.rejects(Ledger.open(root, { sessionId: 'CORRUPT' }), /checksum mismatch/);
+});
+
+test('cross-domain view readers and segment accessors expose the current segment and empty projections', async (t) => {
+  const root = await rootFor(t);
+  const ledger = await Ledger.open(root, { sessionId: 'READERS', clock: () => 15000 });
+  try {
+    await ledger.createTask('T1', ['src/a.ts'], 'reader fixture');
+    assert.equal(ledger.segmentName.endsWith('-READERS.jsonl'), true);
+    assert.equal(ledger.segmentPath, join(root, '.ano', 'ledger', ledger.segmentName));
+    assert.deepEqual(ledger.listAuditFindings(), []);
+    assert.deepEqual(ledger.listAuditFindings('security'), []);
+    assert.deepEqual(ledger.listReadinessAttestations(), []);
+    assert.deepEqual(ledger.listReleaseVerdicts(), []);
+  } finally { ledger.close(); }
 });

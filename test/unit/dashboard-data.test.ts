@@ -105,8 +105,8 @@ test('dashboard reports no field gaps for recorded owners or empty task collecti
   const root = await fixture(t, [task({ assignee: 'Explicit owner' })]);
   const snapshot = buildDashboardSnapshot(root, { now: new Date('2026-11-30T12:00:00Z') });
   assert.deepEqual(snapshot.dataQuality.issues, []);
-  assert.deepEqual(snapshot.dataQuality.messages, []);
   assert.deepEqual(snapshot.dataMissing, []);
+  assert.ok(snapshot.dataQuality.messages.every((message) => message.includes('外接能力') || message.includes('业务知识库')));
   assert.equal(snapshot.tasks[0]?.assignee, 'Explicit owner');
   assert.equal(snapshot.tasks[0]?.author, 'Ada');
   const empty = buildDashboardSnapshot(await fixture(t), { now: new Date('2026-11-30T12:00:00Z') });
@@ -226,4 +226,60 @@ test('dashboard caps source sizes and bounds hostile output text', async (t) => 
   assert.equal(snapshot.tasks[0]?.steps[0]?.text.length, 500);
   assert.equal(snapshot.todayActivity.find((event) => event.kind === 'session')?.title.length, 2000);
   assert.equal(JSON.stringify(snapshot).includes('undefined'), false);
+});
+
+test('dashboard capability and knowledge overviews are read-only projections that default to unavailable', async (t) => {
+  const root = await fixture(t, []);
+  const empty = buildDashboardSnapshot(root, { now: new Date('2026-11-30T12:00:00Z') });
+  assert.deepEqual(empty.capabilities.counts, { knowledge: 0, mcp: 0, skills: 0, tools: 0, plugins: 0 });
+  assert.equal(empty.capabilities.available, false);
+  assert.ok(Object.values(empty.capabilities.health).every((health) => health === 'unavailable'));
+  assert.deepEqual(empty.capabilities.unavailableReasons, ['外接能力：未注入只读能力投影，所有域均不可用']);
+  assert.equal(empty.knowledge.status, 'unavailable');
+  assert.equal(empty.knowledge.sources, null);
+  assert.equal(empty.knowledge.chunks, null);
+  assert.equal(empty.knowledge.vectorIndex, 'unavailable');
+  assert.ok(empty.dataQuality.messages.some((message) => message.includes('外接能力：未注入只读能力投影')));
+  assert.ok(empty.dataQuality.messages.some((message) => message.includes('业务知识库：未注入只读知识投影')));
+  assert.ok(!empty.dataMissing.includes('capabilities.unavailable'));
+  assert.ok(!empty.dataMissing.includes('knowledge.unavailable'));
+  const injected = buildDashboardSnapshot(root, {
+    now: new Date('2026-11-30T12:00:00Z'),
+    capabilities: { counts: { knowledge: 12, mcp: 3, skills: 5, tools: 8, plugins: 2 }, health: { knowledge: 'available', mcp: 'available', skills: 'available', tools: 'available', plugins: 'available' }, source: 'in-memory-index', generatedAt: '2026-11-30T11:00:00.000Z' },
+    knowledge: { status: 'available', sources: 12, chunks: 340, vectorIndex: 'available', model: 'bge-m3', updatedAt: '2026-11-30T11:00:00.000Z' },
+  });
+  assert.equal(injected.capabilities.available, true);
+  assert.equal(injected.capabilities.counts.knowledge, 12);
+  assert.equal(injected.capabilities.counts.plugins, 2);
+  assert.equal(injected.capabilities.source, 'in-memory-index');
+  assert.equal(injected.capabilities.generatedAt, '2026-11-30T11:00:00.000Z');
+  assert.deepEqual(injected.capabilities.unavailableReasons, []);
+  assert.equal(injected.knowledge.status, 'available');
+  assert.equal(injected.knowledge.sources, 12);
+  assert.equal(injected.knowledge.chunks, 340);
+  assert.equal(injected.knowledge.vectorIndex, 'available');
+  assert.equal(injected.knowledge.model, 'bge-m3');
+  assert.ok(!injected.dataMissing.includes('capabilities.unavailable'));
+  assert.ok(!injected.dataMissing.includes('knowledge.unavailable'));
+});
+
+test('dashboard rejects invalid injected capability counts without fabricating values', async (t) => {
+  const root = await fixture(t, []);
+  const snapshot = buildDashboardSnapshot(root, {
+    now: new Date('2026-11-30T12:00:00Z'),
+    capabilities: { counts: { knowledge: -1, mcp: Number.NaN, skills: 2.5, tools: 7 }, health: { tools: 'available' } },
+    knowledge: { status: 'available', sources: 1.5, chunks: -3, vectorIndex: 'available', model: 'bge-m3' },
+  });
+  assert.equal(snapshot.capabilities.available, true);
+  assert.deepEqual(snapshot.capabilities.counts, { knowledge: 0, mcp: 0, skills: 0, tools: 7, plugins: 0 });
+  assert.equal(snapshot.capabilities.health.knowledge, 'unavailable');
+  assert.equal(snapshot.capabilities.health.mcp, 'unavailable');
+  assert.equal(snapshot.capabilities.health.skills, 'unavailable');
+  assert.equal(snapshot.capabilities.health.plugins, 'unavailable');
+  assert.equal(snapshot.capabilities.health.tools, 'available');
+  assert.equal(snapshot.capabilities.unavailableReasons.length, 4);
+  assert.equal(snapshot.knowledge.sources, null);
+  assert.equal(snapshot.knowledge.chunks, null);
+  assert.ok(snapshot.dataQuality.messages.some((message) => message.includes('外接能力')));
+  assert.ok(snapshot.dataQuality.messages.some((message) => message.includes('业务知识库')));
 });

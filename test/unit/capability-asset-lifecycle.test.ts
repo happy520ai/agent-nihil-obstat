@@ -251,6 +251,38 @@ test('a ledger copied from another project root is rejected before records are t
   }
 });
 
+test('mcp and plugin bindings complete candidate, review, approve and activate through the shared chain', async () => {
+  for (const kind of ['mcp', 'plugin'] as const) {
+    const f = await ledgerFixture();
+    try {
+      const ledger = await createAssetLifecycleLedger({ root: f.root, verifier: async () => AUTHORIZED, now: () => NOW });
+      const input = binding({ kind, id: `example.${kind}`, evidence_ref: `test://capability-asset-lifecycle/${kind}` });
+      await ledger.candidate(input);
+      await ledger.review(input);
+      await ledger.approve(input);
+      const active = await ledger.activate(input);
+      assert.equal(active.binding.kind, kind);
+      assert.equal(ledger.status(input), 'active');
+      assert.deepEqual(ledger.replay(), ledger.records());
+      assert.deepEqual(await readAssetLifecycleLedger(f.root), ledger.records());
+      assert.deepEqual(verifyAssetLifecycleChain(ledger.records()), ledger.records());
+      const revoked = await ledger.revoke(input);
+      assert.equal(revoked.to_status, 'revoked');
+      await assert.rejects(() => ledger.activate(input), toErrorCode('ASSET_REVOKED'));
+    } finally { await f.cleanup(); }
+  }
+});
+
+test('unknown capability kinds are refused before any record is appended', async () => {
+  const f = await ledgerFixture();
+  try {
+    const ledger = await createAssetLifecycleLedger({ root: f.root, verifier: async () => AUTHORIZED, now: () => NOW });
+    await assert.rejects(() => ledger.candidate(binding({ kind: 'prompt' as never })), toErrorCode('LIFECYCLE_INVALID'));
+    assert.equal(ledger.records().length, 0);
+    assert.deepEqual(await readAssetLifecycleLedger(f.root), []);
+  } finally { await f.cleanup(); }
+});
+
 test('in-memory ledger keeps the same fail-closed rules without touching disk', async () => {
   const calls: AssetLifecycleVerifierRequest[] = [];
   const ledger = await createAssetLifecycleLedger({

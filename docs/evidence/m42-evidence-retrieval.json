@@ -1,0 +1,888 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-13T08:12:10.647Z",
+  "run": {
+    "configs": [
+      {
+        "config": "bm25-fts-only",
+        "recallAt5": 0.75,
+        "recallAt10": 0.75,
+        "mrr": 0.75,
+        "allEvidenceAt10": 0.3333,
+        "questionsHit": 9,
+        "totalQuestions": 12,
+        "judgeCalls": 0,
+        "judgeAbstain": 0,
+        "judgeReject": 0,
+        "expansionTermination": "n/a",
+        "latencyMs": {
+          "p50": 0.113,
+          "p95": 9.203,
+          "max": 9.2029
+        },
+        "perQuestion": [
+          {
+            "question": "q1",
+            "retrievedIds": [
+              "slice-core-rrf"
+            ],
+            "goldSliceIds": [
+              "core-rrf",
+              "core-lanes"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q2",
+            "retrievedIds": [
+              "slice-core-budget"
+            ],
+            "goldSliceIds": [
+              "core-budget"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q3",
+            "retrievedIds": [],
+            "goldSliceIds": [
+              "core-judge-gate",
+              "judge-schema",
+              "judge-local"
+            ],
+            "firstGoldRank": null,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q4",
+            "retrievedIds": [],
+            "goldSliceIds": [
+              "index-cache",
+              "index-fts",
+              "index-rebuild"
+            ],
+            "firstGoldRank": null,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q5",
+            "retrievedIds": [],
+            "goldSliceIds": [
+              "link-judge-freshness",
+              "judge-schema"
+            ],
+            "firstGoldRank": null,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q6",
+            "retrievedIds": [
+              "slice-link-metrics-recall"
+            ],
+            "goldSliceIds": [
+              "link-metrics-recall",
+              "link-metrics-all"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q7",
+            "retrievedIds": [
+              "slice-link-expansion-rounds"
+            ],
+            "goldSliceIds": [
+              "link-expansion-rounds"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q8",
+            "retrievedIds": [
+              "slice-link-vector-lane"
+            ],
+            "goldSliceIds": [
+              "link-vector-lane"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q9",
+            "retrievedIds": [
+              "slice-judge-local"
+            ],
+            "goldSliceIds": [
+              "judge-local"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q10",
+            "retrievedIds": [
+              "slice-link-judge-evidence"
+            ],
+            "goldSliceIds": [
+              "link-judge-evidence",
+              "judge-schema"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q11",
+            "retrievedIds": [
+              "slice-judge-failclosed"
+            ],
+            "goldSliceIds": [
+              "judge-failclosed",
+              "core-judge-gate"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q12",
+            "retrievedIds": [
+              "slice-link-anchoring"
+            ],
+            "goldSliceIds": [
+              "link-anchoring",
+              "link-hidden-evidence"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": false
+          }
+        ]
+      },
+      {
+        "config": "hybrid-rrf",
+        "recallAt5": 1,
+        "recallAt10": 1,
+        "mrr": 1,
+        "allEvidenceAt10": 0.8333,
+        "questionsHit": 12,
+        "totalQuestions": 12,
+        "judgeCalls": 69,
+        "judgeAbstain": 0,
+        "judgeReject": 0,
+        "expansionTermination": "no_new_terms",
+        "latencyMs": {
+          "p50": 1.812,
+          "p95": 5.126,
+          "max": 5.126400000000004
+        },
+        "perQuestion": [
+          {
+            "question": "q1",
+            "retrievedIds": [
+              "slice-core-rrf",
+              "slice-core-lanes",
+              "slice-distractor-rrf-k60",
+              "slice-link-metrics-recall"
+            ],
+            "goldSliceIds": [
+              "core-rrf",
+              "core-lanes"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q2",
+            "retrievedIds": [
+              "slice-core-budget",
+              "slice-core-rrf",
+              "slice-core-judge-gate",
+              "slice-core-lanes",
+              "slice-link-vector-lane"
+            ],
+            "goldSliceIds": [
+              "core-budget"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q3",
+            "retrievedIds": [
+              "slice-judge-failclosed",
+              "slice-judge-schema",
+              "slice-core-judge-gate",
+              "slice-judge-local",
+              "slice-core-budget",
+              "slice-core-lanes",
+              "slice-core-rrf",
+              "slice-link-judge-evidence"
+            ],
+            "goldSliceIds": [
+              "core-judge-gate",
+              "judge-schema",
+              "judge-local"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q4",
+            "retrievedIds": [
+              "slice-index-cache",
+              "slice-index-fts",
+              "slice-index-rebuild",
+              "slice-distractor-bm25-rank",
+              "slice-link-judge-freshness"
+            ],
+            "goldSliceIds": [
+              "index-cache",
+              "index-fts",
+              "index-rebuild"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q5",
+            "retrievedIds": [
+              "slice-judge-schema",
+              "slice-judge-failclosed",
+              "slice-core-judge-gate",
+              "slice-judge-local",
+              "slice-link-judge-freshness",
+              "slice-core-budget",
+              "slice-core-lanes",
+              "slice-core-rrf"
+            ],
+            "goldSliceIds": [
+              "link-judge-freshness",
+              "judge-schema"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q6",
+            "retrievedIds": [
+              "slice-link-metrics-recall",
+              "slice-core-rrf",
+              "slice-core-budget",
+              "slice-core-judge-gate",
+              "slice-judge-schema",
+              "slice-core-lanes",
+              "slice-judge-failclosed",
+              "slice-judge-local"
+            ],
+            "goldSliceIds": [
+              "link-metrics-recall",
+              "link-metrics-all"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q7",
+            "retrievedIds": [
+              "slice-link-expansion-rounds",
+              "slice-link-vector-lane",
+              "slice-core-budget",
+              "slice-link-metrics-all"
+            ],
+            "goldSliceIds": [
+              "link-expansion-rounds"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q8",
+            "retrievedIds": [
+              "slice-link-vector-lane",
+              "slice-core-lanes",
+              "slice-distractor-rrf-k60",
+              "slice-judge-local"
+            ],
+            "goldSliceIds": [
+              "link-vector-lane"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q9",
+            "retrievedIds": [
+              "slice-judge-local",
+              "slice-core-judge-gate",
+              "slice-judge-failclosed",
+              "slice-judge-schema",
+              "slice-link-judge-evidence",
+              "slice-core-lanes",
+              "slice-link-anchoring",
+              "slice-link-hidden-evidence"
+            ],
+            "goldSliceIds": [
+              "judge-local"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q10",
+            "retrievedIds": [
+              "slice-link-judge-evidence",
+              "slice-core-budget",
+              "slice-core-lanes",
+              "slice-core-rrf",
+              "slice-core-judge-gate",
+              "slice-judge-schema",
+              "slice-judge-failclosed",
+              "slice-judge-local"
+            ],
+            "goldSliceIds": [
+              "link-judge-evidence",
+              "judge-schema"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q11",
+            "retrievedIds": [
+              "slice-judge-failclosed",
+              "slice-judge-local",
+              "slice-core-judge-gate",
+              "slice-judge-schema",
+              "slice-link-judge-evidence"
+            ],
+            "goldSliceIds": [
+              "judge-failclosed",
+              "core-judge-gate"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q12",
+            "retrievedIds": [
+              "slice-link-anchoring",
+              "slice-judge-schema"
+            ],
+            "goldSliceIds": [
+              "link-anchoring",
+              "link-hidden-evidence"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": false
+          }
+        ]
+      },
+      {
+        "config": "rrf-expansion",
+        "recallAt5": 1,
+        "recallAt10": 1,
+        "mrr": 1,
+        "allEvidenceAt10": 0.9167,
+        "questionsHit": 12,
+        "totalQuestions": 12,
+        "judgeCalls": 93,
+        "judgeAbstain": 0,
+        "judgeReject": 0,
+        "expansionTermination": "rounds_cap|candidate_budget",
+        "latencyMs": {
+          "p50": 2.65,
+          "p95": 3.356,
+          "max": 3.355799999999988
+        },
+        "perQuestion": [
+          {
+            "question": "q1",
+            "retrievedIds": [
+              "slice-core-rrf",
+              "slice-core-lanes",
+              "slice-link-metrics-recall",
+              "slice-distractor-rrf-k60",
+              "slice-link-metrics-all",
+              "slice-distractor-recall-def",
+              "slice-core-budget",
+              "slice-core-judge-gate"
+            ],
+            "goldSliceIds": [
+              "core-rrf",
+              "core-lanes"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q2",
+            "retrievedIds": [
+              "slice-core-budget",
+              "slice-core-judge-gate",
+              "slice-core-rrf",
+              "slice-core-lanes",
+              "slice-link-vector-lane",
+              "slice-link-expansion-rounds",
+              "slice-link-metrics-all",
+              "slice-link-metrics-recall"
+            ],
+            "goldSliceIds": [
+              "core-budget"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q3",
+            "retrievedIds": [
+              "slice-judge-failclosed",
+              "slice-judge-schema",
+              "slice-core-judge-gate",
+              "slice-judge-local",
+              "slice-core-budget",
+              "slice-core-lanes",
+              "slice-core-rrf",
+              "slice-link-judge-evidence"
+            ],
+            "goldSliceIds": [
+              "core-judge-gate",
+              "judge-schema",
+              "judge-local"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q4",
+            "retrievedIds": [
+              "slice-index-cache",
+              "slice-index-fts",
+              "slice-index-rebuild",
+              "slice-distractor-bm25-rank",
+              "slice-link-judge-freshness",
+              "slice-link-judge-evidence",
+              "slice-link-metrics-all",
+              "slice-link-metrics-recall"
+            ],
+            "goldSliceIds": [
+              "index-cache",
+              "index-fts",
+              "index-rebuild"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q5",
+            "retrievedIds": [
+              "slice-judge-schema",
+              "slice-judge-failclosed",
+              "slice-core-judge-gate",
+              "slice-judge-local",
+              "slice-link-judge-freshness",
+              "slice-core-budget",
+              "slice-core-lanes",
+              "slice-core-rrf"
+            ],
+            "goldSliceIds": [
+              "link-judge-freshness",
+              "judge-schema"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q6",
+            "retrievedIds": [
+              "slice-link-metrics-recall",
+              "slice-core-rrf",
+              "slice-core-budget",
+              "slice-core-judge-gate",
+              "slice-judge-schema",
+              "slice-core-lanes",
+              "slice-judge-failclosed",
+              "slice-judge-local"
+            ],
+            "goldSliceIds": [
+              "link-metrics-recall",
+              "link-metrics-all"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q7",
+            "retrievedIds": [
+              "slice-link-expansion-rounds",
+              "slice-link-metrics-all",
+              "slice-core-budget",
+              "slice-link-metrics-recall",
+              "slice-link-vector-lane",
+              "slice-distractor-recall-def",
+              "slice-core-judge-gate",
+              "slice-core-lanes"
+            ],
+            "goldSliceIds": [
+              "link-expansion-rounds"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q8",
+            "retrievedIds": [
+              "slice-link-vector-lane",
+              "slice-core-lanes",
+              "slice-distractor-rrf-k60",
+              "slice-core-budget",
+              "slice-judge-local",
+              "slice-link-expansion-rounds",
+              "slice-core-judge-gate",
+              "slice-core-rrf"
+            ],
+            "goldSliceIds": [
+              "link-vector-lane"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q9",
+            "retrievedIds": [
+              "slice-judge-local",
+              "slice-core-judge-gate",
+              "slice-judge-failclosed",
+              "slice-judge-schema",
+              "slice-core-lanes",
+              "slice-link-judge-evidence",
+              "slice-link-anchoring",
+              "slice-link-hidden-evidence"
+            ],
+            "goldSliceIds": [
+              "judge-local"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q10",
+            "retrievedIds": [
+              "slice-link-judge-evidence",
+              "slice-core-budget",
+              "slice-core-lanes",
+              "slice-core-rrf",
+              "slice-core-judge-gate",
+              "slice-judge-schema",
+              "slice-judge-failclosed",
+              "slice-judge-local"
+            ],
+            "goldSliceIds": [
+              "link-judge-evidence",
+              "judge-schema"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q11",
+            "retrievedIds": [
+              "slice-judge-failclosed",
+              "slice-judge-local",
+              "slice-core-judge-gate",
+              "slice-judge-schema",
+              "slice-link-judge-evidence",
+              "slice-core-lanes",
+              "slice-core-budget",
+              "slice-link-judge-freshness"
+            ],
+            "goldSliceIds": [
+              "judge-failclosed",
+              "core-judge-gate"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q12",
+            "retrievedIds": [
+              "slice-link-anchoring",
+              "slice-judge-schema",
+              "slice-judge-failclosed",
+              "slice-judge-local",
+              "slice-link-hidden-evidence"
+            ],
+            "goldSliceIds": [
+              "link-anchoring",
+              "link-hidden-evidence"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          }
+        ]
+      },
+      {
+        "config": "rrf-judge-expansion",
+        "recallAt5": 1,
+        "recallAt10": 1,
+        "mrr": 1,
+        "allEvidenceAt10": 0.9167,
+        "questionsHit": 12,
+        "totalQuestions": 12,
+        "judgeCalls": 93,
+        "judgeAbstain": 0,
+        "judgeReject": 5,
+        "expansionTermination": "rounds_cap|candidate_budget",
+        "latencyMs": {
+          "p50": 3.514,
+          "p95": 4.825,
+          "max": 4.824699999999979
+        },
+        "perQuestion": [
+          {
+            "question": "q1",
+            "retrievedIds": [
+              "slice-core-rrf",
+              "slice-core-lanes",
+              "slice-link-metrics-recall",
+              "slice-link-metrics-all",
+              "slice-core-budget",
+              "slice-core-judge-gate"
+            ],
+            "goldSliceIds": [
+              "core-rrf",
+              "core-lanes"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q2",
+            "retrievedIds": [
+              "slice-core-budget",
+              "slice-core-judge-gate",
+              "slice-core-rrf",
+              "slice-core-lanes",
+              "slice-link-vector-lane",
+              "slice-link-expansion-rounds",
+              "slice-link-metrics-all",
+              "slice-link-metrics-recall"
+            ],
+            "goldSliceIds": [
+              "core-budget"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q3",
+            "retrievedIds": [
+              "slice-judge-failclosed",
+              "slice-judge-schema",
+              "slice-core-judge-gate",
+              "slice-judge-local",
+              "slice-core-budget",
+              "slice-core-lanes",
+              "slice-core-rrf",
+              "slice-link-judge-evidence"
+            ],
+            "goldSliceIds": [
+              "core-judge-gate",
+              "judge-schema",
+              "judge-local"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q4",
+            "retrievedIds": [
+              "slice-index-cache",
+              "slice-index-fts",
+              "slice-index-rebuild",
+              "slice-link-judge-freshness",
+              "slice-link-judge-evidence",
+              "slice-link-metrics-all",
+              "slice-link-metrics-recall"
+            ],
+            "goldSliceIds": [
+              "index-cache",
+              "index-fts",
+              "index-rebuild"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q5",
+            "retrievedIds": [
+              "slice-judge-schema",
+              "slice-judge-failclosed",
+              "slice-core-judge-gate",
+              "slice-judge-local",
+              "slice-link-judge-freshness",
+              "slice-core-budget",
+              "slice-core-lanes",
+              "slice-core-rrf"
+            ],
+            "goldSliceIds": [
+              "link-judge-freshness",
+              "judge-schema"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q6",
+            "retrievedIds": [
+              "slice-link-metrics-recall",
+              "slice-core-rrf",
+              "slice-core-budget",
+              "slice-core-judge-gate",
+              "slice-judge-schema",
+              "slice-core-lanes",
+              "slice-judge-failclosed",
+              "slice-judge-local"
+            ],
+            "goldSliceIds": [
+              "link-metrics-recall",
+              "link-metrics-all"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": false
+          },
+          {
+            "question": "q7",
+            "retrievedIds": [
+              "slice-link-expansion-rounds",
+              "slice-link-metrics-all",
+              "slice-core-budget",
+              "slice-link-metrics-recall",
+              "slice-link-vector-lane",
+              "slice-core-judge-gate",
+              "slice-core-lanes"
+            ],
+            "goldSliceIds": [
+              "link-expansion-rounds"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q8",
+            "retrievedIds": [
+              "slice-link-vector-lane",
+              "slice-core-lanes",
+              "slice-core-budget",
+              "slice-judge-local",
+              "slice-link-expansion-rounds",
+              "slice-core-judge-gate",
+              "slice-core-rrf"
+            ],
+            "goldSliceIds": [
+              "link-vector-lane"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q9",
+            "retrievedIds": [
+              "slice-judge-local",
+              "slice-core-judge-gate",
+              "slice-judge-failclosed",
+              "slice-judge-schema",
+              "slice-core-lanes",
+              "slice-link-judge-evidence",
+              "slice-link-anchoring",
+              "slice-link-hidden-evidence"
+            ],
+            "goldSliceIds": [
+              "judge-local"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q10",
+            "retrievedIds": [
+              "slice-link-judge-evidence",
+              "slice-core-budget",
+              "slice-core-lanes",
+              "slice-core-rrf",
+              "slice-core-judge-gate",
+              "slice-judge-schema",
+              "slice-judge-failclosed",
+              "slice-judge-local"
+            ],
+            "goldSliceIds": [
+              "link-judge-evidence",
+              "judge-schema"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q11",
+            "retrievedIds": [
+              "slice-judge-failclosed",
+              "slice-judge-local",
+              "slice-core-judge-gate",
+              "slice-judge-schema",
+              "slice-link-judge-evidence",
+              "slice-core-lanes",
+              "slice-core-budget",
+              "slice-link-judge-freshness"
+            ],
+            "goldSliceIds": [
+              "judge-failclosed",
+              "core-judge-gate"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          },
+          {
+            "question": "q12",
+            "retrievedIds": [
+              "slice-link-anchoring",
+              "slice-judge-schema",
+              "slice-judge-failclosed",
+              "slice-judge-local",
+              "slice-link-hidden-evidence"
+            ],
+            "goldSliceIds": [
+              "link-anchoring",
+              "link-hidden-evidence"
+            ],
+            "firstGoldRank": 1,
+            "allGoldInTop10": true
+          }
+        ]
+      }
+    ],
+    "index": {
+      "buildMs": 1.934,
+      "storageBytes": 73728,
+      "sliceCount": 21,
+      "sourceCount": 5
+    },
+    "cost": {
+      "local": true,
+      "cost": 0,
+      "pricing": "none",
+      "note": "deterministic local rule judge (T-273) and local SQLite FTS5; no external service is called, so no monetary pricing is fabricated"
+    },
+    "judgeProvider": "local-rule"
+  },
+  "repeatability": {
+    "repeatable": true,
+    "digestA": "6a00f2de8b853828dfdc952f4733819fd392d1d835270a7b1fc98206e9e2bfac",
+    "digestB": "6a00f2de8b853828dfdc952f4733819fd392d1d835270a7b1fc98206e9e2bfac"
+  },
+  "environment": {
+    "node": "v24.14.0",
+    "platform": "win32",
+    "arch": "x64",
+    "commit": "7a3ec9ecaf09a133e6e90640f544e5513fedafac"
+  }
+}

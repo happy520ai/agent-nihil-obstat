@@ -6,7 +6,11 @@ import { assertProjectPath } from './paths.ts';
 const executeFile = promisify(execFile);
 
 export async function gitTouchedFiles(root: string): Promise<string[]> {
-  const result = await executeFile('git', ['-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 });
+  const result = await executeFile('git', ['-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], {
+    encoding: 'buffer',
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+  });
   const bytes = result.stdout;
   const entries: Buffer[] = [];
   let start = 0;

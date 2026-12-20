@@ -36,7 +36,7 @@ test('catalog is rebuildable, metadata-only and deterministic for the same sourc
     const first = await buildCapabilityAssetCatalog(f.root, NOW);
     const second = await buildCapabilityAssetCatalog(f.root, NOW);
     assert.deepEqual(first.catalog, second.catalog);
-    assert.equal(first.catalog.entries.length, 4);
+    assert.equal(first.catalog.entries.length, f.assets.length);
     const serialized = JSON.stringify(first.catalog);
     for (const asset of f.assets) {
       assert.ok(serialized.includes(asset.content_digest));
@@ -125,6 +125,16 @@ test('digest drift after indexing is refused instead of returning stale metadata
   } finally { await f.cleanup(); }
 });
 
+test('a non-directory asset root fails closed with an unsafe-path error', async () => {
+  const f = await fixture();
+  try {
+    const assetDirectory = join(f.root, 'capabilities', 'assets');
+    await rm(assetDirectory, { recursive: true, force: true });
+    await writeFile(assetDirectory, 'not a directory');
+    await assert.rejects(() => buildCapabilityAssetCatalog(f.root, NOW), toErrorCode('UNSAFE_PATH'));
+  } finally { await f.cleanup(); }
+});
+
 test('invalid source files and identity-mismatched paths are quarantined', async () => {
   const f = await fixture();
   try {
@@ -153,7 +163,7 @@ test('symlinked asset files are refused and the catalog never follows them outsi
     await symlink(source, link);
     const built = await buildCapabilityAssetCatalog(f.root, NOW);
     assert.ok(built.quarantined.some(item => item.path.endsWith('link.json') && item.code === 'SYMLINK'));
-    assert.equal(built.catalog.entries.length, 4);
+    assert.equal(built.catalog.entries.length, f.assets.length);
   } finally {
     await f.cleanup();
     await rm(outside, { recursive: true, force: true });

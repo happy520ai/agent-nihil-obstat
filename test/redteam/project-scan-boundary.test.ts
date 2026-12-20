@@ -26,7 +26,6 @@
  */
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
@@ -137,10 +136,6 @@ void _takeoverStatusGateKeys;
 // Helpers
 // ---------------------------------------------------------------------------
 
-interface LockHandle {
-  kill: () => Promise<void>;
-}
-
 async function makeRoot(t: TestContext, prefix = 'ano-scan-rb-'): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), prefix));
   t.after(async () => {
@@ -202,54 +197,6 @@ async function canSymlink(directory: string): Promise<boolean> {
     await rm(target, { force: true }).catch(() => {});
     return false;
   }
-}
-
-/**
- * Hold a real Windows exclusive lock (`FileShare.None`) on `file` so a
- * subsequent `readFile` fails with `EBUSY`. Resolves once the lock is held.
- */
-async function holdExclusiveLock(file: string, timeoutMs = 10_000): Promise<LockHandle> {
-  const escaped = file.replaceAll("'", "''");
-  const script = `$fs = [System.IO.File]::Open('${escaped}', [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None); Write-Output 'LOCKED'; Start-Sleep -Seconds 60`;
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: ['ignore', 'pipe', 'ignore'] });
-  return new Promise<LockHandle>((resolvePromise, rejectPromise) => {
-    let buffer = '';
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      child.kill();
-      rejectPromise(new Error('timed out waiting for the exclusive lock'));
-    }, timeoutMs);
-    const stdout = child.stdout;
-    if (stdout === null) {
-      clearTimeout(timer);
-      child.kill();
-      rejectPromise(new Error('lock process has no stdout'));
-      return;
-    }
-    stdout.setEncoding('utf8');
-    stdout.on('data', (chunk: string) => {
-      if (settled) return;
-      buffer += chunk;
-      if (buffer.includes('LOCKED')) {
-        settled = true;
-        clearTimeout(timer);
-        resolvePromise({
-          kill: () => new Promise<void>((resolveKill) => {
-            child.once('exit', () => resolveKill());
-            child.kill();
-          }),
-        });
-      }
-    });
-    child.on('error', (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      rejectPromise(error);
-    });
-  });
 }
 
 const SECRET_FIXTURE: Record<string, string> = {
@@ -472,45 +419,32 @@ test('T-109/03 files above maxFileBytes are streamed in chunks and match a full 
 
 // ---- 4. runtime locks degrade one file, never the tree -------------------
 
-test('T-109/04 a runtime EBUSY lock degrades one file and never fails the tree', async (t) => {
+test('T-109/04 a busy-file read failure degrades one file and never fails the tree', async (t) => {
   assert.deepEqual(classifyFingerprintError(Object.assign(new Error('busy'), { code: 'EBUSY' })), { status: 'busy-file', code: 'EBUSY' });
   assert.deepEqual(classifyFingerprintError(Object.assign(new Error('busy'), { code: 'ETXTBSY' })), { status: 'busy-file', code: 'ETXTBSY' });
   assert.deepEqual(classifyFingerprintError(Object.assign(new Error('denied'), { code: 'EACCES' })), { status: 'permission-denied', code: 'EACCES' });
   assert.deepEqual(classifyFingerprintError(Object.assign(new Error('denied'), { code: 'EPERM' })), { status: 'permission-denied', code: 'EPERM' });
   assert.equal(classifyFingerprintError(new Error('mystery')), undefined);
 
-  if (process.platform !== 'win32') {
-    t.skip('the exclusive-lock probe is Windows-specific');
-    return;
-  }
-  const root = await mkdtemp(join(tmpdir(), 'ano-scan-rb-busy-'));
-  let lock: LockHandle | undefined;
-  t.after(async () => {
-    if (lock !== undefined) await lock.kill();
-    await rm(root, { recursive: true, force: true });
-  });
-  await pkg(root, 'busy-file');
+  const root = await makeRepo(t);
   await mkdir(join(root, 'src'), { recursive: true });
   await writeFile(join(root, 'src', 'a.ts'), 'export const a = 1;\n');
-  const locked = join(root, 'src', 'locked.ts');
-  await writeFile(locked, 'export const locked = 1;\n');
-
-  try {
-    lock = await holdExclusiveLock(locked);
-  } catch (error) {
-    t.skip(`cannot hold an exclusive lock in this environment: ${String(error)}`);
-    return;
-  }
-
-  const result = await fingerprintTree(root);
-  const entry = result.degraded.find((degraded) => degraded.path === 'src/locked.ts');
+  const busy = join(root, 'src', 'busy.ts');
+  await writeFile(busy, 'export const busy = 1;\n');
+  const result = await fingerprintTree(root, {
+    readFile: async (path: string) => {
+      if (path === busy) throw Object.assign(new Error('simulated busy file'), { code: 'EBUSY' });
+      return readFile(path);
+    },
+  });
+  const entry = result.degraded.find((degraded) => degraded.path === 'src/busy.ts');
   assert.ok(entry, `expected a degraded record for the busy file, got ${JSON.stringify(result.degraded)}`);
   assert.equal(entry.status, 'busy-file');
   assert.equal(entry.code, 'EBUSY');
   assert.equal(result.status, 'degraded');
   assert.ok(result.files.some((file) => file.path === 'src/a.ts'), 'the rest of the tree must still be fingerprinted');
-  assert.equal(result.files.some((file) => file.path === 'src/locked.ts'), false);
-  assert.equal(existsSync(locked), true, 'a busy file must never be deleted or rewritten');
+  assert.equal(result.files.some((file) => file.path === 'src/busy.ts'), false);
+  assert.equal(existsSync(busy), true, 'a busy file must never be deleted or rewritten');
 });
 
 // ---- 5. malicious globs fail closed at resolution time -----------------

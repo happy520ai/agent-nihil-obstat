@@ -90,7 +90,52 @@ const recallSchema = z.object({
   temporal_mode: z.enum(['CURRENT', 'AS_OF', 'HISTORICAL']).optional(),
   as_of: z.string().datetime().optional(),
   budget: probeBudget.optional(),
+  /** M41-01: restrict the fused candidate set to recall domains. */
+  domains: z.array(z.enum(['memory', 'business', 'skills', 'tools', 'mcp', 'plugins'])).max(6).optional(),
+  /** M41-01: capability-hybrid recall over host/catalog/business slices. */
+  capability_hybrid: z.literal(true).optional(),
+  /** M41-01: fused result size for capability-hybrid recall (1..100). */
+  top_k: z.number().int().positive().max(100).optional(),
+  /** M41-01: explicit roots for host/catalog capability discovery. */
+  capability_roots: z.array(z.string().min(1)).max(256).optional(),
+  /** T-275: bounded expansion rounds for evidence-driven recall (1..2). */
+  max_rounds: z.number().int().min(1).max(2).optional(),
+  /** T-275: retrieval candidate budget for evidence-driven recall. */
+  candidate_budget: z.number().int().positive().max(10_000).optional(),
+  /** T-275: retrieval token budget for evidence-driven recall. */
+  token_budget: z.number().int().positive().max(1_000_000).optional(),
+  /** T-280: explicitly opt in to the lazy loopback Bi-Encoder vector lane. */
+  vector_enabled: z.boolean().optional(),
+  /** T-279: exact structured filters for capability-hybrid business recall. */
+  facets: z.object({
+    category: z.string().min(1).max(512).optional(),
+    platform: z.string().min(1).max(512).optional(),
+    region: z.string().min(1).max(512).optional(),
+    sku_model: z.string().min(1).max(512).optional(),
+    related_ids: z.string().min(1).max(512).optional(),
+    status: z.enum(['active', 'superseded', 'revoked', 'archived']).optional(),
+    as_of: z.string().datetime().optional(),
+  }).strict().optional(),
+  /** T-279: request zero-body taxonomy projection with the receipt. */
+  taxonomy_map: z.boolean().optional(),
 }).strict().superRefine((value, context) => {
+  if (value.capability_hybrid === true) {
+    // Capability-hybrid recall replaces the legacy/probe query modes; mixing
+    // them would silently half-apply two different retrieval strategies.
+    for (const key of ['mode', 'source', 'session', 'from', 'to', 'file', 'symbol', 'keyword', 'provider', 'record_ids', 'limit'] as const) {
+      if (value[key] !== undefined) context.addIssue({ code: 'custom', path: [key], message: `${key} is not allowed with capability_hybrid=true` });
+    }
+    if (!value.query) context.addIssue({ code: 'custom', path: ['query'], message: 'capability_hybrid requires query' });
+  } else {
+    // T-275 evidence-driven bounds only apply to capability-hybrid recall.
+    for (const key of ['max_rounds', 'candidate_budget', 'token_budget'] as const) {
+      if (value[key] !== undefined) context.addIssue({ code: 'custom', path: [key], message: `${key} requires capability_hybrid=true` });
+    }
+    // T-279 metadata options only apply to capability-hybrid recall.
+    for (const key of ['facets', 'taxonomy_map', 'vector_enabled'] as const) {
+      if (value[key] !== undefined) context.addIssue({ code: 'custom', path: [key], message: `${key} requires capability_hybrid=true` });
+    }
+  }
   const probeOnly = ['project_scope', 'requirements', 'temporal_mode', 'as_of', 'budget'] as const;
   if (value.mode === 'probe') {
     if (!value.project_scope) context.addIssue({ code: 'custom', path: ['project_scope'], message: 'probe requires project_scope' });
@@ -130,6 +175,8 @@ const briefSchema = z.object({
   source_pm_page_bytes: z.number().int().min(128).max(65_536).optional(),
   source_pm_task_ids: z.array(z.string().min(1).max(128)).max(256).optional(),
   source_newest_first: z.boolean().optional(),
+  /** M41-01: read-only capability overview over explicit host roots. */
+  capability_roots: z.array(z.string().min(1)).max(256).optional(),
 }).strict().superRefine((value, context) => {
   if (value.context_budget !== undefined && value.include_memory_context !== true && value.micro_protocol !== true) {
     context.addIssue({ code: 'custom', path: ['context_budget'], message: 'context_budget requires include_memory_context=true or micro_protocol=true' });
@@ -211,16 +258,21 @@ const connectionOperations = ['plan', 'connect', 'status', 'export', 'handoff', 
 // T-072: the takeover lifecycle is a strict branch of `track`, mirroring the
 // connection branch. It is not an eighth tool.
 const takeoverOperations = ['grant', 'apply', 'status', 'recover', 'disable', 'revoke'] as const;
+// M41-01: capability asset management rides the same `track` tool; the tool
+// count stays at seven.
+const capabilityOperations = ['list', 'load', 'sync', 'recall'] as const;
+const capabilityAssetKinds = ['knowledge', 'skill', 'tool', 'workflow', 'mcp', 'plugin'] as const;
+const capabilityPayloadKeys = ['roots', 'sources', 'kind', 'id', 'version', 'project_id', 'query', 'domains', 'top_k', 'allow_public_network'] as const;
 const takeoverScopeValues = ['tasks', 'memory', 'acceptance', 'dag'] as const;
 const takeoverPayloadKeys = ['scope', 'granted_by', 'role', 'statement', 'authorization_id', 'confirm'] as const;
-const taskPayloadKeys = ['id', 'title', 'files', 'status', 'evidence_id', 'owned_files'] as const;
+const taskPayloadKeys = ['id', 'title', 'files', 'status', 'evidence_id', 'owned_files', 'declared_files'] as const;
 const connectionPayloadKeys = ['expected_digest', 'expected_source_digest', 'on_conflict'] as const;
 const sha256 = /^[0-9a-f]{64}$/iu;
 const ownedFileClaimSchema = z.object({ path: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/u) }).strict();
 const trackSchema = z.object({
   root, idem_key: idempotencyKey,
-  kind: z.enum(['task', 'milestone', 'checkpoint', 'feature', 'connection', 'takeover']),
-  operation: z.enum([...taskOperations, ...connectionOperations, ...takeoverOperations]),
+  kind: z.enum(['task', 'milestone', 'checkpoint', 'feature', 'connection', 'takeover', 'capability']),
+  operation: z.enum([...taskOperations, ...connectionOperations, ...takeoverOperations, ...capabilityOperations]),
   payload: z.record(z.string(), z.unknown()),
 }).strict().superRefine((value, context) => {
   if (value.kind === 'connection') {
@@ -296,6 +348,67 @@ const trackSchema = z.object({
     }
     return;
   }
+  if (value.kind === 'capability') {
+    if (!(capabilityOperations as readonly string[]).includes(value.operation)) {
+      context.addIssue({ code: 'custom', path: ['operation'], message: `capability kind requires operation ${capabilityOperations.join('|')}` });
+    }
+    for (const key of Object.keys(value.payload)) {
+      if (!(capabilityPayloadKeys as readonly string[]).includes(key)) {
+        context.addIssue({ code: 'custom', path: ['payload', key], message: `capability payload does not accept field ${JSON.stringify(key)}` });
+      }
+    }
+    const payload = value.payload;
+    if (payload.roots !== undefined && (!Array.isArray(payload.roots) || payload.roots.length === 0 || payload.roots.some((entry) => typeof entry !== 'string' || entry.length === 0))) {
+      context.addIssue({ code: 'custom', path: ['payload', 'roots'], message: 'capability payload.roots must be a non-empty string array' });
+    }
+    if (payload.sources !== undefined) {
+      const validSources = Array.isArray(payload.sources) && payload.sources.length > 0
+        && payload.sources.every((entry) => {
+          if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false;
+          const record = entry as Record<string, unknown>;
+          return typeof record.source === 'string' && record.source.length > 0
+            && typeof record.kind === 'string' && record.kind.length > 0;
+        });
+      if (!validSources) {
+        context.addIssue({ code: 'custom', path: ['payload', 'sources'], message: 'capability payload.sources must be a non-empty array of { kind, source } specs' });
+      }
+    }
+    if (payload.kind !== undefined && typeof payload.kind === 'string' && !(capabilityAssetKinds as readonly string[]).includes(payload.kind)) {
+      context.addIssue({ code: 'custom', path: ['payload', 'kind'], message: `capability payload.kind must be one of ${capabilityAssetKinds.join('|')}` });
+    }
+    if (payload.id !== undefined && (typeof payload.id !== 'string' || payload.id.length === 0)) {
+      context.addIssue({ code: 'custom', path: ['payload', 'id'], message: 'capability payload.id must be a non-empty string' });
+    }
+    if (payload.version !== undefined && (typeof payload.version !== 'string' || payload.version.length === 0)) {
+      context.addIssue({ code: 'custom', path: ['payload', 'version'], message: 'capability payload.version must be a non-empty string' });
+    }
+    if (payload.project_id !== undefined && (typeof payload.project_id !== 'string' || payload.project_id.length === 0)) {
+      context.addIssue({ code: 'custom', path: ['payload', 'project_id'], message: 'capability payload.project_id must be a non-empty string' });
+    }
+    if (payload.domains !== undefined) {
+      const validDomains = Array.isArray(payload.domains) && payload.domains.length > 0
+        && payload.domains.every((entry) => typeof entry === 'string' && ['memory', 'business', 'skills', 'tools', 'mcp', 'plugins'].includes(entry));
+      if (!validDomains) {
+        context.addIssue({ code: 'custom', path: ['payload', 'domains'], message: 'capability payload.domains must be a non-empty domain subset' });
+      }
+    }
+    if (payload.top_k !== undefined && typeof payload.top_k === 'number' && (!Number.isInteger(payload.top_k) || payload.top_k < 1 || payload.top_k > 100)) {
+      context.addIssue({ code: 'custom', path: ['payload', 'top_k'], message: 'capability payload.top_k must be an integer between 1 and 100' });
+    }
+    if (payload.max_rows !== undefined && typeof payload.max_rows === 'number' && (!Number.isInteger(payload.max_rows) || payload.max_rows < 1 || payload.max_rows > 5000)) {
+      context.addIssue({ code: 'custom', path: ['payload', 'max_rows'], message: 'capability payload.max_rows must be an integer between 1 and 5000' });
+    }
+    if (payload.allow_public_network !== undefined && payload.allow_public_network !== true) {
+      context.addIssue({ code: 'custom', path: ['payload', 'allow_public_network'], message: 'capability payload.allow_public_network must be the literal true' });
+    }
+    if (value.operation === 'sync' && payload.sources === undefined) {
+      context.addIssue({ code: 'custom', path: ['payload', 'sources'], message: 'capability sync requires payload.sources' });
+    }
+    if (value.operation === 'load' && (typeof payload.id !== 'string' || payload.id.length === 0 || typeof payload.version !== 'string' || payload.version.length === 0)) {
+      context.addIssue({ code: 'custom', path: ['payload'], message: 'capability load requires payload.id and payload.version' });
+    }
+    return;
+  }
   if (value.kind !== 'task') {
     context.addIssue({ code: 'custom', path: ['kind'], message: `${value.kind} kind is not implemented; no mutation was performed.` });
     return;
@@ -318,6 +431,16 @@ const trackSchema = z.object({
       context.addIssue({ code: 'custom', path: ['payload', 'owned_files'], message: 'owned_files must be a non-empty array of { path, sha256 } claims' });
     }
   }
+  const declaredFiles = value.payload.declared_files;
+  if (declaredFiles !== undefined) {
+    if (value.operation !== 'update') {
+      context.addIssue({ code: 'custom', path: ['payload', 'declared_files'], message: 'declared_files is only allowed for task update' });
+    }
+    const paths = z.array(z.string().min(1)).min(1).safeParse(declaredFiles);
+    if (!paths.success) {
+      context.addIssue({ code: 'custom', path: ['payload', 'declared_files'], message: 'declared_files must be a non-empty array of paths' });
+    }
+  }
   const id = value.payload.id;
   if (value.operation !== 'create' && (typeof id !== 'string' || id.length === 0)) {
     context.addIssue({ code: 'custom', path: ['payload', 'id'], message: 'task payload.id must be a non-empty string' });
@@ -337,8 +460,8 @@ const trackSchema = z.object({
       context.addIssue({ code: 'custom', path: ['payload', 'evidence_id'], message: 'complete requires the evidence_id of a recorded Gate verdict' });
     }
   }
-  if (value.operation === 'update' && status === undefined && ownedFiles === undefined) {
-    context.addIssue({ code: 'custom', path: ['payload', 'status'], message: 'task update requires a non-done status or owned_files' });
+  if (value.operation === 'update' && status === undefined && ownedFiles === undefined && declaredFiles === undefined) {
+    context.addIssue({ code: 'custom', path: ['payload', 'status'], message: 'task update requires a non-done status, owned_files or declared_files' });
   }
 });
 
@@ -346,7 +469,7 @@ export const toolCatalog = [
   { name: 'brief', access: 'read', summary: '恢复项目当前视图；source_read=true 可按权威账本快照读取原始事件并续页，source_file 可按源文件快照读取原文；未读全会显式标记。', input: briefSchema },
   { name: 'explore', access: 'read', summary: '返回符号、调用路径、影响范围及结构降级说明；文件级 outline/impact 查询与九类覆盖分类经结构分析投影提供（ADR-010）。', input: z.object({ root, query: z.string().min(1), budget: z.number().int().positive().optional() }).strict() },
   { name: 'recall', access: 'read', summary: '按固定结构化条件检索合成会话历史；source=connected 时检索已接入的 pm-mcp 记录，不执行脚本、不自动记录为 note；结果附接管状态（只读）。', input: recallSchema },
-  { name: 'track', access: 'write', summary: '管理原生任务（create/update/complete/cancel/reopen；多会话工作区应在 task/update 提交非空 hash-backed owned_files；complete 必须携带已记录的 Gate evidence_id）与 Connect 接入（plan/connect/status/export/handoff）及 PM→ANO 迁移（migrate_plan/migrate_apply/reconcile，写操作幂等）；接管生命周期 grant/apply/status/recover/disable/revoke（apply/recover/disable/revoke 必须显式 confirm=true）；接管项目按策略路由（enforced=ANO 主写，recovery 拒绝写）。', input: trackSchema },
+  { name: 'track', access: 'write', summary: '管理原生任务（create/update/complete/cancel/reopen；多会话工作区应在 task/update 提交非空 hash-backed owned_files；已创建任务的历史声明路径可用 declared_files 追加更正；complete 必须携带已记录的 Gate evidence_id）与 Connect 接入（plan/connect/status/export/handoff）及 PM→ANO 迁移（migrate_plan/migrate_apply/reconcile，写操作幂等）；接管生命周期 grant/apply/status/recover/disable/revoke（apply/recover/disable/revoke 必须显式 confirm=true）；接管项目按策略路由（enforced=ANO 主写，recovery 拒绝写）。', input: trackSchema },
   { name: 'note', access: 'write', summary: '记录带 Anchor 的 Decision、Pitfall、Memory 或会话摘要到账本；接管项目按策略路由（enforced=ANO 主写，recovery 拒绝写）。', input: noteSchema },
   { name: 'verify', access: 'write', summary: '采集外部执行证据并计算任务或发布裁决，不代替人工放行。', input: verifySchema },
   { name: 'audit', access: 'read+findings', summary: '执行本地漂移、安全、许可证、治理或依赖审计；Finding 只存指纹与位置，联网需 confirm=true。', input: z.object({ root, idem_key: idempotencyKey, scope: z.enum(['drift', 'security', 'license', 'governance', 'deps']), confirm: z.literal(true).optional(), online: z.boolean().optional() }).strict() },

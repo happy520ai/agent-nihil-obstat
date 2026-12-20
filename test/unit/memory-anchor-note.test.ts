@@ -139,6 +139,30 @@ test('resolveAnchor demotes a stale symbol table but keeps content evidence from
   assert.equal(byFragment.reason, 'fragment-match');
 });
 
+test('resolveAnchor does not read an unbound binary file to report a stale anchor', () => {
+  let existenceChecks = 0;
+  let contentReads = 0;
+  const source = {
+    findSymbolById: () => undefined,
+    findSymbolByQualifiedName: () => undefined,
+    fileExists: (file: string) => { existenceChecks += 1; return file === 'server/data/app.db'; },
+    readFile: () => { contentReads += 1; throw new Error('unbound binary body must not be read'); },
+  };
+
+  const insufficient = resolveAnchor({ file: 'server/data/app.db' }, source);
+  assert.equal(insufficient.status, 'stale');
+  assert.equal(insufficient.reason, 'insufficient-anchor-evidence');
+  assert.equal(existenceChecks, 1);
+  assert.equal(contentReads, 0);
+
+  const missing = resolveAnchor({ file: 'server/data/missing.db', symbolId: 'unknown' }, source);
+  assert.equal(missing.status, 'stale');
+  assert.equal(missing.reason, 'file-missing');
+  assert.equal(missing.file, null);
+  assert.equal(existenceChecks, 2);
+  assert.equal(contentReads, 0);
+});
+
 test('anchorSourceFromGraph carries symbol-table freshness into resolutions', () => {
   const snapshot = { symbols: symbols() } as unknown as Parameters<typeof anchorSourceFromGraph>[0];
   const readFile = (file: string) => (file === 'src/a.ts' ? 'export const alpha = 1;\n' : undefined);
