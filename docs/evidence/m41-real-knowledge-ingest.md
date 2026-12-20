@@ -166,4 +166,3 @@ Aggregate before/after comparison on the same authorized 2,891-row / 3,365-slice
 | 60-row sampled real business body-only contiguous CJK phrase 4–12 chars (FTS5) | 57 zero-hits, R@1 **0.0%**, R@5 **0.0%**, R@25 **0.0%**, MRR **0.000** | **0 zero-hits**, R@1 **71.7%**, R@5 **88.3%**, R@25 **91.7%**, MRR **0.788** |
 | End-to-end `recall()` on first 12 sampled rows (title / body-only CJK phrase) | target cited `1/12` / `0/12` (10 / 11 zero-citation) | target cited **`10/12`** / **`9/12`** (**12/12** non-empty attested citations for both; avg 401.8 / 394.0 ms) |
 | Negative controls (`zxqvbnm_nonexistent_9991`, `量子引力弦论超对称方程组测试`) | 0 FTS / 0 citations | **0 FTS / 0 citations** |
-

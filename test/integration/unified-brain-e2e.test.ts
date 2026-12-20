@@ -189,7 +189,7 @@ if (RUN_REAL_DB_E2E) test('authorized real business DB ingest and recall stays r
       recall_lane_count: new Set(recall.hits.flatMap(hit => hit.lanes)).size,
       ingest_ms: Number(ingestMs.toFixed(2)),
       recall_ms: Number(recallMs.toFixed(2)),
-      elapsed_ms: Number(elapsedMs.toFixed(2)), 
+      elapsed_ms: Number(elapsedMs.toFixed(2)),
       source_bytes_before: before,
       source_bytes_after: statSync(databasePath).size,
       database_mode: 'read-only',
