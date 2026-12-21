@@ -16,6 +16,10 @@ export interface EvidenceRunTranscript {
   readonly exitCode: number | null;
   readonly signal: string | null;
   readonly timedOut: boolean;
+  /** True when the bounded executor discarded any stdout bytes. */
+  readonly stdoutTruncated?: boolean;
+  /** True when the bounded executor discarded any stderr bytes. */
+  readonly stderrTruncated?: boolean;
   readonly error?: string;
 }
 
@@ -32,6 +36,8 @@ export interface EvidencePrepareRequest {
 export interface PreparedEvidenceCommand {
   readonly argv: string[];
   readonly testFiles: string[];
+  /** Package directories proved by the adapter and expected in the result stream. */
+  readonly testPackages?: string[];
   /**
    * Argv as persisted for idempotency (params and digest). Adapters that append
    * ANO-owned artifacts (pytest `--junitxml=...`) return the normalized input
@@ -50,6 +56,8 @@ export interface PreparedEvidenceCommand {
 export interface EvidenceParseContext extends EvidenceRunTranscript {
   readonly root: string;
   readonly runId: string;
+  /** Package directories or import paths selected by the prepared command. */
+  readonly testPackages?: readonly string[];
 }
 
 /** Counts are the only source of truth for `ok`; failure text is advisory evidence. */

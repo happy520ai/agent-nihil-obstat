@@ -10,6 +10,7 @@ import type { GraphStore } from '../structure/store.ts';
 import type { Freshness, GraphSnapshot } from '../structure/types.ts';
 import { nodeEvidenceAdapter, SHELL_EXECUTABLES, validateNodeTestCommand } from './adapters/node.ts';
 import { pytestEvidenceAdapter } from './adapters/pytest.ts';
+import { goEvidenceAdapter } from './adapters/go.ts';
 import type { EvidenceAdapter } from './adapters/types.ts';
 import { executeEvidence, redactArgv } from './evidence.ts';
 import { resolveOwnedFiles } from './owned-files.ts';
@@ -54,7 +55,7 @@ function structureRequestOptions(value: boolean | VerifyStructureOptions | undef
 }
 
 /** Registered evidence adapters. detect() sets are disjoint; Node stays first for its exact refusal text. */
-const EVIDENCE_ADAPTERS: readonly EvidenceAdapter[] = [nodeEvidenceAdapter, pytestEvidenceAdapter];
+const EVIDENCE_ADAPTERS: readonly EvidenceAdapter[] = [nodeEvidenceAdapter, pytestEvidenceAdapter, goEvidenceAdapter];
 
 /**
  * Chooses the adapter that owns argv before anything runs. Unknown runners keep
@@ -411,7 +412,11 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
       ...(prepared.env !== undefined ? { env: { ...prepared.env } } : {}),
       ...(prepared.envExclude !== undefined ? { envExclude: prepared.envExclude } : {}),
     };
-    const executed = await executeEvidence(command, before.hash, snapshot.revision, environment, { adapter, runId });
+    const executed = await executeEvidence(command, before.hash, snapshot.revision, environment, {
+      adapter,
+      runId,
+      ...(prepared.testPackages !== undefined ? { testPackages: prepared.testPackages } : {}),
+    });
     const after = await fingerprintProject(root, scan);
     const drift = sourceDrift(before, after, services.graph.supportedExtensions);
     evidence = drift.length

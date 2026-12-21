@@ -1,5 +1,6 @@
-import { lstat, mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, readFile, readdir } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { defaultScanExclude, fingerprintTree, type SourceFingerprint } from '../core/fingerprint.ts';
 import { fingerprintSourceRoots, isPythonBytecode } from '../core/source-scan.ts';
@@ -15,6 +16,7 @@ import {
 import { emptyCaveats, type CallEdge, type CallLabel, type CallProvenance, type CaveatDynamicLoadSite, type CaveatSemanticGap, type DynamicLoadPattern, type DynamicLoadTier, type EdgeKind, type EdgeProvenance, type GraphCaveats, type GraphEdge, type GraphSnapshot, type SourceFile, type SymbolNode } from './types.ts';
 import { buildSnapshot, ENABLE_PYTHON_STRUCTURE, EXTRACTOR_VERSION, supportedStructureExtensions, type BuildReport, type ParsedCache } from './extractor.ts';
 import { createPythonResolutionContext } from './imports-python.ts';
+import { createGoResolutionContext } from './imports-go.ts';
 import type { ParsedFile } from './extractors/ts.ts';
 import { checkGraphFreshness, collectSourceMetadata, metadataMatches, recheckManifestContent, type SourceMetadata } from './fresh.ts';
 import type { Freshness } from './types.ts';
@@ -25,6 +27,7 @@ export type { FreshnessCheck } from './fresh.ts';
 export type { Resolution, ResolutionContext, ResolutionStatus, PathAliasRule, WorkspaceEntry, WorkspacePackage } from './imports.ts';
 export type { ExportResolution, BarrelLabel, WildcardTarget } from './barrel.ts';
 export type { ParsedFile, ParsedImport, LocalDefinition, NamedExport, SymbolKind, LocalCall, LocalMember, LocalInstance } from './extractors/ts.ts';
+export type { GoParsedFile, GoImportRecord, GoDefinition } from './extractors/go.ts';
 
 export interface GraphStoreOpenOptions {
   wasmDirectory?: string;
@@ -121,6 +124,8 @@ interface MetaRow {
 
 /** Schema 2 adds L2 call edges and the content-hash parse cache. */
 const SCHEMA_VERSION = '2';
+const MAX_GO_MARKER_SCAN_ENTRIES = 200_000;
+const MAX_GO_MARKER_BYTES = 1_048_576;
 
 const CALL_LABELS: ReadonlySet<string> = new Set<CallLabel>([
   'local', 'imported', 'member', 'this', 'namespace', 'new', 'instance', 'barrel_wildcard',
@@ -286,6 +291,7 @@ export class GraphStore {
   private structureKey = '';
   private storedStructureKey: string | undefined;
   private enablePythonStructure = false;
+  private goModuleIdentity = '{}';
   private lastOutcome: GraphBuildOutcome | undefined;
 
   private constructor(root: string, database: DatabaseSync, wasmDirectory: string | undefined, readFile: ((absolutePath: string) => Promise<string>) | undefined) {
@@ -305,13 +311,8 @@ export class GraphStore {
     store.forceRebuild = options.rebuild === true;
     store.enablePythonStructure = options.enablePythonStructure ?? ENABLE_PYTHON_STRUCTURE;
     store.scan = await store.resolveScan(options.scan);
-    if (store.scan !== undefined) {
-      store.sourceRoots = [...store.scan.sourceRoots];
-      store.baseRoot = store.scan.gitRoot;
-    } else {
-      store.sourceRoots = [absoluteRoot];
-      store.baseRoot = absoluteRoot;
-    }
+    store.sourceRoots = store.scan !== undefined ? [...store.scan.sourceRoots] : [absoluteRoot];
+    store.baseRoot = store.scan !== undefined ? store.scan.gitRoot : absoluteRoot;
     store.structureKey = await store.computeStructureKey();
     const migrated = store.initializeSchema();
     store.graph = store.replay();
@@ -356,6 +357,64 @@ export class GraphStore {
     return resolveProjectScan({ startRoot: this.root, ...scan });
   }
 
+  /**
+   * Read only Go module/workspace marker paths for cache identity. The walk is
+   * bounded and honors the shared default exclusions; it never reads marker
+   * contents during traversal or follows links. An over-budget walk fails closed
+   * in `refreshGoModuleIdentity`.
+   */
+  private async readGoMarkerFiles(): Promise<{ paths: string[]; digest: string }> {
+    const markers = new Set<string>();
+    let entriesSeen = 0;
+    const walk = async (directory: string): Promise<void> => {
+      const entries = await readdir(directory, { withFileTypes: true });
+      entries.sort((left, right) => Buffer.from(left.name).compare(Buffer.from(right.name)));
+      for (const entry of entries) {
+        entriesSeen += 1;
+        if (entriesSeen > MAX_GO_MARKER_SCAN_ENTRIES) {
+          throw new Error(`Go marker scan exceeded ${MAX_GO_MARKER_SCAN_ENTRIES} filesystem entries`);
+        }
+        const absolute = join(directory, entry.name);
+        const path = relative(this.baseRoot, absolute).split(sep).join('/');
+        if (entry.isSymbolicLink() || defaultScanExclude(path)) continue;
+        if (entry.isDirectory()) {
+          await walk(absolute);
+        } else if (entry.isFile() && (entry.name === 'go.mod' || entry.name === 'go.work')) {
+          markers.add(path);
+        }
+      }
+    };
+    await walk(this.baseRoot);
+    const paths = [...markers].sort();
+    const digest = createHash('sha256');
+    for (const path of paths) {
+      const absolute = join(this.baseRoot, ...path.split('/'));
+      const stats = await lstat(absolute);
+      if (!stats.isFile() || stats.isSymbolicLink()) throw new Error(`Go marker is not a regular file: ${path}`);
+      digest.update(path).update('\0').update(String(stats.size)).update('\0').update(String(stats.mtimeMs)).update('\0');
+      if (stats.size <= MAX_GO_MARKER_BYTES) digest.update(await readFile(absolute));
+      else digest.update('oversized');
+      digest.update('\n');
+    }
+    return { paths, digest: digest.digest('hex') };
+  }
+
+  private async refreshGoModuleIdentity(): Promise<void> {
+    try {
+      const markerFiles = await this.readGoMarkerFiles();
+      const context = await createGoResolutionContext(this.baseRoot, markerFiles.paths);
+      this.goModuleIdentity = JSON.stringify({
+        supported: context.supported,
+        modulePath: context.modulePath,
+        markers: context.markers,
+        caveats: context.caveats,
+        markerDigest: markerFiles.digest,
+      });
+    } catch (error) {
+      this.goModuleIdentity = JSON.stringify({ error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   private computeScanKey(): string | undefined {
     if (this.scan === undefined) return undefined;
     return JSON.stringify({
@@ -379,21 +438,23 @@ export class GraphStore {
    * build stays byte-for-byte unaffected by Python config edits.
    */
   private async computeStructureKey(): Promise<string> {
+    await this.refreshGoModuleIdentity();
     if (!this.enablePythonStructure) {
-      return JSON.stringify({ enabled: false, extractorVersion: EXTRACTOR_VERSION });
+      return JSON.stringify({ enabled: false, extractorVersion: EXTRACTOR_VERSION, goModule: this.goModuleIdentity });
     }
     try {
       const context = await createPythonResolutionContext(this.baseRoot, []);
       return JSON.stringify({
         enabled: true,
         extractorVersion: EXTRACTOR_VERSION,
-        pythonRoots: [...context.roots],
-        pythonRootCaveats: [...context.caveats],
+        goModule: this.goModuleIdentity,
+        pythonContext: context,
       });
     } catch (error) {
       return JSON.stringify({
         enabled: true,
         extractorVersion: EXTRACTOR_VERSION,
+        goModule: this.goModuleIdentity,
         pythonRootsError: error instanceof Error ? error.message : String(error),
       });
     }
@@ -823,6 +884,12 @@ export class GraphStore {
    */
   async ensureFresh(): Promise<GraphBuildOutcome> {
     this.assertOpen();
+    const structureKey = await this.computeStructureKey();
+    if (structureKey !== this.structureKey || this.storedStructureKey !== structureKey) {
+      this.structureKey = structureKey;
+      this.cacheInvalid = true;
+      this.currentFreshness = { status: 'stale', stale: Object.keys(this.graph.files).length };
+    }
     const reuse = this.scan?.reuse ?? 'auto';
     if (this.forceRebuild || reuse === 'never') {
       await this.build();

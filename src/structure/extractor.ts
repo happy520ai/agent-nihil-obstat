@@ -6,11 +6,13 @@ import type { SourceFingerprint } from '../core/fingerprint.ts';
 import { emptyCaveats, STRUCTURE_UNSUPPORTED_INPUT, type CallEdge, type CallLabel, type CallProvenance, type CaveatSemanticGap, type EdgeKind, type EdgeProvenance, type GraphCaveats, type GraphEdge, type GraphSnapshot, type SourceFile, type SymbolNode } from './types.ts';
 import { caveatEvidenceFromParsed, createTsExtractor, SUPPORTED_EXTENSIONS, type LocalCall, type LocalDefinition, type LocalMember, type ParsedFile, type TsExtractor } from './extractors/ts.ts';
 import { createPythonExtractor, PYTHON_EXTENSIONS, type PythonExtractor, type PythonParsedFile } from './extractors/python.ts';
+import { createGoExtractor, GO_EXTENSIONS, isGoParsedFile, type GoExtractor, type GoParsedFile } from './extractors/go.ts';
 
 /** Consumed by structure analysis (T-113/T-115/T-116) to classify CJS export symbols. */
 export type { CommonjsExportItem } from './extractors/ts.ts';
 import { createResolutionContext, resolveProjectCandidate, resolveSpecifier, type ResolutionContext } from './imports.ts';
 import { buildPythonImportEdges, createPythonResolutionContext, pythonModuleName } from './imports-python.ts';
+import { buildGoImportEdges, createGoResolutionContext } from './imports-go.ts';
 import { resolveExportedName, wildcardTargets } from './barrel.ts';
 
 export type EdgeLabel = NonNullable<GraphEdge['label']>;
@@ -22,10 +24,12 @@ export type EdgeLabel = NonNullable<GraphEdge['label']>;
  * the parse cache by the structure flag, so a TS-only build never reuses a
  * Python-enabled parse (and vice versa).
  */
-export const EXTRACTOR_VERSION = 'p6-test-asset-hash-v1';
+export const EXTRACTOR_VERSION = 'p6-go-l1-v1';
 
 /** Parse-cache version suffix for builds that opted into Python structure. */
 export const EXTRACTOR_VERSION_PYTHON = `${EXTRACTOR_VERSION}+python`;
+/** Parse-cache version suffix for builds that include the default Go structure pack. */
+export const EXTRACTOR_VERSION_GO = `${EXTRACTOR_VERSION}+go`;
 
 /**
  * ADR-014 §5.5: Python structure stays closed until PY-12 flips it after the
@@ -41,13 +45,15 @@ export const ENABLE_PYTHON_STRUCTURE = false;
  * from the builder when the flag is opened (ADR-014 §5.5/§7).
  */
 export const TS_STRUCTURE_EXTENSIONS: readonly string[] = Object.freeze([...SUPPORTED_EXTENSIONS]);
+export const GO_STRUCTURE_EXTENSIONS: readonly string[] = Object.freeze([...GO_EXTENSIONS]);
+const GO_ENABLED_EXTENSIONS: readonly string[] = Object.freeze([...TS_STRUCTURE_EXTENSIONS, ...GO_STRUCTURE_EXTENSIONS]);
 
 const PYTHON_STRUCTURE_EXTENSIONS: readonly string[] = Object.freeze([...PYTHON_EXTENSIONS]);
-const PYTHON_ENABLED_EXTENSIONS: readonly string[] = Object.freeze([...TS_STRUCTURE_EXTENSIONS, ...PYTHON_STRUCTURE_EXTENSIONS]);
+const PYTHON_ENABLED_EXTENSIONS: readonly string[] = Object.freeze([...GO_ENABLED_EXTENSIONS, ...PYTHON_STRUCTURE_EXTENSIONS]);
 
 export const SUPPORTED_STRUCTURE_EXTENSIONS: readonly string[] = ENABLE_PYTHON_STRUCTURE
   ? PYTHON_ENABLED_EXTENSIONS
-  : TS_STRUCTURE_EXTENSIONS;
+  : GO_ENABLED_EXTENSIONS;
 
 /**
  * Extensions the structure builder may parse. The no-argument form follows the
@@ -55,7 +61,7 @@ export const SUPPORTED_STRUCTURE_EXTENSIONS: readonly string[] = ENABLE_PYTHON_S
  * `false` is the only way to request the frozen TS-only baseline.
  */
 export function supportedStructureExtensions(enabled: boolean = ENABLE_PYTHON_STRUCTURE): readonly string[] {
-  return enabled ? PYTHON_ENABLED_EXTENSIONS : TS_STRUCTURE_EXTENSIONS;
+  return enabled ? PYTHON_ENABLED_EXTENSIONS : GO_ENABLED_EXTENSIONS;
 }
 
 export interface BuildReport {
@@ -140,6 +146,17 @@ function isSupported(path: string, extensions: readonly string[]): boolean {
 function isPythonPath(path: string): boolean {
   return PYTHON_EXTENSIONS.some((extension) => path.endsWith(extension));
 }
+
+function isGoPath(path: string): boolean {
+  return GO_EXTENSIONS.some((extension) => path.toLowerCase().endsWith(extension));
+}
+
+const GO_DEGRADED_PATTERNS: ReadonlySet<string> = new Set([
+  'go-module-layout',
+  'go-syntax-error',
+  'go-build-tag',
+  'go-import-ambiguous',
+]);
 
 function isPythonParsedFile(parsed: ParsedFile): parsed is PythonParsedFile {
   return (parsed as { language?: unknown }).language === 'python';
@@ -855,7 +872,6 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
   const previousCalls = previous.calls ?? [];
   const parsedCache = input.parsedCache ?? {};
   const pythonEnabled = input.enablePythonStructure ?? ENABLE_PYTHON_STRUCTURE;
-  const cacheVersion = pythonEnabled ? EXTRACTOR_VERSION_PYTHON : EXTRACTOR_VERSION;
   const supportedExtensions = supportedStructureExtensions(pythonEnabled);
   const sourceFiles = input.fingerprint.files.filter((file) => isSupported(file.path, supportedExtensions));
   // A readdir failure at the root is reported as '.', which must retain *every*
@@ -867,7 +883,15 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
   const retainedCalls: CallEdge[] = [];
   const parsedFiles: ParsedCache = {};
   const extractor = await createTsExtractor(input.wasmDirectory !== undefined ? { wasmDirectory: input.wasmDirectory } : {});
+  let goExtractor: GoExtractor | undefined;
   const degradedReasons: string[] = input.fingerprint.degraded.map((entry) => `fingerprint-degraded:${entry.path}:${entry.code}`);
+  if (sourceFiles.some((file) => isGoPath(file.path))) {
+    try {
+      goExtractor = await createGoExtractor(input.wasmDirectory !== undefined ? { wasmDirectory: input.wasmDirectory } : {});
+    } catch (error) {
+      degradedReasons.push(`go-extractor-init-failed:${error instanceof Error ? error.message : String(error)}:${STRUCTURE_UNSUPPORTED_INPUT}`);
+    }
+  }
   const parsedModules = new Map<string, ParsedFile>();
   const unresolvedDynamicByFile = new Map<string, number>();
   // Python grammar/parser loading is opt-in and skipped entirely when no
@@ -903,7 +927,10 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
       if (files[entry.path] && input.fingerprint.degraded.length > 0) continue;
       const previousFile = previous.files[entry.path];
       const cached = parsedCache[entry.path];
-      if (previousFile !== undefined && cached !== undefined && previousFile.hash === entry.hash && cached.hash === entry.hash && cached.version === cacheVersion) {
+      const expectedCacheVersion = isGoPath(entry.path)
+        ? EXTRACTOR_VERSION_GO
+        : pythonEnabled ? EXTRACTOR_VERSION_PYTHON : EXTRACTOR_VERSION;
+      if (previousFile !== undefined && cached !== undefined && previousFile.hash === entry.hash && cached.hash === entry.hash && cached.version === expectedCacheVersion) {
         // Content hash unchanged: reuse the parse result and recompute edges only.
         files[entry.path] = { path: entry.path, hash: entry.hash, dynamicLoads: cached.parsed.dynamicLoads };
         parsedModules.set(entry.path, cached.parsed);
@@ -955,6 +982,9 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
         if (isPythonPath(entry.path)) {
           if (pythonExtractor === undefined) throw new Error('Python structure extractor unavailable');
           parsed = pythonExtractor.parse(entry.path, source);
+        } else if (isGoPath(entry.path)) {
+          if (goExtractor === undefined) throw new Error('Go structure extractor unavailable');
+          parsed = goExtractor.parse(entry.path, source);
         } else {
           parsed = extractor.parse(entry.path, source);
         }
@@ -975,7 +1005,10 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
         continue;
       }
       parsedModules.set(entry.path, parsed);
-      parsedFiles[entry.path] = { hash: entry.hash, version: cacheVersion, parsed };
+      const parsedVersion = isGoPath(entry.path)
+        ? EXTRACTOR_VERSION_GO
+        : pythonEnabled ? EXTRACTOR_VERSION_PYTHON : EXTRACTOR_VERSION;
+      parsedFiles[entry.path] = { hash: entry.hash, version: parsedVersion, parsed };
       files[entry.path] = { path: entry.path, hash: entry.hash, dynamicLoads: parsed.dynamicLoads };
       if (parsed.unresolvedDynamicLoads > 0) unresolvedDynamicByFile.set(entry.path, parsed.unresolvedDynamicLoads);
       if (!isPythonParsedFile(parsed)) pushParsedSymbols(symbols, entry.path, parsed);
@@ -983,6 +1016,7 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
     }
   } finally {
     extractor.close();
+    goExtractor?.close();
     pythonExtractor?.close();
   }
 
@@ -999,6 +1033,7 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
     // Python L0/L1 edges are produced only by the Python resolver below; the
     // TS resolver, barrel logic and L2 call graph must never see a Python file.
     if (isPythonParsedFile(parsed)) continue;
+    if (isGoParsedFile(parsed)) continue;
     addImportEdges(edges, parsed, context, parsedModules, unresolvedDynamicByFile);
     addReexportEdges(edges, parsed, context, parsedModules);
     addCallEdges(callEdges, parsed, context, parsedModules, indexes, callStats);
@@ -1008,8 +1043,13 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
   // Python opt-in: module naming and L0/L1 edges come from the Python resolver,
   // never a duplicate implementation here. ADR-014 §8 keeps Python L2 out.
   const pythonModules = new Map<string, PythonParsedFile>();
-  for (const [path, parsed] of parsedModules) if (isPythonParsedFile(parsed)) pythonModules.set(path, parsed);
+  const goModules = new Map<string, GoParsedFile>();
+  for (const [path, parsed] of parsedModules) {
+    if (isPythonParsedFile(parsed)) pythonModules.set(path, parsed);
+    if (isGoParsedFile(parsed)) goModules.set(path, parsed);
+  }
   let pythonCaveats: CaveatSemanticGap[] = [];
+  let goCaveats: CaveatSemanticGap[] = [];
   if (pythonEnabled && pythonModules.size > 0) {
     let pythonContext: Awaited<ReturnType<typeof createPythonResolutionContext>> | undefined;
     try {
@@ -1028,6 +1068,19 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
         : path.replace(/\.pyi?$/u, '').replaceAll('/', '.');
       pushPythonSymbols(symbols, path, parsed, moduleName);
     }
+  }
+  if (goModules.size > 0) {
+    try {
+      const goContext = await createGoResolutionContext(input.root, input.fingerprint.files.map((file) => file.path));
+      const result = buildGoImportEdges(goContext, goModules);
+      for (const edge of result.edges) edges.add(edge.from, edge.to, edge.kind, edge.provenance, edge.importedNames, edge.label);
+      goCaveats = result.caveats;
+    } catch (error) {
+      degradedReasons.push(`go-edges-failed:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  for (const gap of goCaveats) {
+    if (GO_DEGRADED_PATTERNS.has(gap.pattern)) degradedReasons.push(`go-structure-degraded:${gap.pattern}:${gap.file}:${gap.line}`);
   }
   for (const edge of retainedEdges) {
     edges.add(edge.from, edge.to, edge.kind, edge.provenance, edge.importedNames, edge.label);
@@ -1071,7 +1124,7 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
   // dropped when only some files changed.
   const evidenceParsed = Object.keys(parsedFiles).sort().map((path) => parsedFiles[path]!.parsed);
   const evidence = caveatEvidenceFromParsed(evidenceParsed);
-  caveats.semanticGaps = mergeSemanticGaps(evidence.semanticGaps, pythonCaveats);
+  caveats.semanticGaps = mergeSemanticGaps(mergeSemanticGaps(evidence.semanticGaps, pythonCaveats), goCaveats);
   caveats.dynamicLoadKinds = evidence.dynamicLoadKinds;
   caveats.dynamicLoadSites = evidence.dynamicLoadSites;
   caveats.registryFiles = evidence.registryFiles;

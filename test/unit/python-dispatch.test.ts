@@ -10,8 +10,10 @@ import {
   buildSnapshot,
   ENABLE_PYTHON_STRUCTURE,
   EXTRACTOR_VERSION,
+  EXTRACTOR_VERSION_PYTHON,
   supportedStructureExtensions,
   SUPPORTED_STRUCTURE_EXTENSIONS,
+  GO_STRUCTURE_EXTENSIONS,
   TS_STRUCTURE_EXTENSIONS,
 } from '../../src/structure/extractor.ts';
 import { checkGraphFreshness, collectSourceMetadata } from '../../src/structure/fresh.ts';
@@ -65,17 +67,19 @@ const PYTHON_FIXTURE = {
   ].join('\n'),
 };
 
-test('structure extensions have one frozen TS-only default and Python stays opt-in', () => {
+test('structure extensions share the TS/JS+Go default while Python stays opt-in', () => {
   assert.equal(ENABLE_PYTHON_STRUCTURE, false);
   assert.equal(Object.isFrozen(SUPPORTED_STRUCTURE_EXTENSIONS), true);
-  assert.equal(SUPPORTED_STRUCTURE_EXTENSIONS, TS_STRUCTURE_EXTENSIONS);
+  assert.deepEqual(SUPPORTED_STRUCTURE_EXTENSIONS, [...TS_STRUCTURE_EXTENSIONS, ...GO_STRUCTURE_EXTENSIONS]);
   assert.equal(Object.isFrozen(TS_STRUCTURE_EXTENSIONS), true);
   // The hook must share the structure layer's public default object, not a copy.
   assert.equal(SUPPORTED_PRE_TOOL_EXTENSIONS, SUPPORTED_STRUCTURE_EXTENSIONS);
   assert.equal(supportedStructureExtensions(), SUPPORTED_STRUCTURE_EXTENSIONS);
-  assert.equal(supportedStructureExtensions(false), TS_STRUCTURE_EXTENSIONS);
+  assert.deepEqual(supportedStructureExtensions(false), [...TS_STRUCTURE_EXTENSIONS, ...GO_STRUCTURE_EXTENSIONS]);
+  assert.equal(TS_STRUCTURE_EXTENSIONS.includes('.go'), false);
   assert.ok(SUPPORTED_STRUCTURE_EXTENSIONS.includes('.ts'));
   assert.ok(SUPPORTED_STRUCTURE_EXTENSIONS.includes('.js'));
+  assert.ok(SUPPORTED_STRUCTURE_EXTENSIONS.includes('.go'));
   assert.equal(SUPPORTED_STRUCTURE_EXTENSIONS.includes('.py'), false);
   assert.equal(SUPPORTED_STRUCTURE_EXTENSIONS.includes('.pyi'), false);
 
@@ -130,8 +134,8 @@ test('opted-in Python graph uses module-qualified L1 symbols and L0/L1 edges onl
   const { snapshot, report, parsedFiles } = await buildSnapshot({ root, fingerprint, enablePythonStructure: true });
   assert.equal(report.degraded, false);
   assert.deepEqual(Object.keys(snapshot.files).sort(), ['src/a.ts', 'src/pkg/helper.py', 'src/pkg/mod.py']);
-  assert.equal(parsedFiles['src/pkg/mod.py']?.version, `${EXTRACTOR_VERSION}+python`);
-  assert.equal(parsedFiles['src/a.ts']?.version, `${EXTRACTOR_VERSION}+python`);
+  assert.equal(parsedFiles['src/pkg/mod.py']?.version, EXTRACTOR_VERSION_PYTHON);
+  assert.equal(parsedFiles['src/a.ts']?.version, EXTRACTOR_VERSION_PYTHON);
 
   const method = snapshot.symbols.find((symbol) => symbol.name === 'greet');
   assert.equal(method?.qualifiedName, 'pkg.mod:Greeter.greet');

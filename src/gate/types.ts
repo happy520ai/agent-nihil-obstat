@@ -15,6 +15,8 @@ export const evidenceEnvironmentSchema = z.object({
   interpreter: z.string().min(1).optional(),
   interpreterSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   resultXmlSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  go: z.string().min(1).optional(),
+  goSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict();
 export type EvidenceEnvironment = z.infer<typeof evidenceEnvironmentSchema>;
 

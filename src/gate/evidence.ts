@@ -71,6 +71,8 @@ export interface EvidenceExecutionOptions {
   readonly adapter?: EvidenceAdapter;
   /** Must match the runId passed to `adapter.prepare` so adapter-owned artifacts resolve. */
   readonly runId?: string;
+  /** Package selectors proved during adapter preparation. */
+  readonly testPackages?: readonly string[];
 }
 
 export async function executeEvidence(command: EvidenceCommand, sourceFingerprint: string, graphRevision: string, environment?: EvidenceEnvironment, options: EvidenceExecutionOptions = {}): Promise<Evidence> {
@@ -78,7 +80,7 @@ export async function executeEvidence(command: EvidenceCommand, sourceFingerprin
   const runId = options.runId ?? randomUUID();
   const startedAt = new Date().toISOString();
   const start = performance.now();
-  const result = await new Promise<{ stdout: string; stderr: string; exitCode: number | null; signal: string | null; timedOut: boolean; error?: string }>((resolve) => {
+  const result = await new Promise<{ stdout: string; stderr: string; stdoutTruncated: boolean; stderrTruncated: boolean; exitCode: number | null; signal: string | null; timedOut: boolean; error?: string }>((resolve) => {
     let child;
     try {
       const env = { ...process.env };
@@ -90,19 +92,31 @@ export async function executeEvidence(command: EvidenceCommand, sourceFingerprin
       delete env.NODE_OPTIONS;
       child = spawn(command.argv[0]!, command.argv.slice(1), { cwd: command.cwd, shell: false, windowsHide: true, timeout: command.timeoutMs, killSignal: 'SIGKILL', env });
     } catch (error) {
-      resolve({ stdout: '', stderr: '', exitCode: null, signal: null, timedOut: false, error: String(error) });
+      resolve({ stdout: '', stderr: '', stdoutTruncated: false, stderrTruncated: false, exitCode: null, signal: null, timedOut: false, error: String(error) });
       return;
     }
     let stdout = '';
     let stderr = '';
+    let stdoutTruncated = false;
+    let stderrTruncated = false;
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => { if (stdout.length < 1_000_000) stdout += chunk; });
-    child.stderr.on('data', (chunk: string) => { if (stderr.length < 1_000_000) stderr += chunk; });
-    child.once('error', (error) => resolve({ stdout, stderr, exitCode: null, signal: null, timedOut: false, error: String(error) }));
+    child.stdout.on('data', (chunk: string) => {
+      if (stdout.length >= 1_000_000) { stdoutTruncated = true; return; }
+      const remaining = 1_000_000 - stdout.length;
+      if (chunk.length > remaining) { stdout += chunk.slice(0, remaining); stdoutTruncated = true; }
+      else stdout += chunk;
+    });
+    child.stderr.on('data', (chunk: string) => {
+      if (stderr.length >= 1_000_000) { stderrTruncated = true; return; }
+      const remaining = 1_000_000 - stderr.length;
+      if (chunk.length > remaining) { stderr += chunk.slice(0, remaining); stderrTruncated = true; }
+      else stderr += chunk;
+    });
+    child.once('error', (error) => resolve({ stdout, stderr, stdoutTruncated, stderrTruncated, exitCode: null, signal: null, timedOut: false, error: String(error) }));
     child.once('close', (exitCode, signal) => {
       const windowsTimeout = process.platform === 'win32' && exitCode === 1 && performance.now() - start >= command.timeoutMs;
-      resolve({ stdout, stderr, exitCode, signal, timedOut: signal === 'SIGKILL' || windowsTimeout });
+      resolve({ stdout, stderr, stdoutTruncated, stderrTruncated, exitCode, signal, timedOut: signal === 'SIGKILL' || windowsTimeout });
     });
   });
   const parsed = await adapter.parse({
@@ -110,10 +124,14 @@ export async function executeEvidence(command: EvidenceCommand, sourceFingerprin
     runId,
     stdout: result.stdout,
     stderr: result.stderr,
+    stdoutTruncated: result.stdoutTruncated,
+    stderrTruncated: result.stderrTruncated,
     exitCode: result.exitCode,
     signal: result.signal,
     timedOut: result.timedOut,
+    ...(options.testPackages !== undefined ? { testPackages: options.testPackages } : {}),
     ...(result.error !== undefined ? { error: result.error } : {}),
+    ...(options.adapter !== undefined ? {} : {}),
   });
   const failure = parsed.failureExcerpt !== undefined
     ? redactSecrets(parsed.failureExcerpt).slice(0, 4000)
