@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { realpathSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -53,7 +54,8 @@ test('prepare accepts only package directories, owns output/count, and sanitizes
     testFiles: ['pkg/calc/calc_test.go'],
     runId: 'prepare',
   });
-  assert.deepEqual(prepared.argv, [go, 'test', './pkg/calc', '-json', '-count=1']);
+  const resolvedGo = realpathSync(go);
+  assert.deepEqual(prepared.argv, [resolvedGo, 'test', './pkg/calc', '-json', '-count=1']);
   assert.deepEqual(prepared.testPackages, ['example.com/project/pkg/calc']);
   assert.deepEqual(prepared.env, {
     GOFLAGS: '', GOENV: 'off', GO111MODULE: 'on', GOWORK: 'off', GOTOOLCHAIN: 'local', GOROOT: '',
@@ -61,7 +63,7 @@ test('prepare accepts only package directories, owns output/count, and sanitizes
     GOARCH: process.arch === 'x64' ? 'amd64' : process.arch === 'ia32' ? '386' : process.arch,
     CGO_ENABLED: '0', GOEXPERIMENT: '',
   });
-  assert.equal(prepared.environment?.go, go);
+  assert.equal(prepared.environment?.go, resolvedGo);
   assert.match(prepared.environment?.goSha256 ?? '', /^[a-f0-9]{64}$/u);
   assert.throws(
     () => goEvidenceAdapter.prepare({ root, argv: [go, 'test', 'pkg/calc/calc_test.go'], testFiles: ['pkg/calc/calc_test.go'], runId: 'file-mode' }),
