@@ -17,6 +17,9 @@ export const evidenceEnvironmentSchema = z.object({
   resultXmlSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   go: z.string().min(1).optional(),
   goSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  goTarget: z.enum(['windows/amd64', 'linux/amd64', 'darwin/arm64']).optional(),
+  goTargetProofSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  goActiveFilesSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict();
 export type EvidenceEnvironment = z.infer<typeof evidenceEnvironmentSchema>;
 
@@ -151,6 +154,22 @@ export const structureEvidenceSchema = z.object({
   policyEffect: z.enum(['blocked', 'warned', 'recorded']).optional(),
 }).strict();
 
+export const targetMatrixSummarySchema = z.object({
+  taskId: z.string().min(1),
+  sourceFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  status: z.enum(['done', 'blocked']),
+  level: z.enum(['T1', 'none']),
+  requiredTargets: z.array(z.enum(['windows/amd64', 'linux/amd64', 'darwin/arm64'])).length(3),
+  targets: z.array(z.object({
+    target: z.enum(['windows/amd64', 'linux/amd64', 'darwin/arm64']),
+    status: z.enum(['passed', 'missing', 'failed', 'stale', 'ambiguous']),
+    evidenceId: z.string().uuid().optional(),
+    reasons: z.array(z.string()),
+  }).strict()).length(3),
+  reasons: z.array(z.string()),
+}).strict();
+export type TargetMatrixSummary = z.infer<typeof targetMatrixSummarySchema>;
+
 export interface TaskVerdict {
   taskId: string;
   status: 'done' | 'blocked';
@@ -169,6 +188,8 @@ export interface TaskVerdict {
   warnings?: string[];
   /** Resolved ownership of the task's own file set, when it claimed one. */
   ownership?: OwnershipResolution;
+  /** Aggregate result for the explicit three-target Go matrix, when requested. */
+  targetMatrix?: TargetMatrixSummary;
 }
 
 /**
@@ -212,6 +233,7 @@ export const storedVerificationSchema = z.object({
     evidenceId: z.string().uuid().optional(),
     structure: structureEvidenceSchema.optional(),
     warnings: z.array(z.string()).optional(),
+    targetMatrix: targetMatrixSummarySchema.optional(),
   }).strict(),
 }).strict();
 export type StoredVerification = z.infer<typeof storedVerificationSchema>;

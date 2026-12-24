@@ -1,3 +1,5 @@
+import type { GoTargetName } from './go-target.ts';
+
 export type EdgeKind = 'value-confirmed' | 'type-only' | 'unknown';
 export type EdgeProvenance = 'parsed' | 'resolved' | 'heuristic';
 
@@ -220,6 +222,9 @@ export interface GraphSnapshot {
   caveats: GraphCaveats;
   /** L2 call edges. Optional so pre-L2 snapshots/fixtures stay replayable. */
   calls?: CallEdge[];
+  /** Target-bound Go graph identity; absent for legacy/non-Go snapshots. */
+  goTarget?: GoTargetName;
+  goTargetProofSha256?: string;
 }
 
 export const emptyCaveats = (): GraphCaveats => ({

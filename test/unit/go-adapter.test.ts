@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -25,29 +26,31 @@ function event(action: string, packageName = 'example.com/project/pkg', testName
   return JSON.stringify({ Time: '2026-12-21T00:00:00Z', Action: action, Package: packageName, ...(testName === undefined ? {} : { Test: testName }) });
 }
 
-async function fixture(): Promise<{ root: string; go: string }> {
+async function fixture(): Promise<{ root: string; go: string; cleanup: () => Promise<void> }> {
   const root = await mkdtemp(join(tmpdir(), 'ano-go-adapter-'));
-  const outside = await mkdtemp(join(tmpdir(), 'ano-go-runtime-'));
-  const go = join(outside, process.platform === 'win32' ? 'go.exe' : 'go');
-  await writeFile(go, 'fake go executable');
+  const goLookup = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['go'], { encoding: 'utf8' });
+  const go = goLookup.status === 0 ? goLookup.stdout.split(/\r?\n/u).find(Boolean)!.trim() : undefined;
+  if (!go) throw new Error('Go executable is required for Go adapter unit fixtures');
   await writeFile(join(root, 'go.mod'), 'module example.com/project\n\ngo 1.23\n');
   await mkdir(join(root, 'pkg', 'calc'), { recursive: true });
   await writeFile(join(root, 'pkg', 'calc', 'calc.go'), 'package calc\nfunc Add(a, b int) int { return a + b }\n');
-  await writeFile(join(root, 'pkg', 'calc', 'calc_test.go'), 'package calc\nfunc TestAdd() {}\n');
-  return { root, go };
+  await writeFile(join(root, 'pkg', 'calc', 'calc_test.go'), 'package calc\nimport "testing"\nfunc TestAdd(t *testing.T) { if Add(2, 3) != 5 { t.Fatal("wrong result") } }\n');
+  return { root, go: realpathSync(go), cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
 test('detect only claims the absolute go test command shape', async (t) => {
-  const { root, go } = await fixture();
-  t.after(async () => { await rm(root, { recursive: true, force: true }); await rm(dirname(go), { recursive: true, force: true }); });
+  const fixtureData = await fixture();
+  const { root, go } = fixtureData;
+  t.after(() => fixtureData.cleanup());
   assert.equal(goEvidenceAdapter.detect([go, 'test', './pkg/calc']), true);
   assert.equal(goEvidenceAdapter.detect(['/usr/local/go/bin/go', 'run', './pkg/calc']), false);
   assert.equal(goEvidenceAdapter.detect(['/usr/local/go/bin/node', 'test', './pkg/calc']), false);
 });
 
 test('prepare accepts only package directories, owns output/count, and sanitizes Go environment', async (t) => {
-  const { root, go } = await fixture();
-  t.after(async () => { await rm(root, { recursive: true, force: true }); await rm(dirname(go), { recursive: true, force: true }); });
+  const fixtureData = await fixture();
+  const { root, go } = fixtureData;
+  t.after(() => fixtureData.cleanup());
   const prepared = goEvidenceAdapter.prepare({
     root,
     argv: [go, 'test', './pkg/calc'],
@@ -71,9 +74,10 @@ test('prepare accepts only package directories, owns output/count, and sanitizes
   );
 });
 
-test('prepare rejects build-constrained or GOOS/GOARCH-selected package files', async (t) => {
-  const { root, go } = await fixture();
-  t.after(async () => { await rm(root, { recursive: true, force: true }); await rm(dirname(go), { recursive: true, force: true }); });
+test('prepare rejects declared inactive build-constrained/platform files but accepts the active host package set', async (t) => {
+  const fixtureData = await fixture();
+  const { root, go } = fixtureData;
+  t.after(() => fixtureData.cleanup());
   await writeFile(join(root, 'pkg', 'calc', 'conditional_test.go'), '//go:build integration\n\npackage calc\nfunc TestConditional() {}\n');
   assert.throws(
     () => goEvidenceAdapter.prepare({ root, argv: [go, 'test', './pkg/calc'], testFiles: ['pkg/calc/calc_test.go', 'pkg/calc/conditional_test.go'], runId: 'build-tag' }),
@@ -86,16 +90,23 @@ test('prepare rejects build-constrained or GOOS/GOARCH-selected package files', 
     /build-constrained/u,
   );
   await rm(join(root, 'pkg', 'calc', 'late_constraint_test.go'));
-  await writeFile(join(root, 'pkg', 'calc', 'platform_windows_test.go'), 'package calc\nfunc TestPlatform() {}\n');
+  const hostSuffix = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'darwin' : process.platform;
+  const inactiveSuffix = hostSuffix === 'windows' ? 'darwin' : 'windows';
+  const activeFile = `pkg/calc/platform_${hostSuffix}_test.go`;
+  await writeFile(join(root, ...activeFile.split('/')), `package calc\nimport "testing"\nfunc TestPlatform(t *testing.T) {}\n`);
+  assert.doesNotThrow(() => goEvidenceAdapter.prepare({ root, argv: [go, 'test', './pkg/calc'], testFiles: ['pkg/calc/calc_test.go', activeFile], runId: 'active-platform' }));
+  const inactiveFile = `pkg/calc/platform_${inactiveSuffix}_test.go`;
+  await writeFile(join(root, ...inactiveFile.split('/')), `package calc\nimport "testing"\nfunc TestInactivePlatform(t *testing.T) {}\n`);
   assert.throws(
-    () => goEvidenceAdapter.prepare({ root, argv: [go, 'test', './pkg/calc'], testFiles: ['pkg/calc/calc_test.go', 'pkg/calc/platform_windows_test.go'], runId: 'goos' }),
-    /GOOS\/GOARCH-selected/,
+    () => goEvidenceAdapter.prepare({ root, argv: [go, 'test', './pkg/calc'], testFiles: ['pkg/calc/calc_test.go', inactiveFile], runId: 'inactive-platform' }),
+    new RegExp('inactive under the fixed GOOS/GOARCH target'),
   );
 });
 
 test('prepare rejects output/filter flags, wildcard packages, and project-local Go shims', async (t) => {
-  const { root, go } = await fixture();
-  t.after(async () => { await rm(root, { recursive: true, force: true }); await rm(dirname(go), { recursive: true, force: true }); });
+  const fixtureData = await fixture();
+  const { root, go } = fixtureData;
+  t.after(() => fixtureData.cleanup());
   for (const token of ['-run=TestOther', '-skip=TestAdd', '-json', '-count=2', '-coverprofile=out']) {
     assert.throws(
       () => goEvidenceAdapter.prepare({ root, argv: [go, 'test', token, './pkg/calc'], testFiles: ['pkg/calc/calc_test.go'], runId: `flag-${token}` }),
@@ -116,8 +127,9 @@ test('prepare rejects output/filter flags, wildcard packages, and project-local 
 });
 
 test('prepare rejects CGO-selected packages as well as build-constrained files', async (t) => {
-  const { root, go } = await fixture();
-  t.after(async () => { await rm(root, { recursive: true, force: true }); await rm(dirname(go), { recursive: true, force: true }); });
+  const fixtureData = await fixture();
+  const { root, go } = fixtureData;
+  t.after(() => fixtureData.cleanup());
   await writeFile(join(root, 'pkg', 'calc', 'cgo.go'), 'package calc\nimport "C"\n');
   assert.throws(
     () => goEvidenceAdapter.prepare({ root, argv: [go, 'test', './pkg/calc'], testFiles: ['pkg/calc/calc_test.go'], runId: 'cgo' }),

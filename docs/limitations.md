@@ -23,9 +23,11 @@
 ## Go 语言边界（M44 / ADR-016）
 
 - **默认支持范围受限**：Go 结构支持默认开启，但只接受源码根下的单个顶层 `go.mod`。workspace、嵌套模块、多个候选模块根或未能唯一确定模块边界时，结果保持 `unknown`/`degraded`；不把这些布局猜成已支持。
+- **目标绑定的 active-file proof**：每个 Go 目标都必须以该目标原生工具链的活动文件集建立 proof，并把目标与活动文件清单/摘要绑定到结构结果；目标绑定图只对该目标成立，不是跨目标的 universal graph。
 - **仅 L0/L1 包级结构**：只建立包清单与包/导入边；不提供 Go L2 调用图、语句级覆盖或 Go 运行时语义。标准库、第三方和其他无法确认归属的导入不确认本地可达性。
 - **可达性采取保守子集**：只有模块内、路径解析唯一且无条件/构建约束歧义的本地导入才确认 reachability。workspace/nested modules、conditional build tags、歧义和解析失败均保留为 unknown/degraded，不升级为 value-confirmed。
-- **Go 命令选择绑定当前主机**：Gate 去除继承的 Go target/toolchain 配置，固定 `GOOS/GOARCH` 为当前 Node 主机并关闭 CGO；包内 build constraints、GOOS/GOARCH 后缀和 `import "C"` 均拒绝，以免声明文件集合与实际编译集不一致。
+- **原生执行是唯一 Go 测试证据**：只接受与目标匹配的原生主机执行；跨构建以及仅设置或声明 `GOOS/GOARCH` 的配置不构成证据。
+- **T1 必须覆盖完整目标矩阵**：必需目标为 `windows/amd64`、`linux/amd64`、`darwin/arm64`，每个目标都要有独立的原生执行证据；缺少目标环境或证据时保持 `blocked`/`pending`，不得聚合为通过。
 - **Go 测试证据 fail-closed**：只接受绝对路径 Go 可执行文件的窄 `go test` 命令；`-json` 与 `-count=1` 由 ANO 独占追加。必须收到完整且可解析的 JSON 测试事件流以及与命令选包完全一致的 test/package 终态；skip、无测试、失败、畸形或截断输出一律不能通过。结果通道不是密码学签名。
 - **真实项目验收未完成**：没有提供目标源码根，因此真实 `af-harness` acceptance pending；CI 与仓库夹具/自动化证据不等于指定真实 Go 项目验收，也不升级 Go 的真实项目支持声明。
 

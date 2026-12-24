@@ -1,3 +1,4 @@
+import type { GoTargetName, GoTargetProof } from '../../structure/go-target.ts';
 import type { EvidenceEnvironment } from '../types.ts';
 
 /**
@@ -30,6 +31,8 @@ export interface EvidencePrepareRequest {
   readonly testFiles: readonly string[];
   /** Unique per run; adapters that need an owned result artifact derive its path from it. */
   readonly runId: string;
+  /** Optional explicit Go target; omitted keeps native-host compatibility. */
+  readonly goTarget?: GoTargetName;
 }
 
 /** Exactly what will be executed, plus any adapter-owned artifact bookkeeping. */
@@ -50,6 +53,8 @@ export interface PreparedEvidenceCommand {
   readonly env?: Readonly<Record<string, string>>;
   /** Environment variables removed from the child process before spawning. */
   readonly envExclude?: readonly string[];
+  /** Target proof shared by Go execution and target-aware structure analysis. */
+  readonly goTargetProof?: GoTargetProof;
 }
 
 /** Captured run handed to the adapter; parsing must not spawn anything itself. */

@@ -9,12 +9,13 @@
 
 ## Go language pack（M44 / ADR-016）
 
-Go 的结构支持默认开启，但有意限定为一个源码根下的单个顶层 `go.mod`。分析只覆盖 L0/L1 的包清单、包身份与包级 import edges；不生成 Go L2 调用图，不做语句级覆盖，也不执行被分析的 Go 源码。
+Go 的结构支持默认开启，但有意限定为一个源码根下的单个顶层 `go.mod`。分析按明确的 `GOOS/GOARCH` 目标建立 active-file proof，只覆盖该目标的 L0/L1 包清单、包身份与包级 import edges；目标绑定的图不是跨目标通用的 universal graph。不生成 Go L2 调用图，不做语句级覆盖，也不执行被分析的 Go 源码。
 
 - **模块边界**：只有单个、无歧义的根 `go.mod` 建立支持范围。workspace、嵌套模块、多个候选模块根或无法确定根边界时，保留 `unknown`/`degraded`，不猜测合并。
+- **目标与活动文件**：每个目标的活动文件集必须由该目标原生 Go 工具链证明，并随目标绑定记录；跨构建结果以及仅设置/声明 `GOOS/GOARCH` 不替代 active-file proof。
 - **导入与可达性**：只有模块内、解析到唯一本地包、且不受 conditional build tags 等条件歧义影响的 import 才确认 reachability。标准库、第三方、未解析、歧义或条件导入不会被伪造成 value-confirmed 本地边。
-- **错误降级**：workspace/nested modules、conditional build tags、ambiguous resolution 和 parser errors 都必须显式留在 unknown/degraded 结果中；它们不是“无边”或“已覆盖”。
-- **Gate 证据**：Go 测试只允许绝对路径 Go executable 的窄 `go test` 入口。ANO 独占 `-json` 与 `-count=1`，消费完整 JSON/test/package 结果；skip、no-test、failure、malformed 或 truncated output 均 fail-closed，不能通过 Gate。
+- **Gate 证据**：Go 测试只允许绝对路径 Go executable 的窄 `go test` 入口，并且只接受目标主机上的原生执行。ANO 独占 `-json` 与 `-count=1`，消费完整 JSON/test/package 结果；skip、no-test、failure、malformed 或 truncated output 均 fail-closed，不能通过 Gate。
+- **T1 目标矩阵**：必须分别取得 `windows/amd64`、`linux/amd64`、`darwin/arm64` 三个目标的原生执行证据；缺少任一目标环境或证据时保持 `blocked`/`pending`，不能用跨构建或配置结果补齐。
 - **验收边界**：真实 `af-harness` acceptance 仍 pending，因为本次未提供 target root。CI 与仓库夹具证据只证明自动化路径，不能替代指定真实 Go 项目的只读验收。
 
 ## 1. 数据模型

@@ -17,6 +17,7 @@ import { emptyCaveats, type CallEdge, type CallLabel, type CallProvenance, type 
 import { buildSnapshot, ENABLE_PYTHON_STRUCTURE, EXTRACTOR_VERSION, supportedStructureExtensions, type BuildReport, type ParsedCache } from './extractor.ts';
 import { createPythonResolutionContext } from './imports-python.ts';
 import { createGoResolutionContext } from './imports-go.ts';
+import type { GoTargetProof } from './go-target.ts';
 import type { ParsedFile } from './extractors/ts.ts';
 import { checkGraphFreshness, collectSourceMetadata, metadataMatches, recheckManifestContent, type SourceMetadata } from './fresh.ts';
 import type { Freshness } from './types.ts';
@@ -46,6 +47,8 @@ export interface GraphStoreOpenOptions {
    * mode-aware. Production omits it, so `ENABLE_PYTHON_STRUCTURE` stays false.
    */
   enablePythonStructure?: boolean;
+  /** Optional target proof used to bind Go structure membership and cache identity. */
+  goTargetProof?: GoTargetProof;
 }
 
 /** Last graph build/cache outcome; surfaces never report `files=0` as `ok`. */
@@ -292,6 +295,7 @@ export class GraphStore {
   private storedStructureKey: string | undefined;
   private enablePythonStructure = false;
   private goModuleIdentity = '{}';
+  private goTargetProof: GoTargetProof | undefined;
   private lastOutcome: GraphBuildOutcome | undefined;
 
   private constructor(root: string, database: DatabaseSync, wasmDirectory: string | undefined, readFile: ((absolutePath: string) => Promise<string>) | undefined) {
@@ -310,6 +314,7 @@ export class GraphStore {
     const store = new GraphStore(absoluteRoot, database, options.wasmDirectory, options.readFile);
     store.forceRebuild = options.rebuild === true;
     store.enablePythonStructure = options.enablePythonStructure ?? ENABLE_PYTHON_STRUCTURE;
+    store.goTargetProof = options.goTargetProof;
     store.scan = await store.resolveScan(options.scan);
     store.sourceRoots = store.scan !== undefined ? [...store.scan.sourceRoots] : [absoluteRoot];
     store.baseRoot = store.scan !== undefined ? store.scan.gitRoot : absoluteRoot;
@@ -440,7 +445,7 @@ export class GraphStore {
   private async computeStructureKey(): Promise<string> {
     await this.refreshGoModuleIdentity();
     if (!this.enablePythonStructure) {
-      return JSON.stringify({ enabled: false, extractorVersion: EXTRACTOR_VERSION, goModule: this.goModuleIdentity });
+      return JSON.stringify({ enabled: false, extractorVersion: EXTRACTOR_VERSION, goModule: this.goModuleIdentity, ...(this.goTargetProof !== undefined ? { goTargetProof: this.goTargetProof } : {}) });
     }
     try {
       const context = await createPythonResolutionContext(this.baseRoot, []);
@@ -448,6 +453,7 @@ export class GraphStore {
         enabled: true,
         extractorVersion: EXTRACTOR_VERSION,
         goModule: this.goModuleIdentity,
+        ...(this.goTargetProof !== undefined ? { goTargetProof: this.goTargetProof } : {}),
         pythonContext: context,
       });
     } catch (error) {
@@ -455,6 +461,7 @@ export class GraphStore {
         enabled: true,
         extractorVersion: EXTRACTOR_VERSION,
         goModule: this.goModuleIdentity,
+        ...(this.goTargetProof !== undefined ? { goTargetProof: this.goTargetProof } : {}),
         pythonRootsError: error instanceof Error ? error.message : String(error),
       });
     }
@@ -803,6 +810,7 @@ export class GraphStore {
    */
   async build(options: GraphStoreOpenOptions = {}): Promise<GraphStore> {
     this.assertOpen();
+    if (Object.hasOwn(options, 'goTargetProof')) this.goTargetProof = options.goTargetProof;
     if (options.scan !== undefined) {
       this.scan = await this.resolveScan(options.scan);
       if (this.scan !== undefined) {
@@ -849,6 +857,7 @@ export class GraphStore {
       ...(this.wasmDirectory !== undefined ? { wasmDirectory: this.wasmDirectory } : {}),
       ...(this.readFile !== undefined ? { readFile: this.readFile } : {}),
       ...(this.enablePythonStructure ? { enablePythonStructure: true } : {}),
+      ...(this.goTargetProof !== undefined ? { goTargetProof: this.goTargetProof } : {}),
     });
     this.persist(output.snapshot, output.parsedFiles);
     await this.persistManifest(fingerprint, budget.startedAt);

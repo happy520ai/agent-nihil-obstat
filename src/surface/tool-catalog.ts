@@ -163,6 +163,12 @@ const briefSchema = z.object({
   }
 });
 
+const verifyScanSchema = z.object({
+  source_roots: z.array(z.string().min(1)).min(1).optional(),
+  include: z.array(z.string().min(1)).min(1).optional(),
+  exclude: z.array(z.string().min(1)).min(1).optional(),
+}).strict();
+
 const verifySchema = z.object({
   root, idem_key: idempotencyKey,
   scope: z.enum(['task', 'release', 'context']),
@@ -171,6 +177,9 @@ const verifySchema = z.object({
   // explicitly requested per maintenance task and is never available to
   // release/context verification.
   tier: z.enum(['T0', 'T1']).optional(),
+  scan: verifyScanSchema.optional(),
+  go_target: z.enum(['windows/amd64', 'linux/amd64', 'darwin/arm64']).optional(),
+  target_matrix_id: z.string().min(1).optional(),
   target: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u).optional(), profiles: z.array(z.enum(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'])).min(1).optional(),
   /** A real artifact to hash locally; caller-provided hashes are not evidence. */
   artifact_path: z.string().min(1).optional(),
@@ -183,6 +192,8 @@ const verifySchema = z.object({
   if (value.scope === 'task') {
     if (!value.task_id || !value.argv?.length || !value.test_files?.length) context.addIssue({ code: 'custom', message: 'Task verification requires task_id, argv and actual test_files' });
     if (value.target !== undefined || value.profiles !== undefined) context.addIssue({ code: 'custom', message: 'Release fields are not allowed for task verification' });
+    if (value.scan !== undefined && typeof value.scan !== 'object') context.addIssue({ code: 'custom', path: ['scan'], message: 'Task scan must be an object' });
+    if ((value.go_target !== undefined) !== (value.target_matrix_id !== undefined)) context.addIssue({ code: 'custom', message: 'go_target and target_matrix_id must be supplied together' });
     for (const key of ['context_id', 'project_scope', 'draft'] as const) {
       if (value[key] !== undefined) context.addIssue({ code: 'custom', path: [key], message: 'Context fields are not allowed for task verification' });
     }
@@ -190,7 +201,7 @@ const verifySchema = z.object({
   }
   if (value.scope === 'release') {
     if (!value.target || !value.profiles?.length || !value.artifact_path) context.addIssue({ code: 'custom', message: 'Release verification requires target, profiles and a real artifact_path' });
-    if (value.task_id !== undefined || value.argv !== undefined || value.test_files !== undefined) context.addIssue({ code: 'custom', message: 'Task fields are not allowed for release verification' });
+    if (value.task_id !== undefined || value.argv !== undefined || value.test_files !== undefined || value.scan !== undefined || value.go_target !== undefined || value.target_matrix_id !== undefined) context.addIssue({ code: 'custom', message: 'Task fields are not allowed for release verification' });
     if (value.tier !== undefined) context.addIssue({ code: 'custom', path: ['tier'], message: 'tier is only allowed for task verification' });
     for (const key of ['context_id', 'project_scope', 'draft'] as const) {
       if (value[key] !== undefined) context.addIssue({ code: 'custom', path: [key], message: 'Context fields are not allowed for release verification' });
@@ -201,7 +212,7 @@ const verifySchema = z.object({
   if (!value.project_scope) context.addIssue({ code: 'custom', path: ['project_scope'], message: 'Context verification requires project_scope' });
   if (value.draft === undefined) context.addIssue({ code: 'custom', path: ['draft'], message: 'Context verification requires a structured draft' });
   if (value.tier !== undefined) context.addIssue({ code: 'custom', path: ['tier'], message: 'tier is only allowed for task verification' });
-  for (const key of ['task_id', 'argv', 'test_files', 'target', 'profiles', 'artifact_path'] as const) {
+  for (const key of ['task_id', 'argv', 'test_files', 'scan', 'go_target', 'target_matrix_id', 'target', 'profiles', 'artifact_path'] as const) {
     if (value[key] !== undefined) context.addIssue({ code: 'custom', path: [key], message: 'Task/release fields are not allowed for context verification' });
   }
 });

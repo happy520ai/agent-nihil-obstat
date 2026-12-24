@@ -10,6 +10,11 @@ export interface GoPackageGroup {
   names: Map<string, GoParsedFile[]>;
 }
 
+export interface GoModuleBoundary {
+  directory: string;
+  reason: string;
+}
+
 export interface GoResolutionContext {
   root: string;
   modulePath?: string;
@@ -17,6 +22,7 @@ export interface GoResolutionContext {
   supported: boolean;
   caveats: string[];
   markers: string[];
+  nestedBoundaries: GoModuleBoundary[];
 }
 
 export interface GoResolution {
@@ -60,8 +66,12 @@ export async function createGoResolutionContext(root: string, files: Iterable<st
   const nestedModules = markers.filter((marker) => marker.endsWith('/go.mod'));
   const workspaces = markers.filter((marker) => marker === 'go.work' || marker.endsWith('/go.work'));
   const caveats: string[] = [];
+  const nestedBoundaries = nestedModules.map((marker) => {
+    const directory = posix.dirname(marker);
+    const reason = `Nested Go module is unsupported: ${marker}`;
+    return { directory, reason };
+  });
   if (rootMod.length !== 1) caveats.push('Go structure requires exactly one root go.mod');
-  if (nestedModules.length > 0) caveats.push(`Nested Go modules are unsupported: ${nestedModules.join(', ')}`);
   if (workspaces.length > 0) caveats.push(`Go workspaces are unsupported: ${workspaces.join(', ')}`);
   let modulePath: string | undefined;
   if (rootMod.length === 1) {
@@ -85,6 +95,7 @@ export async function createGoResolutionContext(root: string, files: Iterable<st
     supported: caveats.length === 0 && modulePath !== undefined,
     caveats,
     markers,
+    nestedBoundaries,
   };
 }
 
@@ -186,6 +197,13 @@ export function buildGoImportEdges(
 ): { edges: GraphEdge[]; caveats: CaveatSemanticGap[] } {
   const accumulated = new Map<string, GraphEdge>();
   const caveats: CaveatSemanticGap[] = context.caveats.map((reason) => ({ file: 'go.mod', line: 1, pattern: 'go-module-layout', reason }));
+  for (const boundary of context.nestedBoundaries) {
+    for (const file of modules.keys()) {
+      if (file === boundary.directory || file.startsWith(`${boundary.directory}/`)) {
+        caveats.push({ file, line: 1, pattern: 'go-module-layout', reason: boundary.reason });
+      }
+    }
+  }
   const groups = groupsOf(modules);
 
   const addMembership = (parsed: GoParsedFile): void => {

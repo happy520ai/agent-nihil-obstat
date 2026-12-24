@@ -13,6 +13,7 @@ export type { CommonjsExportItem } from './extractors/ts.ts';
 import { createResolutionContext, resolveProjectCandidate, resolveSpecifier, type ResolutionContext } from './imports.ts';
 import { buildPythonImportEdges, createPythonResolutionContext, pythonModuleName } from './imports-python.ts';
 import { buildGoImportEdges, createGoResolutionContext } from './imports-go.ts';
+import type { GoTargetProof } from './go-target.ts';
 import { resolveExportedName, wildcardTargets } from './barrel.ts';
 
 export type EdgeLabel = NonNullable<GraphEdge['label']>;
@@ -106,6 +107,8 @@ export interface BuildSnapshotInput {
    * Production calls omit it, so `ENABLE_PYTHON_STRUCTURE` stays false.
    */
   enablePythonStructure?: boolean;
+  /** Optional native Go target proof; inactive files remain unknown when supplied. */
+  goTargetProof?: GoTargetProof;
 }
 
 export interface BuildSnapshotOutput {
@@ -154,7 +157,6 @@ function isGoPath(path: string): boolean {
 const GO_DEGRADED_PATTERNS: ReadonlySet<string> = new Set([
   'go-module-layout',
   'go-syntax-error',
-  'go-build-tag',
   'go-import-ambiguous',
 ]);
 
@@ -1072,7 +1074,17 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
   if (goModules.size > 0) {
     try {
       const goContext = await createGoResolutionContext(input.root, input.fingerprint.files.map((file) => file.path));
-      const result = buildGoImportEdges(goContext, goModules);
+      const activeGoModules = input.goTargetProof === undefined
+        ? goModules
+        : new Map([...goModules].filter(([file]) => input.goTargetProof!.activeFiles.includes(file)));
+      const result = buildGoImportEdges(goContext, activeGoModules);
+      if (input.goTargetProof !== undefined) {
+        for (const file of goModules.keys()) {
+          if (!input.goTargetProof.activeFiles.includes(file)) {
+            result.caveats.push({ file, line: 1, pattern: 'go-target-inactive', reason: `Go file is inactive for target ${input.goTargetProof.target}` });
+          }
+        }
+      }
       for (const edge of result.edges) edges.add(edge.from, edge.to, edge.kind, edge.provenance, edge.importedNames, edge.label);
       goCaveats = result.caveats;
     } catch (error) {
@@ -1080,7 +1092,9 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
     }
   }
   for (const gap of goCaveats) {
-    if (GO_DEGRADED_PATTERNS.has(gap.pattern)) degradedReasons.push(`go-structure-degraded:${gap.pattern}:${gap.file}:${gap.line}`);
+    if (!GO_DEGRADED_PATTERNS.has(gap.pattern)) continue;
+    if (gap.pattern === 'go-module-layout' && gap.file !== 'go.mod') continue;
+    degradedReasons.push(`go-structure-degraded:${gap.pattern}:${gap.file}:${gap.line}`);
   }
   for (const edge of retainedEdges) {
     edges.add(edge.from, edge.to, edge.kind, edge.provenance, edge.importedNames, edge.label);
@@ -1138,6 +1152,7 @@ export async function buildSnapshot(input: BuildSnapshotInput): Promise<BuildSna
     edges: edgeList,
     calls: callList,
     caveats,
+    ...(input.goTargetProof !== undefined ? { goTarget: input.goTargetProof.target, goTargetProofSha256: input.goTargetProof.proofSha256 } : {}),
   };
   const revision = sha256(JSON.stringify(body));
   const snapshot: GraphSnapshot = { revision, ...body };

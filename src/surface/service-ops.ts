@@ -1,4 +1,5 @@
 import { AUDIT_SCOPES, type AuditContext, type AuditResult, type AuditScope, type OnlineScanner } from '../audit/types.ts';
+import { resolve } from 'node:path';
 import type { ProjectScanOptions } from '../core/project-scan.ts';
 import type { VerifyStructureOptions } from '../gate/verify.ts';
 import { Ledger } from '../ledger/ledger.ts';
@@ -6,6 +7,7 @@ import { frozenContextManifestSchema, verifyContextDraft, type FrozenContextMani
 import { ANCHOR_PROBE_REQUEST_SCHEMA_VERSION, anchorProbeDefaultBudget, type AnchorProbeResponse, type AnchorProbeSnapshot } from '../memory/probe-contract.ts';
 import { frozenProbeManifestSchema, ProbeManifestStore } from '../memory/probe-manifest.ts';
 import type { GraphStore } from '../structure/store.ts';
+import { parseGoTarget } from '../structure/go-target.ts';
 import { anchorProbeSnapshotSampler } from './anchor-probe.ts';
 import {
   assertTakeoverAllowsNativeWrite,
@@ -47,6 +49,29 @@ function assertTaskOnlyTier(input: Record<string, unknown>): void {
   if (input.tier !== undefined) throw new Error('tier is only allowed for task verification');
 }
 
+function taskVerificationScan(projectRoot: string, input: Record<string, unknown>): ProjectScanOptions | undefined {
+  const raw = input.scan;
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('verify scan must be an object');
+  const value = raw as Record<string, unknown>;
+  const paths = (key: 'source_roots' | 'include' | 'exclude'): string[] | undefined => {
+    const candidate = value[key];
+    if (candidate === undefined) return undefined;
+    if (!Array.isArray(candidate) || candidate.some((item) => typeof item !== 'string' || item.length === 0)) {
+      throw new Error(`verify scan.${key} must be a non-empty string array`);
+    }
+    return candidate as string[];
+  };
+  const sourceRoots = paths('source_roots');
+  const include = paths('include');
+  const exclude = paths('exclude');
+  return {
+    ...(sourceRoots !== undefined ? { sourceRoots: sourceRoots.map((path) => resolve(projectRoot, path)) } : {}),
+    ...(include !== undefined ? { include } : {}),
+    ...(exclude !== undefined ? { exclude } : {}),
+  };
+}
+
 export async function verifySurface(root: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
   const projectRoot = await existingProjectRoot(root);
   // T-072: Gate evidence writes behind the takeover state. `enforced` writes
@@ -66,10 +91,15 @@ export async function verifySurface(root: string, input: Record<string, unknown>
       ? input.structure as boolean | VerifyStructureOptions
       : undefined;
   const reviewItems = Array.isArray(input.review_items) ? input.review_items : undefined;
+  const goTarget = input.go_target === undefined ? undefined : parseGoTarget(input.go_target);
+  const targetMatrixId = typeof input.target_matrix_id === 'string' && input.target_matrix_id.length > 0 ? input.target_matrix_id : undefined;
+  if (goTarget !== undefined && targetMatrixId === undefined) throw new Error('go_target requires target_matrix_id');
+  if (goTarget === undefined && targetMatrixId !== undefined) throw new Error('target_matrix_id requires go_target');
+  const scanInput = taskVerificationScan(projectRoot, input);
   // ADR-009 §9: resolve the scan before the ledger is opened so a failing scan
   // cannot leak an open ledger, and native verify sees the same read-only
   // `.pm/project.json` exclusions as brief/explore/rebuild.
-  const scan = await resolveGraphScan(projectRoot);
+  const scan = scanInput === undefined ? undefined : await resolveGraphScan(projectRoot, scanInput);
   const ledger = await Ledger.open(projectRoot);
   try {
     const Store = await loadGraphStore();
@@ -80,6 +110,9 @@ export async function verifySurface(root: string, input: Record<string, unknown>
         verdict: await verifyTask(projectRoot, taskId, {
           argv,
           testFiles: tests,
+          ...(scan !== undefined ? { scan } : {}),
+          ...(goTarget !== undefined ? { goTarget } : {}),
+          ...(targetMatrixId !== undefined ? { targetMatrixId } : {}),
           ...(typeof input.timeout_ms === 'number' ? { timeoutMs: input.timeout_ms } : {}),
           ...(idemKey ? { idemKey } : {}),
           ...(structure !== undefined ? { structure } : {}),

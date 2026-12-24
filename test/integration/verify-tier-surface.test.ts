@@ -151,6 +151,26 @@ test('tier is validated on direct service calls and rejected outside the task br
   );
 });
 
+test('task verification binds an explicit scan to fingerprint and graph scope', async (t) => {
+  const root = await fixture(t);
+  await trackTask(root, { id: 'T-SCAN', status: 'in_progress', files: ['src/alpha.ts'] }, 'scan:create');
+
+  const verdict = (await verifySurface(root, {
+    task_id: 'T-SCAN', argv: TEST_ARGS, test_files: [TEST_FILE], tier: 'T0', idem_key: 'scan:scoped',
+    scan: { source_roots: ['src', 'test'] },
+  })).verdict as VerdictView;
+  assert.equal(verdict.status, 'done', JSON.stringify(verdict.reasons));
+
+  await trackTask(root, { id: 'T-SCAN-MISSING', status: 'in_progress', files: [DOC_FILE] }, 'scan:create:missing');
+  await assert.rejects(
+    verifySurface(root, {
+      task_id: 'T-SCAN-MISSING', argv: TEST_ARGS, test_files: [TEST_FILE], tier: 'T0', idem_key: 'scan:missing',
+      scan: { source_roots: ['src', 'test'] },
+    }),
+    /does not include declared or test files/u,
+  );
+});
+
 test('the verify tool schema exposes task-only tier and the CLI enforces it on every branch', async (t) => {
   const root = await fixture(t);
   const verify = toolCatalog.find((tool) => tool.name === 'verify');
@@ -158,9 +178,12 @@ test('the verify tool schema exposes task-only tier and the CLI enforces it on e
   const task = { scope: 'task', task_id: 'T-SCHEMA', argv: TEST_ARGS, test_files: [TEST_FILE], idem_key: 'tier:schema' };
   assert.equal(verify.input.safeParse({ ...task, tier: 'T0' }).success, true);
   assert.equal(verify.input.safeParse({ ...task, tier: 'T1' }).success, true);
+  assert.equal(verify.input.safeParse({ ...task, scan: { source_roots: ['src'] } }).success, true);
+  assert.equal(verify.input.safeParse({ ...task, scan: { source_roots: [] } }).success, false);
   assert.equal(verify.input.safeParse({ ...task, tier: 'T2' }).success, false);
   assert.equal(verify.input.safeParse({ ...task, tier: 0 }).success, false);
   assert.equal(verify.input.safeParse({ scope: 'release', target: '0.1.0', profiles: ['A'], artifact_path: 'dist/ano.tgz', idem_key: 'tier:schema:release', tier: 'T0' }).success, false);
+  assert.equal(verify.input.safeParse({ scope: 'release', target: '0.1.0', profiles: ['A'], artifact_path: 'dist/ano.tgz', idem_key: 'tier:schema:release:scan', scan: { source_roots: ['src'] } }).success, false);
   assert.equal(verify.input.safeParse({ scope: 'context', context_id: 'ctx', project_scope: 'p', draft: {}, idem_key: 'tier:schema:context', tier: 'T0' }).success, false);
 
   const invalid = await runCli(['verify', 'T-CLI', '--tier', 'T2', '--test', TEST_FILE, '--root', root, '--', ...TEST_ARGS]);

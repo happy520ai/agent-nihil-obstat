@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hlc } from '../core/hlc.ts';
 import type { SourceFingerprint } from '../core/fingerprint.ts';
-import { fingerprintProject, resolveProjectSourceScan } from '../core/source-scan.ts';
+import { fingerprintProject, resolvePersistedSourceScan, resolveProjectSourceScan } from '../core/source-scan.ts';
 import type { ResolvedProjectScan } from '../core/project-scan.ts';
 import { withFileLock, type LockOptions } from '../core/lock.ts';
 import { assertProjectPath } from '../core/paths.ts';
@@ -908,7 +908,37 @@ export class Ledger {
       throw new GateEvidenceError(`Gate evidence ${claim.evidenceId} does not bind a source fingerprint`);
     }
     this.#assertGateVerdict(taskId, claim.evidenceId, evidence, claim);
-    const scan = await resolveProjectSourceScan(this.root);
+    const targetMatrix = claim.targetMatrix;
+    if (targetMatrix !== undefined) {
+      if (!targetMatrix || typeof targetMatrix !== 'object' || Array.isArray(targetMatrix) || (targetMatrix as Record<string, unknown>).status !== 'done') {
+        throw new GateEvidenceError(`Task ${taskId} completion requires a passing target matrix`);
+      }
+      const rows = (targetMatrix as Record<string, unknown>).targets;
+      if (!Array.isArray(rows) || rows.length !== 3 || rows.some((row) => !row || typeof row !== 'object' || (row as Record<string, unknown>).status !== 'passed' || typeof (row as Record<string, unknown>).evidenceId !== 'string')) {
+        throw new GateEvidenceError(`Task ${taskId} completion requires passed evidence for every required Go target`);
+      }
+      for (const row of rows) {
+        const evidenceId = (row as Record<string, unknown>).evidenceId as string;
+        const targetRecord = this.#recordedEvidence(evidenceId);
+        if (!targetRecord || targetRecord.taskId !== taskId || targetRecord.evidence.ok !== true || targetRecord.evidence.sourceFingerprint !== claimed) {
+          throw new GateEvidenceError(`Task ${taskId} target matrix references invalid evidence ${evidenceId}`);
+        }
+      }
+    }
+    const rawVerification = evidence.verification;
+    const rawScan = rawVerification && typeof rawVerification === 'object' && !Array.isArray(rawVerification)
+      ? (rawVerification as Record<string, unknown>).scan
+      : undefined;
+    let scan: ResolvedProjectScan | undefined;
+    if (rawScan !== undefined) {
+      try {
+        scan = await resolvePersistedSourceScan(this.root, rawScan as never);
+      } catch (error) {
+        throw new GateEvidenceError(`Gate evidence ${claim.evidenceId} has an invalid persisted source scan: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    } else {
+      scan = await resolveProjectSourceScan(this.root);
+    }
     const current = await fingerprintProject(this.root, scan);
     if (current.degraded.length > 0 || current.status !== 'ok') {
       throw new GateEvidenceError(`Current source fingerprint is degraded: ${current.degraded.map((item) => item.path).join(', ')}`);

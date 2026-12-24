@@ -1,7 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
 import { SHELL_EXECUTABLES } from './node.ts';
+import { createGoTargetProof, nativeGoTarget, parseGoTarget, targetParts, type GoTargetName } from '../../structure/go-target.ts';
 import type { EvidenceEnvironment } from '../types.ts';
 import type { EvidenceAdapter, EvidenceParseContext, EvidenceParseResult, EvidencePrepareRequest, PreparedEvidenceCommand } from './types.ts';
 
@@ -80,31 +82,23 @@ function hasCgoImport(source: string): boolean {
   return false;
 }
 
-function packageTestFiles(root: string, directory: string): string[] {
+function packageTestFiles(root: string, directory: string, executable: string, target: { goos: string; goarch: string }): string[] {
   const absolute = resolve(root, directory || '.');
   regularDirectory(absolute, 'Selected Go package directory');
+  const activeFiles = new Set(activeGoFiles(root, directory, executable, target));
   const files: string[] = [];
   for (const entry of readdirSync(absolute, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.go')) continue;
     const path = directory ? `${directory}/${entry.name}` : entry.name;
     const source = readFileSync(resolve(absolute, entry.name), 'utf8');
-    const hasBuildConstraint = hasGoBuildConstraint(source);
-    if (hasBuildConstraint) {
-      fail(`Go package contains build-constrained source; refusing package selection: ${path}`);
-    }
     if (hasCgoImport(source)) {
       fail(`Go package contains CGO-selected source; refusing package selection: ${path}`);
-    }
-    const stem = entry.name.slice(0, -3);
-    const parts = stem.split('_');
-    const suffixes = parts.slice(1);
-    if (suffixes.some((suffix) => GOOS_SUFFIXES.has(suffix) || GOARCH_SUFFIXES.has(suffix))) {
-      fail(`Go package contains GOOS/GOARCH-selected source; refusing package selection: ${path}`);
     }
     if (!entry.name.endsWith('_test.go')) continue;
     files.push(path);
   }
-  return files.sort();
+  const activeTestFiles = new Set(activeGoTestFiles(root, directory, executable, target));
+  return files.filter((path) => activeTestFiles.has(path)).sort();
 }
 
 function validateGoExecutable(root: string, rawExecutable: string): string {
@@ -169,7 +163,7 @@ function assertDeclaredTestFiles(root: string, tests: readonly string[]): string
   return declared.sort();
 }
 
-function assertSelection(root: string, positionals: readonly string[], declared: readonly string[]): string[] {
+function assertSelection(root: string, positionals: readonly string[], declared: readonly string[], executable: string, target: { goos: string; goarch: string }): string[] {
   const declaredSet = new Set(declared);
   if (positionals.some((token) => isGoTestFile(token))) {
     fail('Verification only supports Go package-directory selectors; explicit _test.go argv omits production sources');
@@ -177,8 +171,18 @@ function assertSelection(root: string, positionals: readonly string[], declared:
   const selectedDirectories = positionals.map((token) => normalizeProjectDirectory(root, token));
   const uniqueDirectories = [...new Set(selectedDirectories)].sort();
   if (uniqueDirectories.length !== selectedDirectories.length) fail('Go package directories must not be duplicated');
-  const allFiles = uniqueDirectories.flatMap((directory) => packageTestFiles(root, directory));
+  const allFiles = uniqueDirectories.flatMap((directory) => packageTestFiles(root, directory, executable, target));
   const selectedSet = new Set(allFiles);
+  for (const declaredFile of declared) {
+    if (selectedSet.has(declaredFile)) continue;
+    const source = readFileSync(resolve(root, declaredFile), 'utf8');
+    if (hasGoBuildConstraint(source)) fail(`Declared Go test is not active under the fixed Go target; refusing build-constrained file: ${declaredFile}`);
+    const stem = basename(declaredFile).slice(0, -'.go'.length);
+    const suffixes = stem.split('_').slice(1);
+    if (suffixes.some((suffix) => GOOS_SUFFIXES.has(suffix) || GOARCH_SUFFIXES.has(suffix))) {
+      fail(`Declared Go test is inactive under the fixed GOOS/GOARCH target: ${declaredFile}`);
+    }
+  }
   if (selectedSet.size !== declaredSet.size || allFiles.some((path) => !declaredSet.has(path)) || declared.some((path) => !selectedSet.has(path))) {
     fail('Declared Go test files must be complete _test.go files for every selected package directory');
   }
@@ -205,12 +209,68 @@ function packageImportPaths(root: string, directories: readonly string[]): strin
 }
 
 function hostGoTarget(): { goos: string; goarch: string } {
-  const goos = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'darwin' : process.platform;
-  const goarch = process.arch === 'x64' ? 'amd64' : process.arch === 'ia32' ? '386' : process.arch;
-  if (!GOOS_SUFFIXES.has(goos) || !GOARCH_SUFFIXES.has(goarch)) {
-    fail(`Current host is not supported by the Go evidence adapter: ${goos}/${goarch}`);
+  const target = nativeGoTarget();
+  return targetParts(target);
+}
+
+function jsonObjects(text: string): Array<Record<string, unknown>> {
+  const objects: Array<Record<string, unknown>> = [];
+  let start = -1;
+  let depth = 0;
+  let string = false;
+  let escaped = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]!;
+    if (string) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') string = false;
+      continue;
+    }
+    if (char === '"') { string = true; continue; }
+    if (char === '{') {
+      if (depth === 0) start = index;
+      depth += 1;
+    } else if (char === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        const value: unknown = JSON.parse(text.slice(start, index + 1));
+        if (typeof value !== 'object' || value === null || Array.isArray(value)) fail('Go list returned a non-object package metadata record');
+        objects.push(value as Record<string, unknown>);
+        start = -1;
+      }
+    }
   }
-  return { goos, goarch };
+  return objects;
+}
+
+function activeGoFiles(root: string, directory: string, executable: string, target: { goos: string; goarch: string }): string[] {
+  const result = spawnSync(executable, ['list', '-json', '-test', `./${directory || '.'}`], {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+    env: { ...process.env, GOFLAGS: '', GOENV: 'off', GO111MODULE: 'on', GOWORK: 'off', GOTOOLCHAIN: 'local', CGO_ENABLED: '0', GOOS: target.goos, GOARCH: target.goarch },
+    timeout: 30_000,
+  });
+  if (result.error !== undefined || result.status !== 0) {
+    fail(`Go list could not prove the active file set for ${directory || '.'}: ${result.stderr || result.error?.message || `exit ${result.status}`}`);
+  }
+  let records: Array<Record<string, unknown>>;
+  try { records = jsonObjects(String(result.stdout)); }
+  catch (error) { fail(`Go list returned malformed package metadata for ${directory || '.'}: ${error instanceof Error ? error.message : String(error)}`); }
+  const primary = records.find((record) => typeof record.ImportPath === 'string' && !String(record.ImportPath).includes('.test') && record.ForTest === undefined);
+  if (primary === undefined) fail(`Go list returned no primary package metadata for ${directory || '.'}`);
+  const files = [
+    ...(Array.isArray(primary.GoFiles) ? primary.GoFiles : []),
+    ...(Array.isArray(primary.TestGoFiles) ? primary.TestGoFiles : []),
+    ...(Array.isArray(primary.XTestGoFiles) ? primary.XTestGoFiles : []),
+  ];
+  if (files.some((file) => typeof file !== 'string')) fail(`Go list returned invalid file metadata for ${directory || '.'}`);
+  return [...new Set((files as string[]).map((file) => directory ? `${directory}/${file}` : file))].sort();
+}
+
+function activeGoTestFiles(root: string, directory: string, executable: string, target: { goos: string; goarch: string }): string[] {
+  return activeGoFiles(root, directory, executable, target).filter(isGoTestFile);
 }
 
 function sha256File(path: string): string {
@@ -396,19 +456,31 @@ export const goEvidenceAdapter: EvidenceAdapter = {
     const executable = validateGoExecutable(request.root, request.argv[0] ?? '');
     const positionals = validateNoUserFlags(request.argv);
     const declared = assertDeclaredTestFiles(request.root, request.testFiles);
-    const selectedDirectories = assertSelection(request.root, positionals, declared);
+    const target = request.goTarget === undefined ? nativeGoTarget() : parseGoTarget(request.goTarget);
+    if (target !== nativeGoTarget()) fail(`Go target ${target} is not natively executable on this host; cross-builds cannot count as test evidence`);
+    const targetPartsValue = targetParts(target);
+    const selectedDirectories = assertSelection(request.root, positionals, declared, executable, targetPartsValue);
     const testPackages = packageImportPaths(request.root, selectedDirectories);
+    const activeFiles = selectedDirectories.flatMap((directory) => activeGoFiles(request.root, directory, executable, targetPartsValue));
+    const executableSha256 = sha256File(executable);
+    const goTargetProof = createGoTargetProof({ target, executable, executableSha256, activeFiles });
     const envExclude = Object.keys(process.env).filter((key) => SANITIZED_ENVIRONMENT.test(key)).sort();
-    const target = hostGoTarget();
     return {
       argv: [executable, ...request.argv.slice(1), '-json', '-count=1'],
       persistedArgv: [executable, ...request.argv.slice(1)],
       testFiles: [...request.testFiles],
       testPackages,
-      environment: { go: executable, goSha256: sha256File(executable) } as unknown as Readonly<Partial<EvidenceEnvironment>>,
+      environment: {
+        go: executable,
+        goSha256: executableSha256,
+        goTarget: target,
+        goTargetProofSha256: goTargetProof.proofSha256,
+        goActiveFilesSha256: goTargetProof.activeFilesSha256,
+      } as unknown as Readonly<Partial<EvidenceEnvironment>>,
+      goTargetProof,
       env: {
         GOFLAGS: '', GOENV: 'off', GO111MODULE: 'on', GOWORK: 'off', GOTOOLCHAIN: 'local', GOROOT: '',
-        GOOS: target.goos, GOARCH: target.goarch, CGO_ENABLED: '0', GOEXPERIMENT: '',
+        GOOS: targetPartsValue.goos, GOARCH: targetPartsValue.goarch, CGO_ENABLED: '0', GOEXPERIMENT: '',
       },
       ...(envExclude.length > 0 ? { envExclude } : {}),
     };
