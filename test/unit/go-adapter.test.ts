@@ -6,7 +6,8 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { goEvidenceAdapter, parseGoJsonOutput } from '../../src/gate/adapters/go.ts';
+import { goEvidenceAdapter, goExecutablePathMatches, parseGoJsonOutput } from '../../src/gate/adapters/go.ts';
+import { isGoExecutablePath } from '../../src/structure/go-target.ts';
 import type { EvidenceParseContext } from '../../src/gate/adapters/types.ts';
 
 function context(stdout: string, overrides: Partial<EvidenceParseContext> = {}): EvidenceParseContext {
@@ -46,6 +47,16 @@ test('detect only claims the absolute go test command shape', async (t) => {
   assert.equal(goEvidenceAdapter.detect([go, 'test', './pkg/calc']), true);
   assert.equal(goEvidenceAdapter.detect(['/usr/local/go/bin/go', 'run', './pkg/calc']), false);
   assert.equal(goEvidenceAdapter.detect(['/usr/local/go/bin/node', 'test', './pkg/calc']), false);
+});
+
+test('Go executable path helpers accept Go names and compare canonical paths', async (t) => {
+  const fixtureData = await fixture();
+  const { go } = fixtureData;
+  t.after(() => fixtureData.cleanup());
+  assert.equal(isGoExecutablePath(go), true);
+  assert.equal(isGoExecutablePath('node'), false);
+  assert.equal(goExecutablePathMatches(go, realpathSync(go)), true);
+  assert.equal(goExecutablePathMatches(go, join(dirname(go), 'not-go')), false);
 });
 
 test('prepare accepts only package directories, owns output/count, and sanitizes Go environment', async (t) => {
