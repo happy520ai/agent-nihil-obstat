@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   aggregateTargetMatrix,
+  matrixIdentityFor,
   REQUIRED_TARGETS,
   type RecordedTargetMatrixEvidence,
   type TargetMatrixEvidenceVerdict,
@@ -21,13 +22,19 @@ function evidenceId(index: number): string {
 }
 
 function makeEvidence(index: number, overrides: Partial<RecordedTargetMatrixEvidence['evidence']> = {}): RecordedTargetMatrixEvidence['evidence'] {
+  const target = REQUIRED_TARGETS[index - 1] ?? 'linux/amd64';
+  const platform = target === 'windows/amd64' ? 'win32' : target.split('/')[0]!;
+  const go = platform === 'win32' ? 'C:/Go/bin/go.exe' : '/usr/local/go/bin/go';
   return {
     id: evidenceId(index),
-    argv: ['go', 'test', './...'],
+    argv: [go, 'test', './pkg', '-json', '-count=1'],
     cwd: '/project',
     sourceFingerprint,
     graphRevision: 'graph-1',
-    environment: { node: 'v22.18.0', platform: 'linux', arch: 'x64' },
+    environment: {
+      node: 'v22.18.0', platform, arch: platform === 'darwin' ? 'arm64' : 'x64',
+      go, goTarget: target, goSha256: 'c'.repeat(64), goTargetProofSha256: 'd'.repeat(64), goActiveFilesSha256: 'e'.repeat(64),
+    },
     startedAt: '2026-12-22T10:00:00.000Z',
     finishedAt: '2026-12-22T10:00:01.000Z',
     durationMs: 1000,
@@ -53,6 +60,7 @@ function makeVerdict(
     sourceFingerprint,
     graphRevision: evidence.graphRevision,
     freshness: { status: 'fresh', stale: 0 },
+    blastRadius: { impacted: ['a.go'], covered: ['a.go'], uncovered: [], advisory: [] },
     policy: { minimum: 'T1', unknown: 'strict' },
     ...overrides,
   };
@@ -81,6 +89,20 @@ function makeRecord(
 function fullMatrix(): RecordedTargetMatrixEvidence[] {
   return REQUIRED_TARGETS.map((target, index) => makeRecord(target, index + 1));
 }
+
+test('matrix scope ignores checkout location but binds relative roots, exclusions and ownership', () => {
+  const task = { id: 'T', status: 'in_progress' as const, declaredFiles: ['pkg/a.go'] };
+  const scan = {
+    git_root: 'D:/code', source_roots: ['pkg'], include_globs: [], exclude_globs: ['vendor/**'],
+    follow_links: false, max_file_bytes: 1024, timeout_ms: 5000, max_files: 100, max_discover_depth: 3,
+    on_ambiguity: 'nearest-layer' as const, require_git: true, reuse: 'auto' as const,
+  };
+  const expected = matrixIdentityFor(task, sourceFingerprint, scan, 'matrix');
+  assert.deepEqual(matrixIdentityFor(task, sourceFingerprint, { ...scan, git_root: '/checkout' }, 'matrix'), expected);
+  assert.notDeepEqual(matrixIdentityFor(task, sourceFingerprint, { ...scan, source_roots: ['other'] }, 'matrix'), expected);
+  assert.notDeepEqual(matrixIdentityFor(task, sourceFingerprint, { ...scan, exclude_globs: [] }, 'matrix'), expected);
+  assert.notDeepEqual(matrixIdentityFor({ ...task, ownedFiles: [{ path: 'pkg/a.go', sha256: sourceFingerprint }] }, sourceFingerprint, scan, 'matrix'), expected);
+});
 
 test('aggregates all required targets into one T1 result in strict target order', () => {
   const result = aggregateTargetMatrix(identity, fullMatrix());
@@ -194,6 +216,26 @@ test('blocks ledger or verdict fields that do not bind the recorded execution', 
   const result = aggregateTargetMatrix(identity, records);
   assert.equal(result.status, 'blocked');
   assert.equal(result.targets[1]?.status, 'stale');
+});
+
+test('each T1 row must bind its native runner, Go proof, strict policy and fully covered scope', () => {
+  const row = fullMatrix()[1]!;
+  for (const invalid of [
+    { ...row, evidence: { ...row.evidence, environment: { ...row.evidence.environment, platform: 'darwin' } } },
+    { ...row, evidence: { ...row.evidence, environment: { ...row.evidence.environment, goTargetProofSha256: undefined } } },
+    { ...row, verdict: { ...row.verdict, policy: { minimum: 'T1', unknown: 'advisory' } as const } },
+    { ...row, verdict: { ...row.verdict, blastRadius: { impacted: ['a.go'], uncovered: ['a.go'], covered: [], advisory: [] } } },
+  ]) {
+    const records = fullMatrix();
+    records[1] = invalid;
+    assert.equal(aggregateTargetMatrix(identity, records).status, 'blocked');
+  }
+});
+
+test('a single evidence id cannot certify two different native targets', () => {
+  const rows = fullMatrix();
+  rows[1] = makeRecord('linux/amd64', 2, { evidence: makeEvidence(2, { id: evidenceId(1) }) });
+  assert.equal(aggregateTargetMatrix(identity, rows).status, 'blocked');
 });
 
 test('blocks unsupported targets instead of allowing them to extend the required matrix', () => {

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -72,6 +73,36 @@ test('prepare accepts only package directories, owns output/count, and sanitizes
     () => goEvidenceAdapter.prepare({ root, argv: [go, 'test', 'pkg/calc/calc_test.go'], testFiles: ['pkg/calc/calc_test.go'], runId: 'file-mode' }),
     /package-directory selectors/,
   );
+});
+
+test('prepare shares one bounded go list per package with the proof and rejects a fresh probe timeout', async (t) => {
+  const { root, go, cleanup } = await fixture();
+  t.after(cleanup);
+  const request = { root, argv: [go, 'test', './pkg/calc'], testFiles: ['pkg/calc/calc_test.go'], runId: 'manifest' };
+  const nativeSpawn = spawnSync;
+  let timedOut = false;
+  const probe = t.mock.method(childProcess, 'spawnSync', (command: string, args: readonly string[], options: SpawnSyncOptionsWithStringEncoding) => {
+    const result = nativeSpawn(command, args, options);
+    // Even usable stdout must not override a process error.
+    return timedOut ? { ...result, error: new Error('spawnSync go ETIMEDOUT') } : result;
+  });
+  syncBuiltinESMExports();
+  try {
+    const prepared = goEvidenceAdapter.prepare(request);
+    assert.equal(probe.mock.callCount(), 1);
+    const [command, args, options] = probe.mock.calls[0]!.arguments;
+    assert.equal(command, go);
+    assert.deepEqual(args, ['list', '-json', '-test', './pkg/calc']);
+    assert.equal(options?.timeout, 120_000);
+    assert.deepEqual(prepared.goTargetProof?.activeFiles, ['pkg/calc/calc.go', 'pkg/calc/calc_test.go']);
+
+    timedOut = true;
+    assert.throws(() => goEvidenceAdapter.prepare(request), /could not prove the active file set for pkg\/calc: .*ETIMEDOUT/u);
+    assert.equal(probe.mock.callCount(), 2);
+  } finally {
+    probe.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('prepare rejects declared inactive build-constrained/platform files but accepts the active host package set', async (t) => {
