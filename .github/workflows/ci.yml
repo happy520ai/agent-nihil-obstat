@@ -57,7 +57,13 @@ jobs:
           ANO_TEST_PYTHON_REQUIRED: '1'
           ANO_TEST_GO_REQUIRED: '1'
         run: npm test
-      - run: npm run coverage
+      - name: npm run coverage (required Go/Python lanes)
+        env:
+          ANO_TEST_PYTHON: ${{ steps.setup-python.outputs.python-path }}
+          ANO_TEST_PYTHON_REQUIRED: '1'
+          ANO_TEST_GO_REQUIRED: '1'
+          M18_COVERAGE_CONCURRENCY: '1'
+        run: npm run coverage
       - run: node scripts/check-schema.ts
       - run: npm run check-docs
       - run: node scripts/smoke-dashboard-plugin.ts
