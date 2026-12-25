@@ -104,6 +104,19 @@ test('matrix scope ignores checkout location but binds relative roots, exclusion
   assert.notDeepEqual(matrixIdentityFor({ ...task, ownedFiles: [{ path: 'pkg/a.go', sha256: sourceFingerprint }] }, sourceFingerprint, scan, 'matrix'), expected);
 });
 
+test('matrix identity sorts multiple owned files deterministically', () => {
+  const task = {
+    id: 'T-owned', status: 'in_progress' as const, declaredFiles: ['pkg/a.go'],
+    ownedFiles: [{ path: 'pkg/z.go', sha256: 'z'.repeat(64) }, { path: 'pkg/a.go', sha256: 'a'.repeat(64) }],
+  };
+  const identity = matrixIdentityFor(task, sourceFingerprint, undefined, 'matrix-owned');
+  const matrix = identity.matrixIdentity as { readonly owned: readonly { path: string; sha256: string }[] };
+  assert.deepEqual(matrix.owned, [
+    { path: 'pkg/a.go', sha256: 'a'.repeat(64) },
+    { path: 'pkg/z.go', sha256: 'z'.repeat(64) },
+  ]);
+});
+
 test('aggregates all required targets into one T1 result in strict target order', () => {
   const result = aggregateTargetMatrix(identity, fullMatrix());
 
