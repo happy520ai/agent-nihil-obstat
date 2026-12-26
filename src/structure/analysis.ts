@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { GraphStore, type GraphStoreOpenOptions } from './store.ts';
-import { SUPPORTED_EXTENSIONS } from './extractors/ts.ts';
+import { supportedStructureExtensions } from './extractor.ts';
 import type { ScanStatus } from '../core/project-scan.ts';
 import type { BlindSpotType, DynamicLoadTier, Freshness, GraphSnapshot, StructureErrorCode, SymbolNode } from './types.ts';
 import { STRUCTURE_CLASSIFICATION_INVALID, STRUCTURE_EVIDENCE_STALE, STRUCTURE_QUERY_REVISION_MISMATCH } from './types.ts';
@@ -382,7 +382,7 @@ function normalizeOptions(options: StructureAnalysisOptions): NormalizedOptions 
 
 function isSupportedExtension(file: string): boolean {
   const lower = file.toLowerCase();
-  return SUPPORTED_EXTENSIONS.some((extension) => lower.endsWith(extension));
+  return supportedStructureExtensions().some((extension) => lower.endsWith(extension));
 }
 
 function isAdvisory(edge: { readonly kind: string; readonly provenance: string }): boolean {
@@ -625,6 +625,7 @@ function riskLevelOf(
 /** Maps a semantic-gap pattern onto a reportable blind-spot type. */
 function gapPatternToType(pattern: string): BlindSpotType {
   const value = pattern.toLowerCase();
+  if (value.startsWith('go-')) return 'unknown';
   if (value.includes('registry')) return 'registry-scan';
   if (value === 'reflection') return 'reflection';
   if (value === 'eval') return 'eval';
@@ -723,6 +724,7 @@ function buildBlindSpotIndex(snapshot: GraphSnapshot, normalized: NormalizedOpti
 function hasMainGap(spots: readonly BlindSpot[] | undefined): boolean {
   if (spots === undefined) return false;
   return spots.some((spot) => UNKNOWN_MAIN_TYPES.has(spot.type)
+    || (spot.type === 'unknown' && (spot.pattern ?? '').toLowerCase().startsWith('go-'))
     || UNKNOWN_MAIN_PATTERNS.has((spot.pattern ?? '').toLowerCase()));
 }
 

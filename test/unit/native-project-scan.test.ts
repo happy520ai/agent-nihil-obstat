@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { ProjectScanError, resolveProjectScan, type ScanErrorCode } from '../../src/core/project-scan.ts';
-import { fingerprintProject, resolveProjectSourceScan } from '../../src/core/source-scan.ts';
+import { describePersistedSourceScan, fingerprintProject, resolvePersistedSourceScan, resolveProjectSourceScan } from '../../src/core/source-scan.ts';
 import { verifyTask } from '../../src/gate/verify.ts';
 import { resolveMigrationRoot } from '../../src/ledger/migrate.ts';
 import { Ledger } from '../../src/ledger/ledger.ts';
@@ -111,6 +111,24 @@ test('the read-only source scan consumes .ano policy without creating .pm', asyn
     assert.equal(fingerprint.status, 'ok');
     assert.deepEqual(fingerprint.files.map((file) => file.path).sort(), ['src/a.ts', 'test/a.test.ts']);
     assert.equal(existsSync(join(root, '.pm')), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('persisted task scan descriptors round-trip only for the same project Git root', async () => {
+  const root = await nativeProject();
+  try {
+    const scan = await resolveProjectSourceScan(root);
+    assert.ok(scan);
+    const descriptor = describePersistedSourceScan(scan);
+    const restored = await resolvePersistedSourceScan(root, descriptor);
+    assert.deepEqual(restored.sourceRoots, scan.sourceRoots);
+    assert.deepEqual(restored.includeGlobs, scan.includeGlobs);
+    await assert.rejects(
+      resolvePersistedSourceScan(root, { ...descriptor, git_root: join(root, 'src') }),
+      /does not match the project Git root/u,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

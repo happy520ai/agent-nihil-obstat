@@ -4,8 +4,11 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hlc } from '../core/hlc.ts';
+import { canonicalJson } from '../core/canonical.ts';
+import { aggregateTargetMatrix, matrixIdentityFor, recordedTargets } from '../gate/target-matrix.ts';
+import { recordedEvidenceSchema } from '../gate/recorded-evidence.ts';
 import type { SourceFingerprint } from '../core/fingerprint.ts';
-import { fingerprintProject, resolveProjectSourceScan } from '../core/source-scan.ts';
+import { fingerprintProject, resolvePersistedSourceScan, resolveProjectSourceScan } from '../core/source-scan.ts';
 import type { ResolvedProjectScan } from '../core/project-scan.ts';
 import { withFileLock, type LockOptions } from '../core/lock.ts';
 import { assertProjectPath } from '../core/paths.ts';
@@ -111,8 +114,10 @@ export class GateEvidenceError extends Error {
  * the run" checks. The ledger keeps its own copy so it does not import the
  * Structure extractor (and with it web-tree-sitter) merely to compare paths.
  */
-const GATE_SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'] as const;
-function isGateSourcePath(path: string): boolean { return GATE_SOURCE_EXTENSIONS.some((extension) => path.toLowerCase().endsWith(extension)); }
+const GATE_SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.go', '.py', '.pyi'] as const;
+function isGateSourcePath(path: string): boolean {
+  return /(?:^|\/)(?:go\.mod|go\.work|go\.sum)$/u.test(path) || GATE_SOURCE_EXTENSIONS.some((extension) => path.toLowerCase().endsWith(extension));
+}
 interface GateProof { evidenceId: string; fingerprint: string }
 
 /**
@@ -908,7 +913,29 @@ export class Ledger {
       throw new GateEvidenceError(`Gate evidence ${claim.evidenceId} does not bind a source fingerprint`);
     }
     this.#assertGateVerdict(taskId, claim.evidenceId, evidence, claim);
-    const scan = await resolveProjectSourceScan(this.root);
+    const stored = (evidence.verification as Record<string, unknown>).verdict as Record<string, unknown>;
+    const environment = evidence.environment as Record<string, unknown> | undefined;
+    // Recompute the full matrix under the append lock, after view resync.
+    if (claim.targetMatrix !== undefined || stored.targetMatrix !== undefined
+      || (environment?.go !== undefined && (stored.level === 'T1' || claim.level === 'T1'))) {
+      if (!stored.targetMatrix || canonicalJson(stored) !== canonicalJson(claim)) {
+        throw new GateEvidenceError(`Task ${taskId} requires its exact recorded Go target matrix verdict`);
+      }
+    }
+    const rawVerification = evidence.verification;
+    const rawScan = rawVerification && typeof rawVerification === 'object' && !Array.isArray(rawVerification)
+      ? (rawVerification as Record<string, unknown>).scan
+      : undefined;
+    let scan: ResolvedProjectScan | undefined;
+    if (rawScan !== undefined) {
+      try {
+        scan = await resolvePersistedSourceScan(this.root, rawScan as never);
+      } catch (error) {
+        throw new GateEvidenceError(`Gate evidence ${claim.evidenceId} has an invalid persisted source scan: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    } else {
+      scan = await resolveProjectSourceScan(this.root);
+    }
     const current = await fingerprintProject(this.root, scan);
     if (current.degraded.length > 0 || current.status !== 'ok') {
       throw new GateEvidenceError(`Current source fingerprint is degraded: ${current.degraded.map((item) => item.path).join(', ')}`);
@@ -972,6 +999,28 @@ export class Ledger {
     const claim = payload.verdict;
     if (!claim || typeof claim !== 'object' || Array.isArray(claim)) throw new GateEvidenceError('Gate verdict disappeared before append');
     this.#assertGateVerdict(taskId, gate.evidenceId, record.evidence, claim as Record<string, unknown>);
+    if ('targetMatrix' in claim) {
+      const parsed = recordedEvidenceSchema.safeParse(record.evidence);
+      const task = readTask(db, taskId);
+      if (!parsed.success || !task || !parsed.data.verification.target_matrix_id) {
+        throw new GateEvidenceError(`Task ${taskId} requires recorded Go matrix evidence`);
+      }
+      const { verification } = parsed.data;
+      const matrixId = parsed.data.verification.target_matrix_id;
+      const identity = matrixIdentityFor(task, gate.fingerprint, verification.scan, matrixId);
+      try {
+        const rows = recordedTargets(listEvidenceRows(db, taskId), task, matrixId);
+        const matrix = aggregateTargetMatrix(identity, rows);
+        if (matrix.status !== 'done' || !matrix.targets.some((row) => row.evidenceId === gate.evidenceId)
+          || canonicalJson(matrix) !== canonicalJson(claim.targetMatrix)
+          || canonicalJson(verification.verdict) !== canonicalJson(claim)) {
+          throw new GateEvidenceError(`Task ${taskId} requires fresh evidence for each native Go target`);
+        }
+      } catch (error) {
+        if (error instanceof GateEvidenceError) throw error;
+        throw new GateEvidenceError(`Invalid target matrix for ${taskId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
   }
 
   async #fingerprintWithoutUntrackedArtifacts(scan: ResolvedProjectScan | undefined): Promise<SourceFingerprint | undefined> {

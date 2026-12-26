@@ -20,6 +20,17 @@
 - **源码根解析有意受限**：优先级为 `python.roots`、pyproject 的两个 setuptools 键、`src/`、项目根；其他布局需显式配置。多根歧义、相对导入越界、语法错误和预算耗尽均 fail-closed，不猜成 value-confirmed。
 - **证据信任边界不消失**：`conftest.py` 和测试代码可篡改结果，与 Node 测试执行项目代码的边界相同；证据身份仍不是密码学签名。真实项目验收、生产发布和 cutover 仍需具名人工确认。
 
+## Go 语言边界（M44 / ADR-016）
+
+- **默认支持范围受限**：Go 结构支持默认开启，但只接受源码根下的单个顶层 `go.mod`。workspace、嵌套模块、多个候选模块根或未能唯一确定模块边界时，结果保持 `unknown`/`degraded`；不把这些布局猜成已支持。
+- **目标绑定的 active-file proof**：每个 Go 目标都必须以该目标原生工具链的活动文件集建立 proof，并把目标与活动文件清单/摘要绑定到结构结果；目标绑定图只对该目标成立，不是跨目标的 universal graph。
+- **仅 L0/L1 包级结构**：只建立包清单与包/导入边；不提供 Go L2 调用图、语句级覆盖或 Go 运行时语义。标准库、第三方和其他无法确认归属的导入不确认本地可达性。
+- **可达性采取保守子集**：只有模块内、路径解析唯一且无条件/构建约束歧义的本地导入才确认 reachability。workspace/nested modules、conditional build tags、歧义和解析失败均保留为 unknown/degraded，不升级为 value-confirmed。
+- **原生执行是唯一 Go 测试证据**：只接受与目标匹配的原生主机执行；跨构建以及仅设置或声明 `GOOS/GOARCH` 的配置不构成证据。
+- **T1 必须覆盖完整目标矩阵**：必需目标为 `windows/amd64`、`linux/amd64`、`darwin/arm64`，每个目标都要有独立的原生执行证据；缺少目标环境或证据时保持 `blocked`/`pending`，不得聚合为通过。
+- **Go 测试证据 fail-closed**：只接受绝对路径 Go 可执行文件的窄 `go test` 命令；`-json` 与 `-count=1` 由 ANO 独占追加。必须收到完整且可解析的 JSON 测试事件流以及与命令选包完全一致的 test/package 终态；skip、无测试、失败、畸形或截断输出一律不能通过。结果通道不是密码学签名。
+- **真实项目验收未完成**：没有提供目标源码根，因此真实 `af-harness` acceptance pending；CI 与仓库夹具/自动化证据不等于指定真实 Go 项目验收，也不升级 Go 的真实项目支持声明。
+
 ## 永久边界
 
 - Verdict 只说明声明的条件是否有相符证据，不证明产品正确、测试写得对、运营安全或合规。
@@ -39,7 +50,7 @@
 
 ## 范围限制
 
-- 默认结构语言仅 TS/JS；Python L0/L1 仅有隔离与夹具证据且开关默认关闭，真实项目未验收；不提供 Rust 内核和 codegraph 全语言能力。
+- 默认结构语言为 TS/JS 与 Go；Go 仅提供单根 `go.mod` 下的 L0/L1 包/导入边，workspace、嵌套模块、构建标签歧义与解析错误保持 unknown/degraded；Python L0/L1 仅有隔离与夹具证据且开关默认关闭，真实项目未验收；不提供 Go L2/语句覆盖、Rust 内核和 codegraph 全语言能力。
 - L2 调用图只覆盖同文件定义、明确命名导入、namespace 静态成员、可确定的类/实例方法、`this`、`new`；动态 receiver 只给 heuristic，回调/框架分发属 L3。
 - 客户端 adapter 以真实格式样本逐项验证；无授权样本时只完成机制，不完成真实排序评估。
 - 禁止加载宿主项目 TypeScript；模块无法静态解析时降级为 unknown。
@@ -48,7 +59,7 @@
 - 原生 `track` 支持 task/create/update/cancel/reopen；`complete` 必须携带已记录的 Gate evidence_id，裸 `done` 被拒绝。attest、sync、push 未接通，调用返回明确错误且不写状态。
 - 不读取/复制 obelisk 源码，保持 MIT 独立实现。
 - T1 执行测试清单由调用方提供，当前没有独立 runner 清单证明；不得伪造或默认全量执行。
-- 证据解析支持 Node TAP 风格计数与受限 pytest JUnit XML；其他测试框架需独立 adapter，Python 适配器不覆盖 unittest/nose 的直接入口。
+- 证据解析支持 Node TAP 风格计数、受限 pytest JUnit XML 与 Go `go test -json` 事件流；每种格式都由独立适配器与退出状态交叉校验。Python 适配器不覆盖 unittest/nose 的直接入口；Go 适配器只接受单根模块的受限 package-directory 选择。
 - 非 Git 根、源码在执行期间变化、图 stale/degraded 均拒绝完成；这是安全取舍而非可绕过选项。
 - 多进程并发有真实测试，但 Windows 目录 fsync 未通过，因此不承诺掉电持久性。
 - 审计 `deps` 默认只做离线 manifest/lock 检查；只有 CLI `--online --confirm` 才注入 OSV querybatch（仅 `deps`，仅 npm 锁文件包），其他 scope 记录 `network.refused=not-configured`；OSV 常只返回 id/modified，缺少严重级时保留保守默认值而不是推算评分；`security` 不扫 git 历史与二进制。

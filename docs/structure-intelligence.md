@@ -7,6 +7,17 @@
 
 > 本文是 ADR-010 的实现者参考，不重复 ADR 的授权与边界论证，只给数据模型、公式、接口与验收对照。冲突处以 ADR-010 为准。
 
+## Go language pack（M44 / ADR-016）
+
+Go 的结构支持默认开启，但有意限定为一个源码根下的单个顶层 `go.mod`。分析按明确的 `GOOS/GOARCH` 目标建立 active-file proof，只覆盖该目标的 L0/L1 包清单、包身份与包级 import edges；目标绑定的图不是跨目标通用的 universal graph。不生成 Go L2 调用图，不做语句级覆盖，也不执行被分析的 Go 源码。
+
+- **模块边界**：只有单个、无歧义的根 `go.mod` 建立支持范围。workspace、嵌套模块、多个候选模块根或无法确定根边界时，保留 `unknown`/`degraded`，不猜测合并。
+- **目标与活动文件**：每个目标的活动文件集必须由该目标原生 Go 工具链证明，并随目标绑定记录；跨构建结果以及仅设置/声明 `GOOS/GOARCH` 不替代 active-file proof。
+- **导入与可达性**：只有模块内、解析到唯一本地包、且不受 conditional build tags 等条件歧义影响的 import 才确认 reachability。标准库、第三方、未解析、歧义或条件导入不会被伪造成 value-confirmed 本地边。
+- **Gate 证据**：Go 测试只允许绝对路径 Go executable 的窄 `go test` 入口，并且只接受目标主机上的原生执行。ANO 独占 `-json` 与 `-count=1`，消费完整 JSON/test/package 结果；skip、no-test、failure、malformed 或 truncated output 均 fail-closed，不能通过 Gate。
+- **T1 目标矩阵**：必须分别取得 `windows/amd64`、`linux/amd64`、`darwin/arm64` 三个目标的原生执行证据；缺少任一目标环境或证据时保持 `blocked`/`pending`，不能用跨构建或配置结果补齐。
+- **验收边界**：真实 `af-harness` acceptance 仍 pending，因为本次未提供 target root。CI 与仓库夹具证据只证明自动化路径，不能替代指定真实 Go 项目的只读验收。
+
 ## 1. 数据模型
 
 ### 1.1 覆盖分类（九类，每文件唯一）
@@ -244,7 +255,7 @@ recommended(f) = { t : testFile(t) && f ∈ forwardClosure(t) }，按 |covers| �
 
 ## 6. 已知限制
 
-- 语言仅 TS/JS（`SUPPORTED_EXTENSIONS`）；其他语言进 `unsupported`，不静默并入。
+- M14 验收口径为 TS/JS（`SUPPORTED_EXTENSIONS`）；M44 单独增加 Go L0/L1，详见本文开头的 Go language pack 与 ADR-016。其他语言仍进 `unsupported`，不静默并入。
 - 九类分类是**覆盖口径**，不是语义正确性判定；`parsed` 仍可能有 `semanticGaps`。
 - 风险分是启发式输入，权重/阈值可配置；不承诺业务语义正确。
 - 传递闭包有界（默认深度 3）；超界标 `depth_limit`，不追求无限精度。

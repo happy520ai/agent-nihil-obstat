@@ -151,6 +151,26 @@ test('tier is validated on direct service calls and rejected outside the task br
   );
 });
 
+test('task verification binds an explicit scan to fingerprint and graph scope', async (t) => {
+  const root = await fixture(t);
+  await trackTask(root, { id: 'T-SCAN', status: 'in_progress', files: ['src/alpha.ts'] }, 'scan:create');
+
+  const verdict = (await verifySurface(root, {
+    task_id: 'T-SCAN', argv: TEST_ARGS, test_files: [TEST_FILE], tier: 'T0', idem_key: 'scan:scoped',
+    scan: { source_roots: ['src', 'test'] },
+  })).verdict as VerdictView;
+  assert.equal(verdict.status, 'done', JSON.stringify(verdict.reasons));
+
+  await trackTask(root, { id: 'T-SCAN-MISSING', status: 'in_progress', files: [DOC_FILE] }, 'scan:create:missing');
+  await assert.rejects(
+    verifySurface(root, {
+      task_id: 'T-SCAN-MISSING', argv: TEST_ARGS, test_files: [TEST_FILE], tier: 'T0', idem_key: 'scan:missing',
+      scan: { source_roots: ['src', 'test'] },
+    }),
+    /does not include declared or test files/u,
+  );
+});
+
 test('the verify tool schema exposes task-only tier and the CLI enforces it on every branch', async (t) => {
   const root = await fixture(t);
   const verify = toolCatalog.find((tool) => tool.name === 'verify');
@@ -158,9 +178,12 @@ test('the verify tool schema exposes task-only tier and the CLI enforces it on e
   const task = { scope: 'task', task_id: 'T-SCHEMA', argv: TEST_ARGS, test_files: [TEST_FILE], idem_key: 'tier:schema' };
   assert.equal(verify.input.safeParse({ ...task, tier: 'T0' }).success, true);
   assert.equal(verify.input.safeParse({ ...task, tier: 'T1' }).success, true);
+  assert.equal(verify.input.safeParse({ ...task, scan: { source_roots: ['src'] } }).success, true);
+  assert.equal(verify.input.safeParse({ ...task, scan: { source_roots: [] } }).success, false);
   assert.equal(verify.input.safeParse({ ...task, tier: 'T2' }).success, false);
   assert.equal(verify.input.safeParse({ ...task, tier: 0 }).success, false);
   assert.equal(verify.input.safeParse({ scope: 'release', target: '0.1.0', profiles: ['A'], artifact_path: 'dist/ano.tgz', idem_key: 'tier:schema:release', tier: 'T0' }).success, false);
+  assert.equal(verify.input.safeParse({ scope: 'release', target: '0.1.0', profiles: ['A'], artifact_path: 'dist/ano.tgz', idem_key: 'tier:schema:release:scan', scan: { source_roots: ['src'] } }).success, false);
   assert.equal(verify.input.safeParse({ scope: 'context', context_id: 'ctx', project_scope: 'p', draft: {}, idem_key: 'tier:schema:context', tier: 'T0' }).success, false);
 
   const invalid = await runCli(['verify', 'T-CLI', '--tier', 'T2', '--test', TEST_FILE, '--root', root, '--', ...TEST_ARGS]);
@@ -185,6 +208,40 @@ test('the verify tool schema exposes task-only tier and the CLI enforces it on e
   const verdict = (JSON.parse(accepted.output) as { verdict: VerdictView }).verdict;
   assert.equal(verdict.status, 'done');
   assert.deepEqual(verdict.policy, { minimum: 'T0', unknown: 'strict' });
+});
+
+test('CLI requires a single explicit Go target and matrix id together, only for task verification', async (t) => {
+  const root = await fixture(t);
+  const target = ['--go-target', 'linux/amd64'];
+  const matrix = ['--target-matrix-id', 'matrix-a'];
+  const base = ['verify', 'T-MATRIX', '--root', root, '--test', TEST_FILE];
+  for (const flags of [
+    target, matrix, [...target, ...target, ...matrix], [...target, ...matrix, ...matrix],
+    [...matrix, '--go-target'], [...target, '--target-matrix-id'],
+    ['--go-target', ...matrix], ['--target-matrix-id', ...target],
+    ['--go-target', '', ...matrix], [...target, '--target-matrix-id', '  '],
+    ['--go-target=linux/amd64', ...matrix], [...target, '--target-matrix-id=matrix-a'],
+    ['--go-target', 'linux/arm64', ...matrix],
+  ]) {
+    const result = await runCli([...base, ...flags, '--', ...TEST_ARGS]);
+    assert.equal(result.code, 2, JSON.stringify(flags));
+    assert.match(result.output, /--go-target|--target-matrix-id/u);
+  }
+  for (const scope of ['release', 'context']) {
+    for (const flags of [target, matrix, ['--go-target=linux/amd64'], ['--target-matrix-id=matrix-a']]) {
+      const result = await runCli(['verify', scope, '--root', root, ...flags]);
+      assert.equal(result.code, 2, result.output);
+      assert.match(result.output, /does not accept --(?:go-target|target-matrix-id)/u);
+    }
+  }
+  assert.equal(existsSync(join(root, '.ano', 'ledger')), false);
+
+  // The service rejects an incomplete pair; only a complete pair reaches the adapter guard.
+  await trackTask(root, { id: 'T-MATRIX', status: 'in_progress', files: [DOC_FILE] }, 'matrix:create:cli');
+  await assert.rejects(
+    runCli([...base, ...target, ...matrix, '--', ...TEST_ARGS]),
+    /goTarget is only allowed for Go verification/u,
+  );
 });
 
 test('CLI absent --tier and explicit --tier T1 both stay strict T1', async (t) => {

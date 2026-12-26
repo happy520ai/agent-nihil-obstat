@@ -73,6 +73,8 @@ const REAP_MS = 500;
 const PROCESS_REAP_MS = 15_000;
 /** No injected sleep in this file exceeds 200ms. */
 const MAX_SLEEP_MS = 200;
+/** Coverage instrumentation can consume the 40ms wire budget before auth settles. */
+const LEAK_REQUEST_TIMEOUT_MS = process.env.M18_COVERAGE_STRICT_MANIFEST === '1' ? 250 : 40;
 
 const SCOPE = 'm17-stability';
 const SECRET = 'm17-stability-secret';
@@ -1363,7 +1365,7 @@ test('资源泄漏总闸：混合负载后连接、定时器与 PID 均归零', 
   });
 
   for (let round = 0; round < 3; round += 1) {
-    const client = makeClient(port, 'node-a', { requestTimeoutMs: 40 });
+    const client = makeClient(port, 'node-a', { requestTimeoutMs: LEAK_REQUEST_TIMEOUT_MS });
     clients.push(client);
     await client.connect();
     const controller = new AbortController();

@@ -20,7 +20,7 @@ import type { Freshness } from '../structure/types.ts';
  *   1. outside project root / unresolvable        -> ask (never guess)
  *   2. exempt (defaults + hooks.exempt globs)      -> allow
  *   3. new file (does not exist)                   -> allow
- *   4. source language not TS/JS                   -> allow + UNSUPPORTED_LANGUAGE
+ *   4. source language not TS/JS/Go                   -> allow + UNSUPPORTED_LANGUAGE
  *   5. graph stale/degraded                        -> ask
  *   6. file in current-revision exploredFiles      -> allow
  *   7. otherwise                                   -> advisory ask / strict deny
@@ -32,7 +32,7 @@ import type { Freshness } from '../structure/types.ts';
  */
 
 /**
- * TS/JS extensions, derived by identity from the structure layer's single
+ * TS/JS/Go extensions, derived by identity from the structure layer's single
  * source (`SUPPORTED_STRUCTURE_EXTENSIONS`) so the hook can never drift from
  * the builder. Python only enters this set after the structure flag is opened
  * (ADR-014 §7); until then `.py` stays an unsupported-language allow.
@@ -221,7 +221,7 @@ function decideOne(
   if (isUnsupportedSource(relativePosix)) {
     return {
       kind: 'allow',
-      degraded: { code: 'UNSUPPORTED_LANGUAGE', detail: `${relativePosix} 不是受支持语言（当前仅 TS/JS），本钩子不声称覆盖` },
+      degraded: { code: 'UNSUPPORTED_LANGUAGE', detail: `${relativePosix} 不是受支持语言（当前支持 TS/JS/Go），本钩子不声称覆盖` },
     };
   }
 

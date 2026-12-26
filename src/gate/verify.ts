@@ -1,21 +1,24 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { basename, relative, resolve } from 'node:path';
-import { z } from 'zod';
 import type { SourceFingerprint } from '../core/fingerprint.ts';
-import { fingerprintProject, resolveProjectSourceScan } from '../core/source-scan.ts';
+import type { ResolvedProjectScan } from '../core/project-scan.ts';
+import type { GoTargetName, GoTargetProof } from '../structure/go-target.ts';
+import { fingerprintProject, resolveProjectSourceScan, describePersistedSourceScan } from '../core/source-scan.ts';
 import { canonicalJson } from '../ledger/event.ts';
 import type { Ledger, LedgerEvidence } from '../ledger/ledger.ts';
 import type { GraphStore } from '../structure/store.ts';
 import type { Freshness, GraphSnapshot } from '../structure/types.ts';
 import { nodeEvidenceAdapter, SHELL_EXECUTABLES, validateNodeTestCommand } from './adapters/node.ts';
 import { pytestEvidenceAdapter } from './adapters/pytest.ts';
+import { goEvidenceAdapter } from './adapters/go.ts';
 import type { EvidenceAdapter } from './adapters/types.ts';
 import { executeEvidence, redactArgv } from './evidence.ts';
 import { resolveOwnedFiles } from './owned-files.ts';
-import { policySchema } from './policy.ts';
+import { recordedEvidenceSchema, taskVerdictSchema, type RecordedEvidence, type StoredVerification } from './recorded-evidence.ts';
 import { verdictForTask } from './verdict.ts';
-import { blastRadiusSchema, evidenceSchema, ownershipSchema, structureEvidenceSchema, type Evidence, type EvidenceCommand, type EvidenceEnvironment, type TaskVerdict } from './types.ts';
+import { evidenceSchema, type Evidence, type EvidenceCommand, type EvidenceEnvironment, type TaskVerdict } from './types.ts';
+import { aggregateTargetMatrix, matrixIdentityFor, recordedTargets } from './target-matrix.ts';
 import type { CoveragePolicy } from './blast.ts';
 import type { RiskThresholdOptions, RiskWeightOptions } from '../structure/risk.ts';
 
@@ -34,6 +37,16 @@ export interface VerifyRequest {
   testFiles?: string[];
   timeoutMs?: number;
   idemKey?: string;
+  /**
+   * Optional task-specific resolved scan. When present, the same scope is used
+   * for source fingerprinting and graph construction, and is bound into the
+   * verification parameters so a narrower scan cannot be reused silently.
+   */
+  readonly scan?: ResolvedProjectScan;
+  /** Explicit native Go target; only accepted by the Go adapter. */
+  readonly goTarget?: GoTargetName;
+  /** Matrix identity for multi-target evidence aggregation. */
+  readonly targetMatrixId?: string;
   /**
    * Opt-in structural coverage evidence (ADR-010 §6). Absent/false keeps the
    * exact legacy verdict shape; true enables default grading.
@@ -54,7 +67,7 @@ function structureRequestOptions(value: boolean | VerifyStructureOptions | undef
 }
 
 /** Registered evidence adapters. detect() sets are disjoint; Node stays first for its exact refusal text. */
-const EVIDENCE_ADAPTERS: readonly EvidenceAdapter[] = [nodeEvidenceAdapter, pytestEvidenceAdapter];
+const EVIDENCE_ADAPTERS: readonly EvidenceAdapter[] = [nodeEvidenceAdapter, pytestEvidenceAdapter, goEvidenceAdapter];
 
 /**
  * Chooses the adapter that owns argv before anything runs. Unknown runners keep
@@ -132,14 +145,64 @@ function isDriftSourcePath(path: string, supportedExtensions: readonly string[])
   return isSourcePath(path, supportedExtensions) || PYTHON_SOURCE_EXTENSIONS.some((extension) => path.endsWith(extension));
 }
 
+function scanIdentity(scan: ResolvedProjectScan): Record<string, unknown> {
+  return {
+    root_resolution: scan.rootResolution,
+    source_roots: scan.sourceRoots,
+    exclude_globs: scan.excludeGlobs,
+    include_globs: scan.includeGlobs,
+    follow_links: scan.followLinks,
+    max_file_bytes: scan.maxFileBytes,
+    timeout_ms: scan.timeoutMs,
+    max_files: scan.maxFiles,
+    ...(scan.maxTotalBytes !== undefined ? { max_total_bytes: scan.maxTotalBytes } : {}),
+    max_discover_depth: scan.maxDiscoverDepth,
+    on_ambiguity: scan.onAmbiguity,
+    require_git: scan.requireGit,
+    reuse: scan.reuse,
+  };
+}
+
 /**
  * Canonical idempotency parameters. Only the redacted argv is persisted; a
  * SHA-256 of the raw argv preserves the distinction between two different
  * secrets without writing either secret to the ledger.
  */
-export function verificationParameters(taskId: string, argv: string[], tests: string[], policy: CoveragePolicy): string {
+export function verificationParameters(taskId: string, argv: string[], tests: string[], policy: CoveragePolicy, scan?: ResolvedProjectScan, goTarget?: GoTargetName, targetMatrixId?: string, goTargetProof?: GoTargetProof): string {
   const argvDigest = createHash('sha256').update(canonicalJson(argv)).digest('hex');
-  return canonicalJson({ task_id: taskId, argv: redactArgv(argv), argv_digest: argvDigest, test_files: tests, policy });
+  return canonicalJson({
+    task_id: taskId,
+    argv: redactArgv(argv),
+    argv_digest: argvDigest,
+    test_files: tests,
+    policy,
+    ...(scan !== undefined ? { scan: scanIdentity(scan) } : {}),
+    ...(goTarget !== undefined ? { go_target: goTarget } : {}),
+    ...(targetMatrixId !== undefined ? { target_matrix_id: targetMatrixId } : {}),
+    ...(goTargetProof !== undefined ? { go_target_proof: goTargetProof.proofSha256, active_files_sha256: goTargetProof.activeFilesSha256 } : {}),
+  });
+}
+
+function assertTargetGraph(snapshot: GraphSnapshot, proof: GoTargetProof | undefined): void {
+  if (proof === undefined) return;
+  if (snapshot.goTarget !== proof.target || snapshot.goTargetProofSha256 !== proof.proofSha256) {
+    throw new Error('Go target proof does not match the structure graph');
+  }
+}
+
+function normalizeRelativeSourcePath(path: string): string {
+  const normalized = path.replaceAll('\\', '/');
+  return normalized.startsWith('./') ? normalized.slice(2) : normalized;
+}
+
+function assertVerificationScope(before: SourceFingerprint, taskFiles: readonly string[], testFiles: readonly string[]): void {
+  const scanned = new Set(before.files.map((file) => normalizeRelativeSourcePath(file.path)));
+  const missing = [...new Set([...taskFiles, ...testFiles].map(normalizeRelativeSourcePath))]
+    .filter((file) => !scanned.has(file))
+    .sort();
+  if (missing.length > 0) {
+    throw new Error(`Verification scan does not include declared or test files: ${missing.join(', ')}`);
+  }
 }
 
 /** Files that existed before execution must be byte-identical afterwards; new non-source artifacts (test output) are allowed. */
@@ -165,95 +228,6 @@ export function sourceFreshness(snapshot: GraphSnapshot, after: SourceFingerprin
   return stale === 0 ? { status: 'fresh', stale: 0 } : { status: 'stale', stale };
 }
 
-const freshnessSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('fresh'), stale: z.literal(0) }).strict(),
-  z.object({ status: z.literal('stale'), stale: z.number().int().nonnegative() }).strict(),
-  z.object({ status: z.literal('degraded'), stale: z.number().int().nonnegative(), reasons: z.array(z.string()) }).strict(),
-]);
-const graphCaveatsSchema = z.object({
-  edgeCounts: z.object({
-    'value-confirmed': z.number().int().nonnegative(),
-    'type-only': z.number().int().nonnegative(),
-    unknown: z.number().int().nonnegative(),
-  }).strict(),
-  heuristicEdges: z.number().int().nonnegative(),
-  unknownRatio: z.number().nonnegative(),
-  filesWithUnresolvableDynamicLoads: z.number().int().nonnegative(),
-  dynamicLoadCount: z.number().int().nonnegative(),
-  degradedReasons: z.array(z.string()),
-  callEdges: z.number().int().nonnegative().optional(),
-  resolvedCallEdges: z.number().int().nonnegative().optional(),
-  heuristicCallEdges: z.number().int().nonnegative().optional(),
-  typeOnlyCallSites: z.number().int().nonnegative().optional(),
-  unresolvedCallSites: z.number().int().nonnegative().optional(),
-  // Symbols produced by CommonJS export extraction (ADR-010 §7.1); counts only, no payload data.
-  commonjsExports: z.number().int().nonnegative().optional(),
-  // ADR-010 §7.3 blind-spot evidence: zero unresolved loads never implies zero blind spots.
-  semanticGaps: z.array(z.object({
-    file: z.string(),
-    line: z.number().int().nonnegative(),
-    pattern: z.string(),
-    reason: z.string(),
-  }).strict()).optional(),
-  dynamicLoadKinds: z.object({
-    resolved: z.number().int().nonnegative(),
-    heuristic: z.number().int().nonnegative(),
-    unknown: z.number().int().nonnegative(),
-  }).strict().optional(),
-  dynamicLoadSites: z.array(z.object({
-    file: z.string(),
-    line: z.number().int().nonnegative(),
-    pattern: z.enum(['dynamic-import', 'require', 'computed-require', 'registry-scan', 'reflection', 'eval']),
-    tier: z.enum(['resolved', 'heuristic', 'unknown']),
-    reason: z.string(),
-    target: z.string().optional(),
-  }).strict()).optional(),
-  registryFiles: z.array(z.string()).optional(),
-  reflectionFiles: z.array(z.string()).optional(),
-  zeroSymbolFiles: z.array(z.string()).optional(),
-}).strict();
-// The schema validates the wire shape strictly; the cast only aligns zod's
-// optional-field inference (`T | undefined`) with the interface under
-// exactOptionalPropertyTypes. Runtime validation is unchanged.
-const taskVerdictSchema = z.object({
-  taskId: z.string().min(1),
-  status: z.enum(['done', 'blocked']),
-  level: z.enum(['T0', 'T1', 'none']),
-  evidenceId: z.string().uuid().optional(),
-  sourceFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-  graphRevision: z.string().min(1),
-  freshness: freshnessSchema,
-  blastRadius: blastRadiusSchema,
-  policy: policySchema,
-  caveats: graphCaveatsSchema,
-  reasons: z.array(z.string()),
-  ownership: ownershipSchema.optional(),
-  structure: structureEvidenceSchema.optional(),
-  warnings: z.array(z.string()).optional(),
-}).strict() as unknown as z.ZodType<TaskVerdict>;
-
-/**
- * Metadata persisted with the evidence so a retry can reuse the exact run.
- * Every field is revalidated against the current ledger, source, graph and
- * policy before reuse; a stored verdict is never returned on its own.
- */
-const storedVerificationSchema = z.object({
-  idem_key: z.string().min(1).max(128),
-  params: z.string().min(1),
-  identity: z.string().min(1),
-  root: z.string().min(1),
-  task_id: z.string().min(1),
-  evidence_id: z.string().uuid(),
-  test_files: z.array(z.string().min(1)),
-  policy: policySchema,
-  graph_revision: z.string().min(1),
-  touched: z.array(z.string()),
-  verdict: taskVerdictSchema,
-}).strict();
-const recordedEvidenceSchema = evidenceSchema.extend({ verification: storedVerificationSchema }).strict();
-
-type StoredVerification = z.infer<typeof storedVerificationSchema>;
-type RecordedEvidence = Evidence & { verification: StoredVerification };
 interface PriorEvidence { record: LedgerEvidence; evidence: Evidence; verification: StoredVerification }
 
 function parsePrior(records: LedgerEvidence[], key: string, params: string, identity: string): PriorEvidence | undefined {
@@ -279,7 +253,7 @@ function parsePrior(records: LedgerEvidence[], key: string, params: string, iden
   return exact[0];
 }
 
-function validatePrior(prior: PriorEvidence, expected: { root: string; taskId: string; tests: string[]; params: string; identity: string; policy: CoveragePolicy; source: string; ledger: Ledger }): void {
+function validatePrior(prior: PriorEvidence, expected: { root: string; taskId: string; tests: string[]; params: string; identity: string; policy: CoveragePolicy; source: string; ledger: Ledger; scan?: ResolvedProjectScan }): void {
   const { evidence, verification, record } = prior;
   if (verification.params !== expected.params) throw new Error(`Idempotency key ${verification.idem_key} was already used with different verification parameters`);
   if (verification.identity !== expected.identity) throw new Error(`Idempotency key ${verification.idem_key} was already used against different source state; use a new idempotency key`);
@@ -289,6 +263,8 @@ function validatePrior(prior: PriorEvidence, expected: { root: string; taskId: s
   if (verification.graph_revision !== evidence.graphRevision) throw new Error('Prior verification graph revision does not match its evidence');
   if (!sameStrings(verification.test_files, expected.tests) || !sameStrings(record.testFiles, expected.tests)) throw new Error('Prior evidence does not match the declared test files');
   if (canonicalJson(verification.policy) !== canonicalJson(expected.policy)) throw new Error('Prior evidence was produced under a different coverage policy');
+  const expectedScan = expected.scan === undefined ? undefined : describePersistedSourceScan(expected.scan);
+  if (canonicalJson(verification.scan) !== canonicalJson(expectedScan)) throw new Error('Prior evidence was produced under a different verification scan scope');
   if (evidence.sourceFingerprint !== expected.source) throw new Error('Prior evidence was produced against different source state');
   if (!evidence.ok || evidence.exitCode !== 0 || evidence.timedOut || evidence.error !== undefined) throw new Error('Prior evidence is not a passing execution');
   const tests = evidence.counts.tests ?? 0;
@@ -309,8 +285,18 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
   const tests = [...new Set(request.testFiles ?? [])].sort();
   if (!request.argv.length || !tests.length) throw new Error('Verification requires argv and actual test files');
   const adapter = selectEvidenceAdapter(request.argv);
+  if (request.goTarget !== undefined && adapter.id !== 'go') throw new Error('goTarget is only allowed for Go verification');
+  if (request.targetMatrixId !== undefined && (adapter.id !== 'go' || request.goTarget === undefined || !request.targetMatrixId.trim())) {
+    throw new Error('targetMatrixId requires an explicit Go target and a non-empty matrix id');
+  }
+  if (adapter.id === 'go' && policy.minimum === 'T1' && (!request.goTarget || !request.targetMatrixId || policy.unknown !== 'strict')) {
+    throw new Error('Go T1 requires an explicit native goTarget, targetMatrixId and strict policy');
+  }
+  if (request.goTarget !== undefined && (!request.targetMatrixId || policy.minimum !== 'T1')) {
+    throw new Error('Go target matrix verification requires T1 and targetMatrixId');
+  }
   const runId = randomUUID();
-  const prepared = adapter.prepare({ root, argv: request.argv, testFiles: tests, runId });
+  const prepared = adapter.prepare({ root, argv: request.argv, testFiles: tests, runId, ...(request.goTarget !== undefined ? { goTarget: request.goTarget } : {}) });
   const argv = prepared.argv;
   // ANO-appended result artifacts (pytest --junitxml=verify-<runId>.xml) must not
   // enter the persisted params: a retry carries a fresh runId but must resolve to
@@ -320,12 +306,31 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
   // Fingerprint first, then build: the graph must be derived from exactly the
   // fingerprint bound into the evidence, otherwise the verdict would describe an
   // older graph than the source it claims to verify.
-  const scan = await resolveProjectSourceScan(root);
+  const scan = request.scan ?? await resolveProjectSourceScan(root);
   const before = await fingerprintProject(root, scan);
   if (before.degraded.length || before.status !== 'ok') throw new Error('Source fingerprint is degraded');
+  if (request.scan !== undefined || request.targetMatrixId !== undefined) assertVerificationScope(before, task.declaredFiles, tests);
   const recordedArgv = redactArgv(persistedArgv);
   const argvDigest = createHash('sha256').update(canonicalJson(persistedArgv)).digest('hex');
-  const params = verificationParameters(taskId, persistedArgv, tests, policy);
+  const verificationScan = request.scan !== undefined || request.targetMatrixId !== undefined ? scan : undefined;
+  const descriptor = verificationScan && describePersistedSourceScan(verificationScan);
+  const matrixIdentity = request.targetMatrixId === undefined ? undefined : matrixIdentityFor(task, before.hash, descriptor, request.targetMatrixId);
+  const params = verificationParameters(taskId, persistedArgv, tests, policy, verificationScan, request.goTarget, request.targetMatrixId, prepared.goTargetProof);
+  const withMatrix = (targetVerdict: TaskVerdict, execution: Evidence, replay = false): TaskVerdict => {
+    if (!matrixIdentity || !request.goTarget || !request.targetMatrixId) return targetVerdict;
+    const rows = recordedTargets(services.ledger.listEvidence(taskId), task, request.targetMatrixId);
+    if (!replay) {
+      rows.push({ target: request.goTarget, ledgerRecord: { id: execution.id, taskId }, identity: matrixIdentity, evidence: execution, verdict: targetVerdict });
+    }
+    const matrix = aggregateTargetMatrix(matrixIdentity, rows);
+    return {
+      ...targetVerdict,
+      status: matrix.status,
+      level: matrix.level,
+      targetMatrix: matrix,
+      reasons: [...new Set([...targetVerdict.reasons, ...matrix.reasons])],
+    };
+  };
   // Bind the structural-evidence option into the idempotency identity so a retry
   // cannot silently reuse a legacy verdict recorded without structure coverage.
   const structureRequest = structureRequestOptions(request.structure);
@@ -334,15 +339,16 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
   const prior = parsePrior(services.ledger.listEvidence(taskId), key, params, identity);
   if (prior) {
     if (task.status === 'cancelled') throw new Error(`Task ${taskId} is not active: ${task.status}`);
-    validatePrior(prior, { root, taskId, tests, params, identity, policy, source: before.hash, ledger: services.ledger });
+    validatePrior(prior, { root, taskId, tests, params, identity, policy, source: before.hash, ledger: services.ledger, ...(verificationScan !== undefined ? { scan: verificationScan } : {}) });
     if (structureRequest !== undefined && prior.verification.verdict.structure === undefined) {
       throw new Error('Prior evidence predates structure coverage evidence; use a new idempotency key');
     }
     // Rebuild the graph from the current source and recompute the verdict. The
     // stored verdict is only used as a tamper check, never as the result.
-    await services.graph.build(scan !== undefined ? { scan } : {});
+    await services.graph.build({ ...(scan !== undefined ? { scan } : {}), ...(prepared.goTargetProof !== undefined ? { goTargetProof: prepared.goTargetProof } : {}) });
     if (services.graph.sourceFingerprint !== before.hash) throw new Error('Source changed between fingerprint and graph build; verification rejected');
     const snapshot = services.graph.snapshot();
+    assertTargetGraph(snapshot, prepared.goTargetProof);
     if (snapshot.revision !== prior.verification.graph_revision) throw new Error('Prior evidence graph revision does not match the current graph');
     const after = await fingerprintProject(root, scan);
     if (after.degraded.length || after.status !== 'ok') throw new Error('Source fingerprint is degraded');
@@ -376,23 +382,26 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
       ...(structureRequest !== undefined ? { structure: structureRequest } : {}),
       ...(request.reviewItems !== undefined ? { untrustedReviewItems: request.reviewItems } : {}),
     });
-    if (canonicalJson(recomputed) !== canonicalJson(prior.verification.verdict)) {
+    const aggregate = withMatrix(recomputed, prior.evidence, true);
+    if ((matrixIdentity && canonicalJson(prior.verification.target_verdict) !== canonicalJson(recomputed))
+      || canonicalJson(aggregate) !== canonicalJson(prior.verification.verdict)) {
       throw new Error('Stored verification verdict does not match the recomputed verdict; refusing to trust it');
     }
     // A previous attempt may have recorded evidence and then failed to mark the
-    // task done. Reuse is allowed to finish that one missing step idempotently.
-    if (recomputed.status === 'done' && task.status !== 'done') {
-      await services.ledger.updateTask(taskId, { status: 'done', verdict: recomputed }, `verify.done:${key}`);
+    // task done. Never finish from a single-target verdict on a retry.
+    if (aggregate.status === 'done' && task.status !== 'done') {
+      await services.ledger.updateTask(taskId, { status: 'done', verdict: aggregate }, `verify.done:${key}`);
     }
-    return recomputed;
+    return aggregate;
   }
 
   if (task.status === 'done' || task.status === 'cancelled') throw new Error(`Task ${taskId} is not active: ${task.status}`);
-  await services.graph.build(scan !== undefined ? { scan } : {});
+  await services.graph.build({ ...(scan !== undefined ? { scan } : {}), ...(prepared.goTargetProof !== undefined ? { goTargetProof: prepared.goTargetProof } : {}) });
   if (services.graph.sourceFingerprint !== before.hash) throw new Error('Source changed between fingerprint and graph build; verification rejected');
   const builtFreshness = services.graph.freshness();
   if (builtFreshness.status !== 'fresh') throw new Error(`Graph is ${builtFreshness.status} before verification`);
   const snapshot = services.graph.snapshot();
+  assertTargetGraph(snapshot, prepared.goTargetProof);
   // Capture the touched set before running tests: a test writing an artifact into
   // the work tree must not be mistaken for a task change.
   const touched = [...new Set([...task.declaredFiles, ...services.ledger.getTouchedFiles()])].sort();
@@ -411,7 +420,11 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
       ...(prepared.env !== undefined ? { env: { ...prepared.env } } : {}),
       ...(prepared.envExclude !== undefined ? { envExclude: prepared.envExclude } : {}),
     };
-    const executed = await executeEvidence(command, before.hash, snapshot.revision, environment, { adapter, runId });
+    const executed = await executeEvidence(command, before.hash, snapshot.revision, environment, {
+      adapter,
+      runId,
+      ...(prepared.testPackages !== undefined ? { testPackages: prepared.testPackages } : {}),
+    });
     const after = await fingerprintProject(root, scan);
     const drift = sourceDrift(before, after, services.graph.supportedExtensions);
     evidence = drift.length
@@ -440,7 +453,7 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
       : [...ownership.changed.map((file) => `owned file changed since it was claimed: ${file}`),
         ...ownership.missing.map((file) => `owned file is missing: ${file}`),
         ...ownership.outside.map((file) => `owned file is outside the project: ${file}`)];
-    const verdict = verdictForTask({
+    let verdict = verdictForTask({
       task,
       touched: effectiveTouched,
       executedTests: tests,
@@ -454,6 +467,8 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
       ...(structureRequest !== undefined ? { structure: structureRequest } : {}),
       ...(request.reviewItems !== undefined ? { untrustedReviewItems: request.reviewItems } : {}),
     });
+    const targetVerdict = verdict;
+    verdict = withMatrix(targetVerdict, evidence);
     taskVerdictSchema.parse(verdict);
     const recorded: RecordedEvidence = {
       ...evidence,
@@ -466,6 +481,11 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
         evidence_id: evidence.id,
         test_files: tests,
         policy,
+        ...(request.goTarget !== undefined ? { go_target: request.goTarget } : {}),
+        ...(request.targetMatrixId !== undefined ? { target_matrix_id: request.targetMatrixId } : {}),
+        ...(matrixIdentity !== undefined ? { target_verdict: targetVerdict, target_matrix_identity: canonicalJson(matrixIdentity) } : {}),
+        ...(prepared.goTargetProof !== undefined ? { go_target_proof: prepared.goTargetProof.proofSha256, active_files_sha256: prepared.goTargetProof.activeFilesSha256 } : {}),
+        ...(descriptor !== undefined ? { scan: descriptor } : {}),
         graph_revision: snapshot.revision,
         touched,
         verdict,

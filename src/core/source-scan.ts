@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { join, relative, resolve as resolvePath, sep } from 'node:path';
 import { defaultScanExclude, fingerprintTree, type FingerprintDegradedEntry, type SourceFileFingerprint, type SourceFingerprint } from './fingerprint.ts';
-import { createScanBudget, ProjectScanError, resolveProjectScan, scanBudgetExhausted, type ResolvedProjectScan, type ScanBudget, type ScanStatus } from './project-scan.ts';
+import { createScanBudget, ProjectScanError, resolveProjectScan, scanBudgetExhausted, type ResolvedProjectScan, type ScanAmbiguityMode, type ScanBudget, type ScanCacheReuse, type ScanStatus } from './project-scan.ts';
 
 /**
  * Read-only Gate/Ledger source policy. A native `.ano` project without `.pm`
@@ -27,7 +27,87 @@ export async function resolveProjectSourceScan(root: string): Promise<ResolvedPr
   }
 }
 
-/** Rebase a scan-root-relative POSIX path onto the shared fingerprint base. */
+export interface PersistedSourceScan {
+  git_root: string;
+  source_roots: string[];
+  include_globs: string[];
+  exclude_globs: string[];
+  follow_links: boolean;
+  max_file_bytes: number;
+  timeout_ms: number;
+  max_files: number;
+  max_total_bytes?: number;
+  max_discover_depth: number;
+  on_ambiguity: ScanAmbiguityMode;
+  require_git: boolean;
+  reuse: ScanCacheReuse;
+}
+
+/** Stable, serializable scan policy carried with scoped Gate evidence. */
+export function describePersistedSourceScan(scan: ResolvedProjectScan): PersistedSourceScan {
+  return {
+    git_root: scan.gitRoot,
+    source_roots: scan.sourceRoots.map((root) => relative(scan.gitRoot, root).split(sep).join('/') || '.'),
+    include_globs: [...scan.includeGlobs],
+    exclude_globs: [...scan.excludeGlobs],
+    follow_links: scan.followLinks,
+    max_file_bytes: scan.maxFileBytes,
+    timeout_ms: scan.timeoutMs,
+    max_files: scan.maxFiles,
+    ...(scan.maxTotalBytes !== undefined ? { max_total_bytes: scan.maxTotalBytes } : {}),
+    max_discover_depth: scan.maxDiscoverDepth,
+    on_ambiguity: scan.onAmbiguity,
+    require_git: scan.requireGit,
+    reuse: scan.reuse,
+  };
+}
+
+/** Reconstructs the exact serializable policy for Gate completion rechecks. */
+export async function resolvePersistedSourceScan(root: string, descriptor: PersistedSourceScan): Promise<ResolvedProjectScan> {
+  if (!descriptor || typeof descriptor.git_root !== 'string' || descriptor.git_root.length === 0 || !Array.isArray(descriptor.source_roots) || descriptor.source_roots.length === 0) {
+    throw new Error('Persisted source scan descriptor is invalid');
+  }
+  const stringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
+  if (!stringArray(descriptor.source_roots) || descriptor.source_roots.some((path) => path.length === 0)
+    || !stringArray(descriptor.include_globs) || !stringArray(descriptor.exclude_globs)) {
+    throw new Error('Persisted source scan path policy is invalid');
+  }
+  if (typeof descriptor.follow_links !== 'boolean' || typeof descriptor.max_file_bytes !== 'number' || !Number.isInteger(descriptor.max_file_bytes) || descriptor.max_file_bytes < 0
+    || typeof descriptor.timeout_ms !== 'number' || !Number.isInteger(descriptor.timeout_ms) || descriptor.timeout_ms < 0
+    || typeof descriptor.max_files !== 'number' || !Number.isInteger(descriptor.max_files) || descriptor.max_files < 0
+    || (descriptor.max_total_bytes !== undefined && (typeof descriptor.max_total_bytes !== 'number' || !Number.isInteger(descriptor.max_total_bytes) || descriptor.max_total_bytes < 0))
+    || typeof descriptor.max_discover_depth !== 'number' || !Number.isInteger(descriptor.max_discover_depth) || descriptor.max_discover_depth < 0
+    || (descriptor.on_ambiguity !== 'nearest-layer' && descriptor.on_ambiguity !== 'error')
+    || typeof descriptor.require_git !== 'boolean'
+    || (descriptor.reuse !== 'auto' && descriptor.reuse !== 'always' && descriptor.reuse !== 'never')) {
+    throw new Error('Persisted source scan limits or policy are invalid');
+  }
+  const projectScan = await resolveProjectSourceScan(root);
+  const expectedGitRoot = resolvePath(projectScan?.gitRoot ?? root);
+  const suppliedGitRoot = resolvePath(descriptor.git_root);
+  const rootsMatch = process.platform === 'win32'
+    ? expectedGitRoot.toLowerCase() === suppliedGitRoot.toLowerCase()
+    : expectedGitRoot === suppliedGitRoot;
+  if (!rootsMatch) throw new Error('Persisted source scan root does not match the project Git root');
+  return resolveProjectScan({
+    startRoot: root,
+    gitRoot: descriptor.git_root,
+    allowMissingPmRoot: true,
+    sourceRoots: descriptor.source_roots.map((path) => resolvePath(descriptor.git_root, path)),
+    include: descriptor.include_globs,
+    exclude: descriptor.exclude_globs,
+    followLinks: descriptor.follow_links,
+    maxFileBytes: descriptor.max_file_bytes,
+    timeoutMs: descriptor.timeout_ms,
+    maxFiles: descriptor.max_files,
+    ...(descriptor.max_total_bytes !== undefined ? { maxTotalBytes: descriptor.max_total_bytes } : {}),
+    maxDiscoverDepth: descriptor.max_discover_depth,
+    onAmbiguity: descriptor.on_ambiguity,
+    requireGit: descriptor.require_git,
+    reuse: descriptor.reuse,
+  });
+}
+
 function rebasePath(baseRoot: string, sourceRoot: string, path: string): string {
   return relative(baseRoot, join(sourceRoot, ...path.split('/'))).split(sep).join('/');
 }

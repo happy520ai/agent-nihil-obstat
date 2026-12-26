@@ -66,7 +66,8 @@ export const PINNED: SchemaPins = {
     note: '94b949bbfe3cccb9df49d3a578c5cfb559d27593d95a442155d2743477cea9fe',
     // Task-only opt-in coverage tier: `tier: 'T0'|'T1'` is accepted for
     // scope=task and rejected on release/context. Default remains T1 strict.
-    verify: 'aac8660799141ea7a23d11e2ab315da4738e0e9a96ffc232096fdc698b25f28b',
+    // ADR-016 adds task-only scan and the paired go_target / target_matrix_id.
+    verify: 'd83f477865455cd8aece3a13647ac7c863a61cfbdccc6df5b498f77b668045ad',
     audit: 'dc952225268657ace0971b1d868ee475fc019714dca9d1d1aaaec8973cc9035f',
   },
   // ADR-010 §3.2 schema-version event: `structure.queried` appended at the tail.
