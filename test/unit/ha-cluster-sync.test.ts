@@ -365,15 +365,20 @@ test('T-139 sync: a malformed inbound frame fails the pending request and tears 
 
 test('T-139 sync: a client that vanishes mid-handler is released without a write', { timeout: 60_000 }, async (t) => {
   let releaseGate: () => void = () => {};
+  let handlerEnteredResolve: () => void = () => {};
   const gate = new Promise<void>((resolve) => { releaseGate = resolve; });
-  const server = new HaTcpServer(() => gate.then(() => ({ ok: true, payload: {} })));
+  const handlerEntered = new Promise<void>((resolve) => { handlerEnteredResolve = resolve; });
+  const server = new HaTcpServer(() => {
+    handlerEnteredResolve();
+    return gate.then(() => ({ ok: true, payload: {} }));
+  });
   const address = await server.listen('127.0.0.1', 0);
   t.after(async () => { releaseGate(); await server.close(); });
 
   const client = new HaTcpClient(() => address);
   const pending = client.request('sync-request', { member_id: 'n1' }, 1_000);
-  // Give the server a tick to enter the handler, then disappear.
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // Close only after the peer has accepted this request and entered its handler.
+  await handlerEntered;
   await client.close();
   releaseGate();
   await assert.rejects(() => pending, (error: unknown) => error instanceof HaProtocolError);
