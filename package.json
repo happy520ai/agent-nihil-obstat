@@ -1,7 +1,11 @@
 {
   "name": "agent-nihil-obstat",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0",
   "description": "Evidence-bound task and release verdicts for agent work.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/happy520ai/agent-nihil-obstat.git"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -10,22 +14,30 @@
   "bin": {
     "ano": "./dist/surface/cli.js"
   },
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./dist/index.js",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "!dist/**/*.map",
     "README.md",
+    "README.share.md",
+    "CHANGELOG.md",
     "LICENSE",
     "SECURITY.md",
     "docs/limitations.md",
     "docs/usage.md",
+    "docs/evolution.md",
     "docs/connect.md",
     "docs/delivery-status.md",
     "docs/generated/tools.md",
     "docs/delivery.md",
-    "src/readiness/profiles/*.toml"
+    "src/readiness/profiles"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.ts",

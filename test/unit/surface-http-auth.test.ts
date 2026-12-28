@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import packageManifest from '../../package.json' with { type: 'json' };
 import { assertTlsTransportConfig, TcpTransportError, verifyBearerToken } from '../../src/memory/tcp-transport.ts';
 import { startAnoHttpServer, type HttpMcpServerHandle } from '../../src/surface/http-server.ts';
 
@@ -72,8 +73,9 @@ describe('S4-02 TLS/Token auth & optional MCP-over-HTTP/SSE server', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
     });
     assert.equal(initRes.status, 200);
-    const initJson = (await initRes.json()) as { result: { serverInfo: { name: string } } };
+    const initJson = (await initRes.json()) as { result: { serverInfo: { name: string; version: string } } };
     assert.equal(initJson.result.serverInfo.name, 'ano-http');
+    assert.equal(initJson.result.serverInfo.version, packageManifest.version);
 
     const listRes = await fetch(`${server.url}/mcp`, {
       method: 'POST',

@@ -1,8 +1,10 @@
 # 已知限制
 
+[M45 合成试点与 M46 只读影子](evolution.md) 默认关闭。只有受信宿主显式接入才能观察当前项目；示例不代表生产收益，不改变工具输出、权限或验收。
+
 ## 当前交付阶段
 
-当前为 P0–P7 本地 alpha（库级）：账本、指纹、结构图、Memory、审计、验收基线、Readiness 与部分 Surface 已交付并通过全量测试。P8 发布、真实客户端采样、生产 profile `validated`、远端三平台 CI 未执行。工具 schema 或 CLI 存在不代表对应业务已接通；以 `docs/phase-*-report.md` 的真实验收为准。
+当前为公开的 0.1.0 pre-1.0 早期预览版（库级）：不宣称生产级就绪或服务等级承诺。账本、指纹、TS/JS 与有限 Go 结构图、Memory、审计、验收基线、Readiness 和部分 Surface 已交付；**release readiness profile A 仍为 `defined`，不是 `validated`**。可安装不代表 profile 已通过真实外部项目校准，也不等于生产 release 已人工放行。
 
 ## 最终质量收口与维护模式（M18）
 
@@ -123,7 +125,7 @@
 ## 真实项目扫描边界（M13 / ADR-009）
 
 - **宿主无拦截沿用**：宿主无面向 MCP 结果/模型输出的输出拦截接口，hooks 是工具级闸门且未用于 ANO；`hostCapability` 固定 `degraded`，权限与发布仍是具名人工动作。
-- **真实项目未接管**：M13 对真实电商项目 `D:/电商表格工具` 仅做只读扫描验收；未执行 `takeover grant/apply/revoke/disable/recover`，未执行迁移写路径，未写该项目 `.ano/` 或 `.pm/`。接管需具名人工显式授权与 `--confirm`。
+- **真实项目未接管**：M13 对真实电商项目 `<external-project>` 仅做只读扫描验收；未执行 `takeover grant/apply/revoke/disable/recover`，未执行迁移写路径，未写该项目 `.ano/` 或 `.pm/`。接管需具名人工显式授权与 `--confirm`。
 - **真实项目内未执行 `brief`/`explore`/`rebuildGraph`**：`GraphStore.open` 会创建 `<root>/.ano/cache`、`Ledger.open` 写 `<root>/.ano/ledger`，在真实项目执行会写入项目内 `.ano/`，与只读边界冲突。验收改用同配置临时副本（相同 `scan_ignore`、相同排除谓词、真实源码文件）验证可用性；真实项目内可用性未现场执行。
 - **旧哈希一次性重建**：图缓存 `scan_key` 绑定源根/排除集/阈值等；默认排除集扩展（新增 `.env*`/`secrets/**`/`*.pem|key|p12|pfx`/`id_rsa*`/`id_ed25519*`/`credentials.json`/`keys/**`/`logs/**`/`build|out|dist/**`/`*.bin`）会让旧 legacy 缓存失效并按新口径重建一次，带 `scan` 的构建文件集不变。
 - **未声明目录不排除**：默认集只含 `.venv`/`venv`；真实项目的 `server/.venv-scrapling/**`（20 文件 / 305,333 字节，0 个受支持扩展名）因用户未在 `scan_ignore` 声明而被扫描。按 ADR-009 §5.2「未声明即不排除」处理，会轻微抬高文件计数。
@@ -187,5 +189,5 @@
 - **无配置不迁移**：既有项目没有 `.ano/config.toml` 时保持 `full`；`personal` 只改变默认帮助、doctor 可见性和 setup 新配置，不删除高级命令、不降低 Gate 要求。
 - **配置解析有意受限**：只解释 `profile`、`hooks.mode`、`hooks.exempt`、`hooks.prompt_hint` 与 M23 的 `python.interpreter`、`python.roots`，未知键/段给出警告而不执行任意 TOML 内容；配置不是授权，不能替代 takeover、安装或发布的人工确认。
 - **setup 默认零写**：非 TTY 只输出计划，即使带 `--yes-dry-run` 也不写。真实写入要求 TTY 逐步确认；任一步拒绝即停止，已完成的接管/钩子步骤需用对应 disable/recover/restore 回退，历史不删除。
-- **真实个人闭环未由单测替代**：隔离夹具与三会话连续性证明机制，不构成 `D:/电商表格工具` 的 setup、cutover、误拦率或三次真实工作会话验收；这些仍以 M22 具名人工证据为准。
+- **真实个人闭环未由单测替代**：隔离夹具与三会话连续性证明机制，不构成 `<external-project>` 的 setup、cutover、误拦率或三次真实工作会话验收；这些仍以 M22 具名人工证据为准。
 - **M22 按具名人工判定闭环（2026-11-27，Administrator）**：接管 enforced、两项切换任务有有效 Gate 证据、两个候选真实工作会话已核实；三次会话的量化指标与误拦标注未采集、停止判据 insufficient-data。该闭环是项目所有者的主观决定，不是指标达标声明；复核须按 `docs/evidence/m22-real-project-loop.md` 补齐，不得回填。

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import packageManifest from '../../package.json' with { type: 'json' };
 import { explore } from '../../src/surface/service.ts';
 import { toolCatalog } from '../../src/surface/tool-catalog.ts';
 import { GraphStore } from '../../src/structure/store.ts';
@@ -48,6 +49,8 @@ function required(tool: { inputSchema: unknown }): string[] {
 test('real stdio MCP server lists exactly seven tools with real schemas', async () => {
   const client = await connect();
   try {
+    assert.equal(client.getServerVersion()?.version, packageManifest.version);
+    assert.equal(client.getServerVersion()?.name, 'ano');
     const result = await client.listTools();
     assert.deepEqual(result.tools.map((tool) => tool.name), ['brief', 'explore', 'recall', 'track', 'note', 'verify', 'audit']);
     for (const tool of result.tools) {

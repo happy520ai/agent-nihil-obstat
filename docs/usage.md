@@ -1,6 +1,8 @@
-# ANO 使用说明（P0–P7 本地 alpha）
+# ANO 使用说明（0.1.0 early-access alpha）
 
-> 这是本地 alpha，不是已发布产品。MCP 仍为七工具；原生任务 `track` 仅 task/create，Connect 增加独立的 connection 接入生命周期。接入保留来源业务状态，不等于 ANO 验收或完整主写接管。
+[M45 合成试点与 M46 只读影子](evolution.md) 默认关闭。只有受信宿主显式接入才能观察当前项目；示例不代表生产收益，不改变工具输出、权限或验收。
+
+> 这是公开的 pre-1.0 早期预览版，发布后可通过 npm 安装；不宣称生产级就绪或服务等级承诺。MCP 仍为七工具；原生任务 `track` 支持任务生命周期，Connect 增加独立的 connection 接入生命周期。接入保留来源业务状态，不等于 ANO 验收或完整主写接管。
 
 ## 项目专用 `/100x` 妄想目标提示词
 
@@ -87,7 +89,7 @@ M25 由 Administrator 于 2026-12-02 具名授权。`plugins/ano-dashboard` 是 
 
 - 支持目标：ZCode Desktop 本地工作区的**会话侧栏**；文档没有确认 Code 编辑器内部右侧停靠，不宣称该能力。
 - 构建：`npm run build:all`（先编译共享看板，再生成 `plugins/ano-dashboard/dist/server.mjs` 与 MCP App HTML/客户端 bundle）。产物随源目录构建，不依赖原仓库 `node_modules`。
-- 手动测试：在 ZCode 的 **Plugin Marketplace → Add → Add Plugin Marketplace** 添加 `F:/Agent Nihil Obstat/plugins`，在 **Personal → dev-agent-nihil-obstat-m25** 安装 `ano-dashboard@dev-agent-nihil-obstat-m25` 0.2.4；管理入口为 Settings → Plugins。创建新的 Desktop 本地工作区任务，选择插件并打开 ANO 任务观测台。
+- 手动测试：在 ZCode 的 **Plugin Marketplace → Add → Add Plugin Marketplace** 添加 `<checkout>/plugins`，在 **Personal → dev-agent-nihil-obstat-m25** 安装 `ano-dashboard@dev-agent-nihil-obstat-m25` 0.2.4；管理入口为 Settings → Plugins。创建新的 Desktop 本地工作区任务，选择插件并打开 ANO 任务观测台。
 - 验收提示：`打开 ANO 任务观测台，查看当前任务、筛选进行中任务，并检查历史性能基准的来源和限制。`
 - 数据范围：只读当前工作区 `.pm/{tasks,sessions,roadmap,changelog}`；页面不接收 root/path，不修改 `.pm`/`.ano`，不安装其他客户端配置。
 - 性能卡显示有来源的历史本机实测，不是实时监控；没有采集数据时显示「未采集」。
@@ -288,10 +290,10 @@ node scripts/orchestration/memory-candidate-review.ts \
     "servers": {
       "ano": {
         "type": "stdio",
-        "command": "C:/Program Files/nodejs/node.exe",
-        "args": ["F:/Agent Nihil Obstat/dist/surface/mcp.js"],
-        "cwd": "F:/Agent Nihil Obstat",
-        "env": { "ANO_ROOT": "F:/Agent Nihil Obstat" },
+        "command": "node",
+        "args": ["/absolute/path/to/ano/dist/surface/mcp.js"],
+        "cwd": "/absolute/path/to/project",
+        "env": { "ANO_ROOT": "/absolute/path/to/project" },
         "enabled": true,
         "timeoutMs": 60000
       }

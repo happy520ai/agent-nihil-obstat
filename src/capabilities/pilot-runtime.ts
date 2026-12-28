@@ -24,10 +24,12 @@ import {
   SkillRuntimeError,
   type SkillLoadEvidence,
 } from './skill-runtime.ts';
+import type { EvolutionContext } from '../evolution/contracts.ts';
 import {
   ToolRuntime,
   ToolRuntimeError,
   type ToolCallEvidence,
+  type ObservationCaptureStatus,
 } from './tool-runtime.ts';
 
 /**
@@ -105,6 +107,14 @@ export interface PilotDraftResponse {
     readonly untrusted: true;
   }[];
   readonly tool_evidence: readonly ToolCallEvidence[];
+  readonly observation_capture_status?: ObservationCaptureStatus;
+}
+
+export interface PilotObservationContextRequest {
+  readonly project_id: string;
+  readonly tool_id: string;
+  readonly tool_version?: string;
+  readonly now: string;
 }
 
 export interface PilotRuntimeOptions {
@@ -114,6 +124,8 @@ export interface PilotRuntimeOptions {
   readonly knowledge_source: KnowledgeSourceAdapter;
   readonly knowledge_asset: { readonly id: string; readonly version: string };
   readonly tool_runtime: ToolRuntime;
+  /** Trusted host callback; it receives no user question, prompt or tool input. */
+  readonly observation_context_provider?: (input: PilotObservationContextRequest) => EvolutionContext | undefined;
   readonly lifecycle_records?: readonly AssetLifecycleRecord[];
   readonly now?: () => string;
 }
@@ -124,6 +136,7 @@ function refused(
   sku: string | null,
   skillsLoaded: PilotDraftResponse['skills_loaded'] = [],
   toolEvidence: readonly ToolCallEvidence[] = [],
+  observationStatus?: ObservationCaptureStatus,
 ): PilotDraftResponse {
   return {
     schema: PILOT_RUNTIME_SCHEMA,
@@ -141,6 +154,7 @@ function refused(
     freshness: 'snapshot-only',
     skills_loaded: skillsLoaded,
     tool_evidence: toolEvidence,
+    ...(observationStatus === undefined ? {} : { observation_capture_status: observationStatus }),
   };
 }
 
@@ -333,13 +347,25 @@ export class PilotRuntime {
             return refused('ASSET_LIFECYCLE_BLOCKED', problem, req.sku, skillsLoaded);
           }
         }
+        let trustedObservationContext: EvolutionContext | undefined;
+        try {
+          trustedObservationContext = this.options.observation_context_provider?.({
+            project_id: this.options.project_id,
+            tool_id: req.tool_id,
+            ...(req.tool_version === undefined ? {} : { tool_version: req.tool_version }),
+            now: at,
+          });
+        } catch {
+          // Missing observation context degrades only telemetry; it never changes the read-only tool call.
+          trustedObservationContext = undefined;
+        }
         const toolResult = await this.options.tool_runtime.call({
           tool_id: req.tool_id,
           ...(req.tool_version === undefined ? {} : { version: req.tool_version }),
           input: req.tool_input ?? { sku: req.sku },
           caller: { project_id: this.options.project_id },
           ...(req.idempotency_key === undefined ? {} : { idempotency_key: req.idempotency_key }),
-        }, at);
+        }, at, trustedObservationContext);
         toolEvidence.push(toolResult.evidence);
         const val = toolResult.value as { facts?: unknown } | null | undefined;
         if (val && typeof val === 'object' && val.facts !== undefined) {
@@ -350,7 +376,8 @@ export class PilotRuntime {
         }
       } catch (error) {
         const code = error instanceof ToolRuntimeError ? error.code : 'TOOL_EXECUTION_FAILED';
-        return refused(code, (error as Error).message, req.sku, skillsLoaded);
+        const observationStatus = error instanceof ToolRuntimeError ? error.observation_status : undefined;
+        return refused(code, (error as Error).message, req.sku, skillsLoaded, [], observationStatus);
       }
     }
 

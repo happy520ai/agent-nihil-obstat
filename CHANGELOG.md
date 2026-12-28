@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0 — Public early-access alpha
+
+- Add the Go language pack for single-`go.mod` projects: L0/L1 structure discovery, import edges, conservative unknown/degraded handling, and fail-closed native Go test evidence.
+- Require distinct, replayable native Windows/amd64, Linux/amd64, and Darwin/arm64 evidence before a Go T1 task can complete.
+- Add synthetic replay and an opt-in, host-controlled, read-only shadow observer; no automatic migration, traffic switching or new MCP tools. Existing calls keep their default behavior.
+- Keep contradictory test outcomes out of voting and block adaptive selection in the affected active window.
+- Align package, CLI, MCP and HTTP handshake versions; allow the clean-install smoke runner to check the exact candidate tarball.
+- Exclude TypeScript source maps from the npm tarball.
+- This release is based on public `main` plus M44–M46 and excludes the independent M39–M43 branch.
+- This pre-1.0 early-access package does not claim production-grade readiness, validated library profile A, real `af-harness` acceptance, or a service-level commitment.
+
 ## 0.1.0-alpha.0 — local development
 
 ### M23 Python L0/L1 接线（PY-09，未声明支持 Python）
@@ -40,4 +51,4 @@
 - 显式更新 recall/track schema pin；账本事件及 Gate 契约保持不变。
 - 仅接入，不支持完整主写接管；默认不自动同步，新增显式前台 `connect watch` 只读刷新；仍不支持 ANO→PM 回写。
 
-> 本文件随本地实现更新；未发布到 npm，未创建远程 Release。
+> Per-version history. Release notes do not grant release approval or project takeover authorization.

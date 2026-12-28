@@ -1,15 +1,17 @@
 # ANO 交付状态
 
+[M45 合成试点与 M46 只读影子](evolution.md) 默认关闭。只有受信宿主显式接入才能观察当前项目；示例不代表生产收益，不改变工具输出、权限或验收。
+
 ## 交付定位
 
-本项目当前交付为 **P0–P7 + M5 本地 alpha + Connect 接入基础 + M10 项目级强制接管 + M11 多客户端自适应接入**：新增本地 PM-mcp 只读接入、来源历史与业务状态保真、CLI/MCP 生命周期和独立向导，显式授权/六阶段/可恢复的强制接管，以及按宿主真实能力分层报告并自动降级的多客户端接入。不是完整 v1、不是公开发布、不是对 pm-mcp/codegraph/obelisk 的全量替代。
+本项目当前交付为 **ANO 0.1.0 early-access alpha + Connect 接入基础 + M10 项目级强制接管 + M11 多客户端自适应接入 + M44 Go language pack + M45 合成回放 + M46 可选只读影子**：Go 支持仍限定为单 `go.mod` 项目的结构覆盖与 fail-closed 原生 test 证据；仓库/fixture 与六平台 CI 不代替真实 `af-harness` 项目验收。公开预览不等于 profile `validated`、完整 v1、生产服务承诺或真实项目 cutover；也不对 pm-mcp/codegraph/obelisk 作全量替代声明。
 
 ## ADR-013 产品收敛状态（2026-11-26）
 
 - **M19 已完成 8/8**：ZCode 真实 SessionStart/PreToolUse/Stop 钩子验证通过；工具级 enforcement 已接入，输出拦截仍不可用。
 - **M20 已完成 3/3**：机械会话摘要、最近会话/未解决检查 brief、Unicode 码点预算紧凑投影和真实三会话连续性通过；最终报告 `quality-20261126-070542-062-0000.json`，2200/2200、零跳过、源码稳定，覆盖率 97.74/88.42/97.62。
 - **M21 已完成 3/3**：personal/full 配置、核心帮助与 doctor 可见性、非 TTY 零写/TTY 逐步确认 setup、七工具精简描述通过；最终报告 `quality-20261126-073548-525-0000.json`，2212/2212、零跳过、源码稳定，真实 ZCode stdio 握手仍为七工具。
-- **M22 已由具名人工判定闭环（2026-11-27，Administrator）**：接管 enforced（授权人陈炯炯）、两项切换任务有有效 Gate evidence、两个候选真实工作会话（`sess_dff5c65f-…`、`sess_a3dee90f-…`）经 ReadSession 核实同属 `D:\电商表格工具` 并在执行真实 M0 整改；三次会话的量化指标与误拦标注**未采集**，停止判据为 `insufficient-data`，闭环依据是项目所有者的具名判定而非指标。如实记录见 [m22-real-project-loop.md](evidence/m22-real-project-loop.md)。M22 与 M23 均关闭，停止扩展契约复位为「M23 为最后一个产品里程碑」。
+- **M22 由项目所有者具名判定闭环**：两项切换任务有 Gate 证据。三次会话的量化指标与误拦标注未采集，停止判据为 `insufficient-data`，不能将人工判断表述为指标达标。历史证据不授权其他项目的接管或发布。
 
 ## ADR-014 / M23 Python 语言包状态（2026-11-27）
 

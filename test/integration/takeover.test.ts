@@ -12,6 +12,7 @@ import { resolveRoot } from '../../src/connect/paths.ts';
 import { createAuthorization, type CreateAuthorizationInput, type TakeoverAuthorization } from '../../src/connect/takeover-policy.ts';
 import { applyStateTransition, computeTransactionId, loadPolicy, readTransactions, saveAuthorization } from '../../src/connect/takeover-store.ts';
 import { runTakeover, takeoverStatus, type TakeoverRunOptions, type TakeoverRunResult, type TakeoverRuntime } from '../../src/connect/takeover.ts';
+import { snapshotTakeoverArtifacts } from '../helpers/takeover-snapshot.ts';
 
 const NOW = '2026-11-22T00:00:00.000Z';
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -457,10 +458,11 @@ test('simulated takeover stays in the tmpdir root and never writes the real work
   writeAgents(root, AGENTS_ORIGINAL);
   const auth = await grant(root);
   const repoPmBefore = await pmSnapshot(REPO_ROOT);
+  const repoTakeoverBefore = await snapshotTakeoverArtifacts(REPO_ROOT);
 
   const result = await run(root, auth.authorizationId);
 
   assert.equal(result.active, true);
   assert.equal(await pmSnapshot(REPO_ROOT), repoPmBefore, 'the real .pm tree must be untouched');
-  assert.equal(existsSync(join(REPO_ROOT, '.ano', 'takeover')), false, 'the real .ano/takeover must not be created');
+  assert.equal(await snapshotTakeoverArtifacts(REPO_ROOT), repoTakeoverBefore, 'the isolated fixture must not change real takeover artifacts');
 });

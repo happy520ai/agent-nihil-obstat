@@ -35,6 +35,7 @@ import {
   verifySurface,
 } from '../../src/surface/service.ts';
 import { replayLedger } from '../../src/ledger/replay.ts';
+import { snapshotTakeoverArtifacts } from '../helpers/takeover-snapshot.ts';
 
 // ============================================================================
 // T-073 / TO-09：宿主默认启动、任务派发与能力降级。
@@ -220,6 +221,7 @@ function parseToolText(result: unknown): Record<string, unknown> {
 // ============================================================================
 
 test('[L1 库] 接管 active 后会话启动读取到 enforced 策略与默认 ANO 工作流提示', async (t) => {
+  const repoTakeoverBefore = await snapshotTakeoverArtifacts(REPO_ROOT);
   const root = await makeHostProject(t);
   await rebuildGraph(root);
 
@@ -294,8 +296,8 @@ test('[L1 库] 接管 active 后会话启动读取到 enforced 策略与默认 A
   assert.equal(matrix.degraded, true);
   assert.deepEqual(matrix.degradationReasons, [...CONNECT_HOST_DEGRADATION_REASONS]);
 
-  // 真实工作区不得被合成根实验触碰。
-  assert.equal(existsSync(join(REPO_ROOT, '.ano', 'takeover')), false);
+  // Isolated fixture operations must leave the real repository takeover audit tree byte-identical.
+  assert.equal(await snapshotTakeoverArtifacts(REPO_ROOT), repoTakeoverBefore);
 });
 
 test('[L1 库] enforced 下任务领取与验收回写走 ANO，旧源只读且不被双写', async (t) => {

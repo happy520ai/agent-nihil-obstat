@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import packageManifest from '../../package.json' with { type: 'json' };
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import type { RepositoryShadow } from '../evolution/host-shadow.ts';
 import { resolve } from 'node:path';
 import { toolCatalogForProfile } from './tool-catalog.ts';
 import { isDirectInvocation } from '../core/paths.ts';
@@ -38,7 +41,7 @@ function withGraphStatus(value: unknown): unknown {
 }
 
 export function createMcpServer(root = defaultRoot()): McpServer {
-  const server = new McpServer({ name: 'ano', version: '0.1.0-alpha.0' });
+  const server = new McpServer({ name: 'ano', version: packageManifest.version });
   for (const tool of toolCatalogForProfile(readConfig(root).profile)) server.registerTool(tool.name, { description: tool.summary, inputSchema: tool.input }, async (args: unknown) => {
     try {
       const input = args as Record<string, unknown>;
@@ -181,9 +184,14 @@ export function createMcpServer(root = defaultRoot()): McpServer {
   return server;
 }
 
-export async function startMcpServer(): Promise<void> {
-  const server = createMcpServer();
-  await server.connect(new StdioServerTransport());
+export async function connectMcpServer(root: string, transport: Transport, shadow?: RepositoryShadow): Promise<McpServer> {
+  const server = createMcpServer(root);
+  await server.connect(shadow ? shadow.transport(root, transport) : transport);
+  return server;
+}
+
+export async function startMcpServer(shadow?: RepositoryShadow): Promise<void> {
+  await connectMcpServer(defaultRoot(), new StdioServerTransport(), shadow);
 }
 const invokedPath = process.argv[1];
 if (isDirectInvocation(invokedPath, import.meta.url)) await startMcpServer();

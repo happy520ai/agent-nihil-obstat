@@ -1,8 +1,10 @@
-# 交付说明（P0–P7 + M5 本地 alpha）
+# 交付说明（ANO 0.1.0 early-access alpha）
+
+[M45 合成试点与 M46 只读影子](evolution.md) 默认关闭。只有受信宿主显式接入才能观察当前项目；示例不代表生产收益，不改变工具输出、权限或验收。
 
 ## 交付内容
 
-一个可安装、可测试、可复核的 ANO 本地 alpha：
+一个已打包的公开 pre-1.0 早期预览版：可安装、可测试、可复核，但不声称生产就绪或完整 v1。
 
 - **账本**：追加式 segment 账本（单链哈希、批次校验和、CRLF 容错、幂等、租约、崩溃恢复、可重建 SQLite 视图、observed 段头哈希 fail-closed、只读 `.pm` 迁移）。
 - **源码指纹**：确定性树哈希（稳定排序、缓存排除、symlink 拒绝、读取变化检测）。
@@ -26,12 +28,12 @@ node scripts/verify-all.ts
 
 ## 已知边界（不要越过）
 
-- 不是完整 v1：P8 发布、真实客户端采样、生产 profile `validated`、三平台远端 CI 未执行。
+- 完整 v1、任意客户端支持、生产 profile `validated` 与真实项目接管仍不等价于这次早期包发布；具体边界见 `docs/limitations.md` 和 ADR。
 - `track` 只支持 task/create；`recall` 只查显式导入的合成历史；release verify 不是人工批准。attest、sync、push 返回明确错误，不写状态。
 - T1/T2 是静态可达性，不是运行时覆盖；unknown/heuristic/动态加载均在 caveats 中报告。
 - 语言仅 TS/JS；不提供 Rust 内核与 codegraph 全语言能力。
 - 禁止加载宿主项目 TypeScript；模块无法静态解析时降级为 unknown。
-- 仅在 Windows 实测；Node 22.18/24 的真实 tarball 自举已通过，完整测试矩阵仍以最新报告为准。
+- Node 22.18/24 的 tarball 自举与本地矩阵见 `docs/evidence/node-matrix.json` 及当前质量记录；GitHub 六项系统与 Node 组合的 CI 是否通过必须按 PR 的最新精确提交检查。
 - 未创建远程仓库、未 push、未 publish、未采集真实会话。
 - 商标清查未完成；名称使用 `agent-nihil-obstat` 是工程决定，不是法律结论。
 

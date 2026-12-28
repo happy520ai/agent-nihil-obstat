@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as http from 'node:http';
 import * as https from 'node:https';
+import packageManifest from '../../package.json' with { type: 'json' };
 import { resolve } from 'node:path';
 import { readConfig } from '../core/config.ts';
 import { assertTlsTransportConfig, verifyBearerToken } from '../memory/tcp-transport.ts';
@@ -177,7 +178,7 @@ export async function startAnoHttpServer(options: HttpMcpServerOptions): Promise
           resultPayload = {
             protocolVersion: '2024-11-05',
             capabilities: { tools: {} },
-            serverInfo: { name: 'ano-http', version: '0.1.0-alpha.0' },
+            serverInfo: { name: 'ano-http', version: packageManifest.version },
           };
         } else if (method === 'tools/list') {
           const catalog = toolCatalogForProfile(readConfig(projectRoot).profile);

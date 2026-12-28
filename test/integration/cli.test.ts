@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import packageManifest from '../../package.json' with { type: 'json' };
 import { runCli } from '../../src/surface/cli.ts';
 import { brief } from '../../src/surface/service.ts';
 import { Ledger } from '../../src/ledger/ledger.ts';
@@ -100,7 +101,7 @@ async function snapshotTree(root: string): Promise<string> {
 test('CLI reports its manifest version', async () => {
   const result = await runCli(['--version']);
   assert.equal(result.code, 0);
-  assert.match(result.output, /^0\.1\.0-alpha\.0\n$/);
+  assert.equal(result.output, `${packageManifest.version}\n`);
 });
 
 test('dashboard CLI is documented and validates its local port', async (t) => {

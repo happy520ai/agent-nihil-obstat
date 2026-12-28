@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, basename } from 'node:path';
+import { dirname, join, basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -21,10 +21,18 @@ const result: Record<string, unknown> = {
   npm: spawnSync(npmCommand, [npmCli, '--version'], { encoding: 'utf8' }).stdout?.trim(),
 };
 try {
-  const packDir = await mkdtemp(join(tmpdir(), 'ano-pack-'));
-  const pack = spawnSync(npmCommand, [npmCli, 'pack', '--pack-destination', packDir], { shell: false, encoding: 'utf8' });
-  assert.equal(pack.status, 0, pack.stderr);
-  const tarball = join(packDir, pack.stdout.trim().split(/\r?\n/).at(-1)!);
+  const suppliedTarball = process.env.ANO_PACK_TARBALL_PATH;
+  let tarball: string;
+  if (suppliedTarball !== undefined) {
+    tarball = resolve(suppliedTarball);
+    const file = await lstat(tarball);
+    assert.ok(file.isFile() && !file.isSymbolicLink(), 'Supplied tarball must be a regular, non-symlink file.');
+  } else {
+    const packDir = await mkdtemp(join(tmpdir(), 'ano-pack-'));
+    const pack = spawnSync(npmCommand, [npmCli, 'pack', '--pack-destination', packDir], { shell: false, encoding: 'utf8' });
+    assert.equal(pack.status, 0, pack.stderr);
+    tarball = join(packDir, pack.stdout.trim().split(/\r?\n/).at(-1)!);
+  }
   const tarballBytes = await readFile(tarball);
   result.tarball = {
     name: basename(tarball),
@@ -40,9 +48,11 @@ try {
   const mcp = join(packageDir, 'dist', 'surface', 'mcp.js');
   const version = spawnSync(process.execPath, [cli, '--version'], { encoding: 'utf8' });
   assert.equal(version.status, 0, version.stderr);
-  assert.equal(version.stdout.trim(), '0.1.0-alpha.0');
+  const sourceManifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  assert.equal(version.stdout.trim(), sourceManifest.version);
   result.cliVersion = version.stdout.trim();
   const installedManifest = JSON.parse(await readFile(join(packageDir, 'package.json'), 'utf8')) as { version: string };
+  assert.equal(installedManifest.version, sourceManifest.version);
   result.packedVersion = installedManifest.version;
   result.installedDist = {
     cliSha256: createHash('sha256').update(await readFile(cli)).digest('hex'),
@@ -113,6 +123,7 @@ try {
   const client = new Client({ name: 'package-smoke', version: '1.0.0' });
   try {
     await client.connect(transport);
+    assert.equal(client.getServerVersion()?.version, installedManifest.version);
     const listed = await client.listTools();
     assert.equal(listed.tools.length, 7);
     const brief = await client.callTool({ name: 'brief', arguments: {} });
@@ -125,7 +136,7 @@ try {
     assert.equal(connectionCheck.isError, undefined, JSON.stringify(connectionCheck));
     const connectedRecall = await client.callTool({ name: 'recall', arguments: { root: connectRoot, source: 'connected', query: '下一步' } });
     assert.equal(connectedRecall.isError, undefined, JSON.stringify(connectedRecall));
-    result.mcp = { tools: listed.tools.map((tool) => tool.name), brief: brief.content, explore: exploration.content, connectStatus: connectionCheck.content, connectedRecall: connectedRecall.content };
+    result.mcp = { version: client.getServerVersion()?.version, tools: listed.tools.map((tool) => tool.name), brief: brief.content, explore: exploration.content, connectStatus: connectionCheck.content, connectedRecall: connectedRecall.content };
   } finally { await client.close(); }
   result.verdict = 'passed';
 } catch (error) {

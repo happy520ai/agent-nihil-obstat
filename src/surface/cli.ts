@@ -62,7 +62,7 @@ import {
   BaselineError,
 } from '../readiness/baseline.ts';
 
-const help = `Agent Nihil Obstat (ANO) — P7 local alpha (P1 vertical slice preserved)
+const help = `Agent Nihil Obstat (ANO) — early-access alpha (P1 vertical slice preserved)
 
 Usage:
   ano --help | --version
