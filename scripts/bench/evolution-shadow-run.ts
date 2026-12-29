@@ -93,6 +93,38 @@ function timeline(samples: QualitySample[], since: number, environment: string) 
   return series;
 }
 
+const NUMERIC_TOLERANCE = 1e-12;
+
+/**
+ * Compare archived decisions with a same-algorithm recomputation. V8 may round
+ * the last few floating-point bits differently across Node versions, while the
+ * archive was produced by one runtime. Labels, counts and digests stay exact;
+ * only finite numeric leaves get a relative tolerance.
+ */
+function assertEquivalent(actual: unknown, expected: unknown, path = 'decision'): void {
+  if (typeof actual === 'number' && typeof expected === 'number') {
+    const scale = Math.max(1, Math.abs(actual), Math.abs(expected));
+    assert.ok(Number.isFinite(actual) && Number.isFinite(expected) && Math.abs(actual - expected) <= NUMERIC_TOLERANCE * scale,
+      `${path}: ${actual} != ${expected} beyond numeric tolerance`);
+    return;
+  }
+  if (Array.isArray(expected)) {
+    assert.ok(Array.isArray(actual), `${path}: expected an array`);
+    assert.equal(actual.length, expected.length, `${path}.length`);
+    expected.forEach((value, index) => assertEquivalent(actual[index], value, `${path}[${index}]`));
+    return;
+  }
+  if (expected !== null && typeof expected === 'object') {
+    assert.ok(actual !== null && typeof actual === 'object' && !Array.isArray(actual), `${path}: expected an object`);
+    const expectedRecord = expected as Record<string, unknown>;
+    const actualRecord = actual as Record<string, unknown>;
+    assert.deepEqual(Object.keys(actualRecord).sort(), Object.keys(expectedRecord).sort(), `${path}: keys`);
+    for (const key of Object.keys(expectedRecord)) assertEquivalent(actualRecord[key], expectedRecord[key], `${path}.${key}`);
+    return;
+  }
+  assert.equal(actual, expected, path);
+}
+
 function verifyWitness(witness: ForwardWitness, series: Timeline) {
   const { witness_digest, ...core } = witness;
   assert.equal(hash(core), witness_digest);
@@ -122,7 +154,7 @@ function verifyWitness(witness: ForwardWitness, series: Timeline) {
     assert.equal(phase.status, 'observed');
     assert.equal(atCutoff.length, phase.corpus.local_samples);
     assert.equal(phase.layers.length, 2);
-    assert.deepEqual(assessQualityRisk(atCutoff, cutoff), phase.layers.map(layer => layer.decision));
+    assertEquivalent(assessQualityRisk(atCutoff, cutoff), phase.layers.map(layer => layer.decision), 'recomputed decision');
     for (const [index, layer] of phase.layers.entries()) {
       const proof = receipts[offset + index]!;
       const { kind } = layer.decision;
@@ -147,7 +179,9 @@ function verifyWitness(witness: ForwardWitness, series: Timeline) {
         const [ms, failed] = next[0]!;
         assert.equal(issued + ms, completed);
         assert.ok(prediction !== null);
-        assert.deepEqual(layer.forward, { scored: 1, failures: failed, brier: (prediction - failed) ** 2 });
+        assert.equal(layer.forward.scored, 1);
+        assert.equal(layer.forward.failures, failed);
+        assertEquivalent(layer.forward.brier, (prediction - failed) ** 2, 'forward.brier');
       }
     }
   }

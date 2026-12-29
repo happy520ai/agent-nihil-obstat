@@ -8,6 +8,10 @@ import { exerciseBriefShadow, verifyShadowArchive, type RepositoryShadowArchive 
 
 const archived: RepositoryShadowArchive = JSON.parse(readFileSync(new URL('../../docs/evidence/m46-shadow.json', import.meta.url), 'utf8'));
 const hash = (value: unknown) => sha256Hex(canonicalJson(value));
+const assertClose = (actual: number | null, expected: number, label: string): void => {
+  assert.ok(actual !== null && Math.abs(actual - expected) <= 1e-12 * Math.max(1, Math.abs(actual), Math.abs(expected)),
+    `${label}: ${String(actual)} != ${expected} beyond numeric tolerance`);
+};
 
 test('M46 time cuts reproduce all held-out decisions and do not treat one future run as a production win', () => {
   assert.deepEqual(verifyShadowArchive(archived), { verified: true, mode: 'portable-only', report_digest: archived.report_digest });
@@ -21,7 +25,7 @@ test('M46 time cuts reproduce all held-out decisions and do not treat one future
     assert.notEqual(row.decision.shadow_risk, before.layers[i]!.decision.shadow_risk);
     assert.equal(row.decision.holdout_count, 12);
     assert.equal(row.forward.failures, 0);
-    assert.equal(row.forward.brier, before.layers[i]!.decision.shadow_risk! ** 2);
+    assertClose(row.forward.brier, before.layers[i]!.decision.shadow_risk! ** 2, 'forward brier');
   }
   assert.equal(archived.production_traffic, false);
   assert.equal(archived.provider_usage, null);
