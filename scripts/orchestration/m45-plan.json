@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "milestone": "M45",
+  "description": "M45 implementation/evaluation DAG for evidence-driven self-evolution and conservative context-aware weighting. Scope is local synthetic/frozen fixtures only: no real user content, production writes, external sends, release or cutover. Any runtime canary behavior must be exercised only against local synthetic data; production activation remains separately authorized.",
+  "tasks": {
+    "T-289": { "depends_on": [] },
+    "T-290": { "depends_on": ["T-289"] },
+    "T-291": { "depends_on": ["T-289", "T-290"] },
+    "T-292": { "depends_on": ["T-289", "T-290", "T-291"] },
+    "T-293": { "depends_on": ["T-289", "T-290", "T-291", "T-292"] },
+    "T-294": { "depends_on": ["T-289", "T-290", "T-291", "T-292", "T-293"] },
+    "T-295": { "depends_on": ["T-294"] },
+    "T-296": { "depends_on": ["T-295"] },
+    "T-297": { "depends_on": ["T-290", "T-291", "T-292", "T-293", "T-294", "T-295", "T-296"] },
+    "T-298": { "depends_on": ["T-289", "T-290", "T-291", "T-292", "T-293", "T-294", "T-295", "T-296", "T-297"] }
+  },
+  "task_specs": [
+    { "id": "T-289", "blocked_by": [] },
+    { "id": "T-290", "blocked_by": [] },
+    { "id": "T-291", "blocked_by": [] },
+    { "id": "T-292", "blocked_by": [] },
+    { "id": "T-293", "blocked_by": [] },
+    { "id": "T-294", "blocked_by": [] },
+    { "id": "T-295", "blocked_by": [] },
+    { "id": "T-296", "blocked_by": [] },
+    { "id": "T-297", "blocked_by": [] },
+    { "id": "T-298", "blocked_by": [] }
+  ],
+  "execution_policy": {
+    "open_now": ["T-289"],
+    "never_auto_start": []
+  }
+}
