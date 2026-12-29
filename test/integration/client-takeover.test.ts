@@ -51,6 +51,7 @@ import {
   takeoverStatus,
   TAKEOVER_HOST_CAPABILITY_REASONS,
 } from '../../src/connect/takeover.ts';
+import { snapshotTakeoverArtifacts } from '../helpers/takeover-snapshot.ts';
 
 // ============================================================================
 // T-086 / MC-08：多客户端项目接管与 DAG 能力映射（隔离项目实测）。
@@ -520,6 +521,7 @@ test('[可用路径] 通用 DAG 调度器在隔离根以 --plan dry-run 可执�
 });
 
 test('[可用路径] M10 接管状态机在隔离根可达：六阶段到 enforced 且策略文件落盘', async (t) => {
+  const repoTakeoverBefore = await snapshotTakeoverArtifacts(REPO_ROOT);
   const root = await makeTemp(t, 'ano-client-takeover-m10-');
   await pmFixture(root);
   await writeText(root, 'AGENTS.md', AGENTS_ORIGINAL);
@@ -558,8 +560,8 @@ test('[可用路径] M10 接管状态机在隔离根可达：六阶段到 enforc
   assert.ok(TAKEOVER_HOST_CAPABILITY_REASONS.length >= 3);
   assert.equal(readFileSync(join(root, 'AGENTS.md'), 'utf8').includes(MANAGED_INSTRUCTIONS_BEGIN), true);
 
-  // 真实仓库不得被合成根实验触碰。
-  assert.equal(existsSync(join(REPO_ROOT, '.ano', 'takeover')), false);
+  // The isolated fixture must not change the real repository's existing takeover audit tree.
+  assert.equal(await snapshotTakeoverArtifacts(REPO_ROOT), repoTakeoverBefore);
   assert.equal(resolveRoot(REPO_ROOT) !== resolveRoot(root), true);
 });
 

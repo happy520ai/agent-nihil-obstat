@@ -25,6 +25,7 @@ import {
 import type { ConnectDriftReport } from '../../src/connect/types.ts';
 import { detectLegacyDrift } from '../../src/connect/watch.ts';
 import { runCli } from '../../src/surface/cli.ts';
+import { snapshotTakeoverArtifacts } from '../helpers/takeover-snapshot.ts';
 
 /**
  * T-074 / TO-10: full takeover and rollback drill in an isolated synthetic root.
@@ -764,6 +765,8 @@ async function scenarioRevokeRecoverBoundary(t: TestContext, sc: Scenario): Prom
 // ---- drill -------------------------------------------------------------
 
 test('T-074 isolated full takeover and recovery drill writes machine-readable evidence', async (t) => {
+  const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+  const repoTakeoverBefore = await snapshotTakeoverArtifacts(repoRoot);
   const scenarios: ScenarioEvidence[] = [];
 
   async function record<T>(id: string, name: string, run: (sc: Scenario) => Promise<T>): Promise<T | undefined> {
@@ -863,8 +866,7 @@ test('T-074 isolated full takeover and recovery drill writes machine-readable ev
     assert.equal(repoEvidenceAfter, repoEvidenceBefore, 'default drill run must not rewrite docs/evidence/takeover-recovery.json');
   }
 
-  // The drill must never touch the repository's own PM tree.
-  const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
-  assert.equal(existsSync(join(repoRoot, '.ano', 'takeover')), false, 'the drill must not create .ano/takeover in the repository');
+  // The drill must leave any pre-existing repository takeover audit tree byte-identical.
+  assert.equal(await snapshotTakeoverArtifacts(repoRoot), repoTakeoverBefore);
   assert.equal(resolveRoot(repoRoot) !== lifecycle?.root, true);
 });
