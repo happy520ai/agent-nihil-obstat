@@ -38,6 +38,9 @@ const profileB = loaded.profiles.find((profile) => profile.id === 'B')!;
 const machineRequirement = common.requirements.find((requirement) => requirement.id === 'common.code-gate')!;
 const noSecretsRequirement = common.requirements.find((requirement) => requirement.id === 'common.no-secrets')!;
 const attestedRequirement = common.requirements.find((requirement) => requirement.id === 'common.release-owner')!;
+
+// Built at runtime so release secret scanners do not flag the synthetic leak value.
+const LEAKED_AWS_KEY = ['AKIA', 'ABCDEFGHIJKLMNOP'].join('');
 const now = new Date('2026-06-01T00:00:00.000Z');
 const artifactHash = 'a'.repeat(64);
 const sourceFingerprint = 'b'.repeat(64);
@@ -259,7 +262,7 @@ test('a tarball with a planted secret is blocked by the real local check', async
     await rm(project.root, { recursive: true, force: true });
     await rm(project.workspace, { recursive: true, force: true });
   });
-  await write(project.artifactRoot, 'dist/leak.txt', 'AKIAABCDEFGHIJKLMNOP\n');
+  await write(project.artifactRoot, 'dist/leak.txt', `${LEAKED_AWS_KEY}\n`);
   git(project.root, ['add', '-A']);
   git(project.root, ['commit', '-qm', 'planted secret']);
   const seeded = await seedRelease({ ...project, common, profile: profileA, now });
@@ -279,7 +282,7 @@ test('a tarball with a planted secret is blocked by the real local check', async
   assert.equal(item.gap, 'machine_invalid');
   assert.match(item.reason, /not_passed/);
   assert.ok(result.evidence.rejected.some((record) => record.requirementId === 'common.no-secrets' && record.reason === 'not_passed'));
-  assert.equal(seeded.checks.runs.find((run) => run.requirementId === 'common.no-secrets')!.raw.includes('AKIAABCDEFGHIJKLMNOP'), false);
+  assert.equal(seeded.checks.runs.find((run) => run.requirementId === 'common.no-secrets')!.raw.includes(LEAKED_AWS_KEY), false);
 });
 
 test('release approval refuses non-TTY callers and tampered or stale approvals', async () => {

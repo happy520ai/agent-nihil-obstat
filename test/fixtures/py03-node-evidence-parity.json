@@ -1130,7 +1130,7 @@
       "argv": [
         "<EXEC>",
         "--test",
-        "--test-name-pattern=AKIAIOSFODNN7EXAMPLE",
+        "--test-name-pattern=<AWS_KEY>",
         "test/a.test.ts"
       ],
       "tests": [

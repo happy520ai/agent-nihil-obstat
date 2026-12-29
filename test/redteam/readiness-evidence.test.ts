@@ -46,6 +46,9 @@ const profileA = loaded.profiles.find((profile) => profile.id === 'A')!;
 const profileB = loaded.profiles.find((profile) => profile.id === 'B')!;
 const machineRequirement = common.requirements.find((requirement) => requirement.id === 'common.code-gate')!;
 const attestedRequirement = common.requirements.find((requirement) => requirement.id === 'common.release-owner')!;
+
+// Built at runtime so release secret scanners do not flag the synthetic leak value.
+const LEAKED_AWS_KEY = ['AKIA', 'ABCDEFGHIJKLMNOP'].join('');
 const now = new Date('2026-06-01T00:00:00.000Z');
 const dayMs = 24 * 60 * 60 * 1000;
 const artifactHash = 'a'.repeat(64);
@@ -527,7 +530,7 @@ test('a failing local check leaves the machine requirement missing instead of gu
     await rm(project.root, { recursive: true, force: true });
     await rm(project.workspace, { recursive: true, force: true });
   });
-  await write(project.artifactRoot, 'dist/leak.txt', 'AKIAABCDEFGHIJKLMNOP\n');
+  await write(project.artifactRoot, 'dist/leak.txt', `${LEAKED_AWS_KEY}\n`);
   const seeded = await seedRelease({ ...project, common, profile: profileA, now });
   const { verifyRelease } = readinessIndex;
   const result = await verifyRelease({

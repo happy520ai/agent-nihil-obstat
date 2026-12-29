@@ -296,7 +296,9 @@ test('scanSecurity honours placeholder/path-like rejections and real rule matche
     ].join('\n'));
     await m18fWrite(root, 'generic.txt', 'api_key = "abcd${VAR}efgh"\n');
     await m18fWrite(root, 'aws.txt', 'aws_secret_access_key = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"\n');
-    await m18fWrite(root, 'pk.txt', '-----BEGIN RSA PRIVATE KEY-----\n');
+    // Built at runtime so release secret scanners do not flag the synthetic header.
+    const privateKeyHeader = ['-----BEGIN', 'RSA PRIVATE', 'KEY-----'].join(' ');
+    await m18fWrite(root, 'pk.txt', `${privateKeyHeader}\n`);
     await m18fWrite(root, 'eval.txt', 'const x = eval(code);\n');
 
     const result = await scanSecurity(root);

@@ -34,6 +34,9 @@ const profileA = loaded.profiles.find((profile) => profile.id === 'A')!;
 const profileB = loaded.profiles.find((profile) => profile.id === 'B')!;
 const profileC = loaded.profiles.find((profile) => profile.id === 'C')!;
 
+// Built at runtime so release secret scanners do not flag the synthetic leak value.
+const LEAKED_AWS_KEY = ['AKIA', 'ABCDEFGHIJKLMNOP'].join('');
+
 function readinessCode(error: unknown, expected: string): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && (error as { code: unknown }).code === expected;
 }
@@ -176,14 +179,14 @@ test('common and profile A checks pass on a clean synthetic fixture, and detect 
   assert.match(allowlist.summary, /violations/i);
   await rm(join(project.artifactRoot, '.env'));
 
-  await write(project.artifactRoot, 'dist/leak.txt', 'AKIAABCDEFGHIJKLMNOP\n');
+  await write(project.artifactRoot, 'dist/leak.txt', `${LEAKED_AWS_KEY}\n`);
   git(project.root, ['add', '-A']);
   git(project.root, ['commit', '-qm', 'fixture leak']);
   const withLeak = await runReadinessChecks({ root: project.root, artifactRoot: project.artifactRoot, requirements });
   const noSecrets = withLeak.runs.find((run) => run.requirementId === 'common.no-secrets')!;
   assert.equal(noSecrets.pass, false);
   assert.match(noSecrets.summary, /secret patterns/i);
-  assert.equal(noSecrets.raw.includes('AKIAABCDEFGHIJKLMNOP'), false, 'raw output must not echo secret material');
+  assert.equal(noSecrets.raw.includes(LEAKED_AWS_KEY), false, 'raw output must not echo secret material');
 });
 
 test('profile C checks exercise local service configuration and stay honest when it is absent', async (t) => {

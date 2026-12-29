@@ -68,3 +68,5 @@ jobs:
       - run: npm run check-docs
       - run: node scripts/smoke-dashboard-plugin.ts
       - run: npm pack --dry-run
+      # Verify the exact package on every hosted OS/Node lane, not only the pack manifest.
+      - run: npm run smoke:pack
