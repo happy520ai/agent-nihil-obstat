@@ -1,7 +1,7 @@
 # Agent Nihil Obstat — 项目仪表盘
 
 > ⚠️ 本文件由 pm-mcp 自动生成（勿手改）。状态账本写入后自动刷新；手动刷新用 regenerate_dashboard。
-> 生成时间: 2026-12-22T02:04:01.197Z
+> 生成时间: 2026-12-29T12:19:27.146Z
 > 以追加式账本、代码图、历史检索和机器证据实现任务与发布裁决的 TypeScript 工具。
 
 ## 🗺️ 路线图
@@ -72,7 +72,9 @@ flowchart LR
 ✅ [██████████] 100% M41 M41 7 大 MCP 工具全脑合一与 Dashboard 全景面板（3/3）
 ✅ [██████████] 100% M42 M42 SAG2-inspired evidence-first retrieval frontier（5/5）
 ✅ [██████████] 100% M43 M43 ANO Post-RAG v1 可验证状态编译知识脑产品化（5/5）
-▶ [██████████] 100% M44 M44 Go language pack: structural coverage and test evidence（3/3）
+✅ [██████████] 100% M44 M44 Go language pack: structural coverage and test evidence（5/5）
+✅ [██████████] 100% M45 M45 证据驱动自进化与受限动态调权（10/10）
+✅ [██████████] 100% M46 M46 生产级受限自主进化：本仓运行证据与只读影子验证（5/5）
 
 ## 🎯 当前焦点
 - （无进行中任务。从 backlog 挑一个开始，或 add_task 创建。）
@@ -82,14 +84,14 @@ flowchart LR
 |---|---|
 | 漂移（防幻觉） | ⚠️ 20 项（功能入口文件或 done 任务关联文件缺失） |
 | 债务（反挤出） | ✅ 无未清债务 |
-| churn（变更率） | ⚠️ 热点 src/surface/service.ts(38), src/surface/cli.ts(32), docs/usage.md(28) |
+| churn（变更率） | ⚠️ 热点 src/index.ts(46), src/surface/service.ts(38), src/surface/cli.ts(33) |
 | 安全 | ✅ 无未处理发现 |
-| 调试知识 | 39 条记录 |
-| 测试背书 | 79/79 个功能带测试 |
+| 调试知识 | 51 条记录 |
+| 测试背书 | 93/93 个功能带测试 |
 | 语义治理 | 16 模块 / 0 接口 / 0 仓库 |
-| 质量矩阵 | ✅ 2026-12-22 02:04（命令 4/4；证据 coverage_observed） |
+| 质量矩阵 | ✅ 2026-12-28 12:31（命令 2/2；证据 coverage_observed） |
 | 标准化验收 | ⚠️ 尚无正式评价报告 |
-| 自动编排 | ✅ completed（目标已完成并验收（2026-12-12T15:53:55.558Z）：M31（T-197–T-231）全部 11/11 任务及 M31 里程碑已具备真实证据验收关闭：T-197 PID复用锁归因已留证（60s宿主超时标[数据缺失]）；T-207 ZCode重启后实测 ano-dashboard 0.2.4 与 governance audit ok=true；T-229 GitHub Actions 6-leg CI run https://github.com/happy520ai/agent-nihil-obstat/actions/runs/48989759752 (122b0f0) 6/6 success，ADR-015 O3 soak D:/Temp/ano-o3-soak-20261212-v2.json (605009ms/4318 req/0 err)，本机全单元质量矩阵 .pm/quality-runs/quality-20261212-151821-250-0000.json (SHA-256 5b1359c9803d6c0f5f252ee21d95836ffb07d9b7cd9c004cfc65c66d797edad5, source.stable=true, 8/8 passed, coverage 3060/3060, L/B/F=97.82/88.69/97.13)。安全审计与生产发布/cutover 边界继续保持诚实明示。）· 并发 1 · 轮次 35/500 |
+| 自动编排 | ✅ completed（目标已完成并验收（2026-12-28T09:33:21.191Z）：已完成 M46 具名授权的工程与本仓只读影子验证目标，T-299～T-303 5/5、15 步全部完成，控制器同源验收。根单元 4/4，严格覆盖 3257/3257；全局命令覆盖 4/6。两次前瞻实测每层 n=2，测试/覆盖均保留 Champion；无生产切流、外发、业务写入或真实身份/收益主张。见 S-0831 后续 T-303 结果与 .pm/quality-runs/quality-20261228-092748-444-0000.json。快照、结构和许可证已核对，未执行本轮项目级 audit_security，正式里程碑治理留待当期证据。）· 并发 null · 轮次 51/500 |
 
 ## 🧭 模块与语言治理
 - core [library] typescript · owner ZCode · roots src/core
@@ -108,7 +110,7 @@ flowchart LR
 - 实时语义结果：pm://architecture / audit_governance；跨仓：pm://portfolio。
 
 ## 📋 任务
-- 总览: done 285
+- 总览: done 304
 
 ## 🧩 功能清单
 ### surface
@@ -228,25 +230,36 @@ flowchart LR
 - ⚠️ 漂移 F-080 M43 Post-RAG v1 状态编译知识脑与验证回执 — 多字段 BM25F 检索、TaxonomyMap/CoverageReceipt、C0 确定性条件门禁、一跳 related_ids 与显式 opt-in 的本
 ### structure/gate
 - ✅ F-081 Go language pack: L0/L1 structure and fail-closed test evidence — 默认支持受限单根 go.mod 的 Go 包/导入结构与 fail-closed go test -json 证据；workspace、nested modul
+### evolution
+- ✅ F-082 M45 local experience observation capture — 本地显式配置，ToolRuntime 的不同实际失败调用独立记录；成功缓存重放不增样本。Ledger 仅在持久化后采集任务/Gate 元数据。不存原文。可显式确
+- ✅ F-083 M45 独立证据的单步归因与冲突去重 — 对齐用户授权的合成项目、租户、任务、运行、快照和来源；仅独立核验后的证据产生成功或失败，跨步错配、无归因、task state 与过期均不计奖。
+- ✅ F-084 M45 可反证候选与版本化证据投影 — 可信上下文独立候选日志；跨事件证据去重、独立复核、版本纠正与撤回，历史和当前有效窗不混用。
+- ✅ F-085 M45 冻结合成回放与逐例回归否决 — 真实 Brief schema、三组固定只读配置、训练与留出分离；全局和分层回归、时延、方差与 Wilson 下界。
+- ✅ F-086 M45 分层只读调权与留出回归否决 — 从冻结合成训练数据保守选择，经验实时复核，按种子否决；不改变授权、来源信任或 Gate。
+- ✅ F-087 M45 本地 Brief 影子建议路由 — 逐次关联 Champion、影子建议和快照证据；不改变普通调用，也不派发主机操作。
+- ✅ F-088 M45 本地受信批准与只读建议灰度回滚 — 仅合成建议，可信宿主验证单次审批与有效期，1/20 灰度、冷却、kill switch 和完整绑定回滚。
+- ✅ F-089 M45 合成运行数据保留与隔离回归 — 来源、留出集、审批、重放、租户和项目隔离的拒绝验证。
+- ✅ F-090 M45 Brief 参数恢复与受限调权本地端到端试点 — 两组合成输入从真实 Brief 校验器的观察到独立归因、候选、冻结回放与影子路由。分层准入、模拟审批、配额与停机回滚重开对账，仅本机只读建议，不启用生产流量。
+- ✅ F-091 M46 根质量运行结果的独立证据投影 — 已解决 test 失败时 coverage 阻断引起的样本偏差；根单元计数核验、同快照去重、冲突排除，未统计测试正文。
+- ✅ F-092 M46 跨运行分层失败概率估计与时间留出否决 — 冻结 60 天窗口、7 天鲜度、30 训练/12 留出、14 天半衰期和 0.10 上限；当前两层均未通过自适应门。
+- ✅ F-093 M46 本机认证影子状态与持久停机 — 独立审计目录，HMAC 链与持久头、跨进程 CAS、缺失拒绝重建、时钟回退与终态 stop 11 项单测通过。
+- ✅ F-094 M46 显式 MCP 影子观察与跨运行前瞻计分 — 实际 SDK 入站出站配对、受控队列、预检建议与后台独立评估，默认 MCP 10/10、宿主 5/5；编译版公开入口与重开停机通过。
+- ✅ F-095 M46 本仓前瞻验证与独立复算 — 分离本仓 PM、便携序列与受控 SDK 实测，校验预测先于结果与撤销回退，展示真实样本而不改变实际调用。
 
 ## 🏛️ 架构决策（最近）
+- [ADR-017-0.1.0-仅发布-GitHub，npm-暂缓（具名决定）](.pm/decisions/ADR-017-0.1.0-仅发布-GitHub，npm-暂缓（具名决定）.md)
+- [ADR-016-合成-PEM-夹具行-allowlist-补充（0.1.0-发布）](.pm/decisions/ADR-016-合成-PEM-夹具行-allowlist-补充（0.1.0-发布）.md)
+- [ADR-015-合成示例凭据-allowlist（0.1.0-发布）](.pm/decisions/ADR-015-合成示例凭据-allowlist（0.1.0-发布）.md)
 - [ADR-014-ADR-016-Go-language-pack-L0-L1-structure](.pm/decisions/ADR-014-ADR-016-Go-language-pack-L0-L1-structure.md)
 - [ADR-013-授权立项-M43（ANO-Post-RAG-v1-可验证状态编译知识脑产品化）](.pm/decisions/ADR-013-授权立项-M43（ANO-Post-RAG-v1-可验证状态编译知识脑产品化）.md)
-- [ADR-012-陈炯炯具名批准立项-M33–M37（ANO-轻量化外接记忆大脑-S0–S4-演进](.pm/decisions/ADR-012-陈炯炯具名批准立项-M33–M37（ANO-轻量化外接记忆大脑-S0–S4-演进.md)
-- [ADR-011-M32-T-241-NE-影子运行与受控只读试点具名批准](.pm/decisions/ADR-011-M32-T-241-NE-影子运行与受控只读试点具名批准.md)
-- [ADR-010-ADR-015-O3-长时稳定性-soak-与-T-229-远端-CI-推送具名](.pm/decisions/ADR-010-ADR-015-O3-长时稳定性-soak-与-T-229-远端-CI-推送具名.md)
 
 ## 📜 最近会话
-- 2026-12-21 [zcode] T-285 Validate and document the Go language pack：完成 ADR-016、Go 限制/结构文档、固定 Go 1.27.5 CI lane 与必需 Go 集成测试；最终仓库证据和审计已生成。真实 af-harness acceptance 明确保持 pending：本次没有提供目标源码根，也未把 CI/fixture 证据写成真实项目验收。
-  - 改动: .github/workflows/ci.yml, docs/adr/ADR-016-go-language-pack.md, docs/limitations.md, docs/structure-intelligence.md, test/integration/go-structure.test.ts, test/integration/verify-go.test.ts
-- 2026-12-21 [?] T-285 Validate and document the Go language pack：ADR-016 decision and the structure/Gate support contract are recorded; Go CI wiring and documentation checks have landed.
-  - 改动: docs/adr/ADR-016-go-language-pack.md, docs/limitations.md, docs/structure-intelligence.md
-- 2026-12-21 [?] T-285 Validate and document the Go language pack：ADR-016, Go limitations, structure contract, and required-Go CI wiring are implemented; the docs-only check passed while source integration remains in progress.
-  - 改动: .github/workflows/ci.yml, docs/adr/ADR-016-go-language-pack.md, docs/limitations.md, docs/structure-intelligence.md
-- 2026-12-20 [?] T-285 Validate and document the Go language pack：Authorized M44 is now registered in PM-mcp; ADR and docs/CI lane are being prepared in a disjoint file scope while structure and evidence implementation proceed.
-  - 改动: .github/workflows/ci.yml, docs/adr/ADR-016-go-language-pack.md, docs/limitations.md, docs/structure-intelligence.md, test/unit/go-structure.test.ts, test/unit/go-adapter.test.ts, test/integration/verify-go.test.ts
-- 2026-12-20 [?] T-284 Add fail-closed go test evidence adapter：Go evidence adapter implementation is underway in a separate file scope from the structure work; Go test JSON and command admission will be fail-closed.
-  - 改动: src/gate/adapters/go.ts, src/gate/verify.ts, src/gate/evidence.ts, src/gate/types.ts, test/unit/go-adapter.test.ts, test/integration/verify-go.test.ts
+- 2026-12-29 [orchestrator] T-288 0.1.0 生产候选：M44 PR、版本一致性与 GitHub/npm 发布门禁：0.1.0 GitHub-only 发布完成：main ff8e54fb（快进，含 PR #25/#30），标签 v0.1.0→ff8e54fb，GitHub prerelease 资产 agent-nihil-obstat-0.1.0.tgz 回读 sha256 b5fa6ae7…fee09ed（1,355,758 字节）。A+B readiness ready 19/19（16 machine + 3 attested），verdict c61d3610；精确提交 CI 52479161349 attempt2 6/6 全绿，每 lane smoke:pack 重建同一哈希；独立 no-secrets 扫描覆盖 552 文件/1,216,842 历史行，ADR-015/016 allowlist 精确放行。npm 未发布：本机无 npm 登录，Administrator 2026-12-29 具名决定 npm 暂缓，不计入本次完成范围，无 npm 回读。证据见 docs/evidence/0.1.0-release.md。
+  - 改动: docs/evidence/0.1.0-release.md
+- 2026-12-29 [orchestrator] T-288 0.1.0 生产候选：M44 PR、版本一致性与 GitHub/npm 发布门禁：0.1.0 RELEASED on GitHub 2026-12-29: main=ff8e54fb (fast-forward from 45b7ff6), annotated tag v0.1.0 (tag object fa819b8b) targets ff8e54fb, GitHub prerelease https://github.com/happy520ai/agent-nihil-obstat/releases/tag/v0.1.0 with asset agent-nihil-obstat-0.1.0.tgz size 1355758 digest sha256:b5fa6ae7df267465c301b8161f70ada08dd4ff510146585e98a3af7b3fee09ed (read back matches gate artifact). PR #25 and PR #30 are MERGED at 2026-12-29T10:39:44Z. Exact-commit push CI run 52479161349 attempt 2 is 6/6 success including macOS 24 retry. A+B readiness ready 19/19 (16 machine + 3 attested), verdict c61d3610. npm registry still reports ENEEDAUTH, so npm publication has NOT happened; npm read-back remains the only open acceptance item.
+- 2026-12-29 [orchestrator] T-288 0.1.0 生产候选：M44 PR、版本一致性与 GitHub/npm 发布门禁：0.1.0 readiness 2026-12-29 READY: verdict ready, hash c61d36106e5b6a6d7c72e93d749c80e5b0481433134c0ffc3fd956192c20aa0c, 16 machine + 3 attested, 0 missing/rejected. Artifact b5fa6ae7df267465c301b8161f70ada08dd4ff510146585e98a3af7b3fee09ed. Named allowlist ADR-015/016 (Administrator, 2026-12-29, review 2027-03-31) permit exactly three public example literals plus one exact synthetic PEM fixture line; independent scan covered 552 artifact files and 1,216,842 history lines with 0 non-allowlisted findings. Human attestation f9ecff93 (happy520ai/admin, ledger event 01MB0J2XE46DBKGYP32ABV9CF3) covers b.no-silent-writes, common.privacy-review, common.release-owner through 2027-01-05. Hosted CI 52479161349: 5/6 lanes success (ubuntu 22/24, windows 22/24, macos 22) each rebuilding the exact artifact; macos 24 cancelled by runner capacity. Still NOT merged, no GitHub Release, npm still ENEEDAUTH; no publish.
+- 2026-12-29 [orchestrator] T-288 0.1.0 生产候选：M44 PR、版本一致性与 GitHub/npm 发布门禁：0.1.0 readiness 2026-12-29: human TTY attestation completed by happy520ai/admin (record f9ecff93-510b-4963-8e11-05972ed95e56, ref 75158b79596617c656b2e66b19690462e0632fd0e363bb37a016a40e36a53a37, ledger event 01MB0J2XE46DBKGYP32ABV9CF3, expires 2027-01-05) covering b.no-silent-writes, common.privacy-review, common.release-owner for artifact b5fa6ae7df267465c301b8161f70ada08dd4ff510146585e98a3af7b3fee09ed. A+B v2 gate now 15 machine + 3 attested = 18/19, 0 rejected; ONLY common.no-secrets missing (machine-only): origin/main initial public snapshot e4aa04b and branch 560d5c1 contain synthetic AKIA/ghp_/PEM fixture literals, so the required git-history scan fails by design; current worktree and tarball contain none. Verdict remains blocked; no ready verdict recorded, no merge, no GitHub Release, no npm login/publication.
+- 2026-12-29 [orchestrator] T-288 0.1.0 生产候选：M44 PR、版本一致性与 GitHub/npm 发布门禁：0.1.0 readiness loop 2026-12-29 final state: remote candidate ff8e54fb3485543527689aa242f83b3652aa7b84 (tree 6748bd2769ff65e3d1292ea2574a0a0369c37fd0) with final artifact sha256 b5fa6ae7df267465c301b8161f70ada08dd4ff510146585e98a3af7b3fee09ed (1355758 bytes). Hosted run 52479161349: ubuntu 22/24, windows 22/24, macos 22 all success and each rebuilt the exact artifact hash; macos 24 cancelled by runner capacity (no code failure). A/B v2 evidence 15 machine / 0 attested / 4 missing, 0 rejected; reproducible-build, code-gate, runtime-matrix, public-api-semver, tarball-allowlist, types-exports, platform-install-smoke, clean-install, upgrade-path, rollback-plan, breaking notes, dependency audit (0 advisories), limitations/version docs all bound to the artifact. Independent API check: 608 old declarations, 0 removed/kind-changed; runtime exports 326->356 with no removal; 7 legacy call sites compile. Remaining: (1) b.no-silent-writes, common.privacy-review, common.release-owner require a named human TTY attestation ceremony; helper staged at D:/Temp/ano-010-attest-tty.mjs, not executed by any agent. (2) common.no-secrets is machine-only and blocked by pre-existing synthetic AKIA/ghp fixture literals in repository history (main ancestry); current worktree and tarball have no such literals, but history rewrite/exception was not authorized. No merge, no npm login, no GitHub/npm publication. Do not claim readiness.
 
 ---
 stack: TypeScript, Node.js >=22.18, node:sqlite, tree-sitter WASM, zod, MCP SDK · modules: core, ledger, structure, connect, clients, context, orchestration, capabilities, memory, gate, audit, readiness, surface, index, plugins, scripts · exposure: local · license: MIT
