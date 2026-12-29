@@ -10,7 +10,22 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const npmCommand = process.execPath;
-const npmCli = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+/**
+ * Node installed from a tarball/package manager keeps npm in different places:
+ * `node_modules/npm` on Windows and `lib/node_modules/npm` on POSIX. Resolve the
+ * CLI instead of assuming one layout, otherwise this smoke passes only on Windows.
+ */
+function resolveNpmCli(): string {
+  const candidates = [
+    process.env.npm_execpath,
+    join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ].filter((candidate): candidate is string => typeof candidate === 'string' && candidate.length > 0);
+  const found = candidates.find((candidate) => existsSync(candidate));
+  if (found === undefined) throw new Error(`npm CLI not found; tried ${candidates.join(', ')}`);
+  return found;
+}
+const npmCli = resolveNpmCli();
 
 const output = fileURLToPath(new URL('../docs/evidence/package-smoke.json', import.meta.url));
 const result: Record<string, unknown> = {
