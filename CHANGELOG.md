@@ -9,7 +9,7 @@
 - Align package, CLI, MCP and HTTP handshake versions; allow the clean-install smoke runner to check the exact candidate tarball.
 - Exclude TypeScript source maps from the npm tarball.
 - This release is based on public `main` plus M44–M46 and excludes the independent M39–M43 branch.
-- This pre-1.0 early-access package does not claim production-grade readiness, validated library profile A, real `af-harness` acceptance, or a service-level commitment.
+- This pre-1.0 early-access package does not claim production-grade readiness, validated library profile A, real `af-harness` acceptance, or a service-level commitment. See `docs/migration-0.1.0.md` for the compatibility and opt-in API notes.
 
 ## 0.1.0-alpha.0 — local development
 

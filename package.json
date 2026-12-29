@@ -33,6 +33,7 @@
     "docs/limitations.md",
     "docs/usage.md",
     "docs/evolution.md",
+    "docs/migration-0.1.0.md",
     "docs/connect.md",
     "docs/delivery-status.md",
     "docs/generated/tools.md",
