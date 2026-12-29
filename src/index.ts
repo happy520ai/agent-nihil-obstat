@@ -127,6 +127,8 @@ export {
 export { ShadowRouter, type ShadowRouterOptions, type ShadowReceipt, type ReadGateProvider, type RouteBinding, type ShadowRequest } from './evolution/router.ts';
 export { LocalCanary, CANARY_RULES, type CanaryApproval, type CanaryControls, type CanarySubject } from './evolution/rollout.ts';
 export { selectEvolutionCandidate, BRIEF_LESSON_DIGEST, MAX_WEIGHT_DELTA, type WeightDecision } from './evolution/weights.ts';
+export { RepositoryShadow, type ShadowHostOptions, type RepositoryShadowResult } from './evolution/host-shadow.ts';
+export { connectMcpServer, startMcpServer } from './surface/mcp.ts';
 export { planMigration, reconcileMigration, migrateProject, MIGRATION_KEY_PREFIX, DEFAULT_MIGRATION_SOURCES, MigrationError } from './ledger/migrate.ts';
 export type { MigrationPlan, MigrationResult, MigrationOptions, MigrationSource, MigrationTaskPlan } from './ledger/migrate.ts';
 export { GraphStore } from './structure/store.ts';
