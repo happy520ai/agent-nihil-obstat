@@ -11,6 +11,7 @@ import { readConfig } from '../core/config.ts';
 import { isDirectInvocation } from '../core/paths.ts';
 import { runSetup } from './setup.ts';
 import { onSessionStart, onStop } from '../hooks/session.ts';
+import { GO_TARGET_NAMES } from '../structure/go-target.ts';
 import { GraphStore } from '../structure/store.ts';
 import { Ledger } from '../ledger/ledger.ts';
 import { existingProjectRoot } from './service.ts';
@@ -79,7 +80,7 @@ Usage:
   ano takeover disable --root <path> --confirm
   ano takeover revoke --root <path> --confirm
   ano connect cutover [status|confirm] [--root <path>] [--name <human>] [--role <role>] [--statement <text>] [--source-digest <sha256>] [--backup-id <id>] --confirm
-  ano verify <task-id> [--tier T0|T1] --test <path> [--test <path>]... -- <command> [args...]
+  ano verify <task-id> [--tier T0|T1] [--go-target ${GO_TARGET_NAMES.join('|')} --target-matrix-id <id>] --test <path> [--test <path>]... -- <command> [args...]
   ano verify release --target <version> --profile <A-I> [--profile <A-I>]... --artifact <path>
   ano verify context --context-id <id> --project-scope <id> --draft <path.json>
   ano recall [--source connected --query <text> [--limit <n>]] [--session <id>] [--from <iso>] [--to <iso>] [--file <path>] [--symbol <name>] [--keyword <text>] [--provider <id>]
@@ -200,6 +201,7 @@ function values(argv: string[], flag: string): string[] {
 function value(argv: string[], flag: string): string | undefined { return values(argv, flag)[0]; }
 function hasFlag(argv: string[], flag: string): boolean { return argv.includes(flag); }
 
+const GO_MATRIX_FLAGS = ['--go-target', '--target-matrix-id'] as const;
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u;
 const PROBE_BUDGET_LIMITS = { max_candidates: 10_000, max_nodes: 10_000, max_depth: 100 } as const;
 
@@ -994,6 +996,8 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
   if (ownArgs[0] === 'verify' && ownArgs[1] === 'release') {
     // tier is a task-only opt-in; release verification has no downgrade path.
     if (ownArgs.some((arg) => arg === '--tier' || arg.startsWith('--tier='))) return { code: 2, output: 'verify release does not accept --tier; tier is only allowed for task verification\n' };
+    const matrixFlag = GO_MATRIX_FLAGS.find((flag) => ownArgs.some((arg) => arg === flag || arg.startsWith(`${flag}=`)));
+    if (matrixFlag) return { code: 2, output: `verify release does not accept ${matrixFlag}; only allowed for task verification\n` };
     const artifact = value(ownArgs, '--artifact');
     const target = value(ownArgs, '--target');
     const profiles = values(ownArgs, '--profile');
@@ -1171,12 +1175,29 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     const tier = value(ownArgs, '--tier');
     if (tier === undefined && hasFlag(ownArgs, '--tier')) return { code: 2, output: 'verify --tier requires T0 or T1\n' };
     if (tier !== undefined && tier !== 'T0' && tier !== 'T1') return { code: 2, output: 'verify --tier must be T0 or T1\n' };
+    for (const flag of GO_MATRIX_FLAGS) {
+      if (ownArgs.some((arg) => arg.startsWith(`${flag}=`))) return { code: 2, output: `verify ${flag} requires a separate value\n` };
+      const index = ownArgs.indexOf(flag);
+      if (index < 0) continue;
+      if (index === 1) return { code: 2, output: `verify requires a task id before ${flag}\n` };
+      if (index !== ownArgs.lastIndexOf(flag)) return { code: 2, output: `verify ${flag} may only be supplied once\n` };
+      const raw = ownArgs[index + 1];
+      if (!raw?.trim() || raw.startsWith('--')) return { code: 2, output: `verify ${flag} requires a non-empty value\n` };
+    }
+    const goTarget = value(ownArgs, '--go-target');
+    const targetMatrixId = value(ownArgs, '--target-matrix-id');
+    if ((goTarget === undefined) !== (targetMatrixId === undefined)) return { code: 2, output: 'verify --go-target and --target-matrix-id must be supplied together\n' };
+    if (goTarget !== undefined && !GO_TARGET_NAMES.some((target) => target === goTarget)) return { code: 2, output: `verify --go-target must be ${GO_TARGET_NAMES.join(' or ')}\n` };
     const command = separator >= 0 ? argv.slice(separator + 1) : [];
     const testFiles = values(ownArgs, '--test');
     if (!command.length || !testFiles.length) return { code: 2, output: 'verify requires --test <file> and -- <argv>\n' };
     // No idempotency key: verifyTask derives one from the request and source
     // fingerprint, so retries reuse evidence while re-verifying changed source.
-    return json(await verifySurface(root, { task_id: ownArgs[1], argv: command, test_files: testFiles, ...(tier !== undefined ? { tier } : {}) }));
+    return json(await verifySurface(root, {
+      task_id: ownArgs[1], argv: command, test_files: testFiles,
+      ...(tier !== undefined ? { tier } : {}),
+      ...(goTarget !== undefined ? { go_target: goTarget, target_matrix_id: targetMatrixId } : {}),
+    }));
   }
   if (ownArgs[0] === 'audit') {
     const unknown = unknownFlag(ownArgs, ['--root', '--online', '--confirm']);

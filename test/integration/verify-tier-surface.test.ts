@@ -210,6 +210,40 @@ test('the verify tool schema exposes task-only tier and the CLI enforces it on e
   assert.deepEqual(verdict.policy, { minimum: 'T0', unknown: 'strict' });
 });
 
+test('CLI requires a single explicit Go target and matrix id together, only for task verification', async (t) => {
+  const root = await fixture(t);
+  const target = ['--go-target', 'linux/amd64'];
+  const matrix = ['--target-matrix-id', 'matrix-a'];
+  const base = ['verify', 'T-MATRIX', '--root', root, '--test', TEST_FILE];
+  for (const flags of [
+    target, matrix, [...target, ...target, ...matrix], [...target, ...matrix, ...matrix],
+    [...matrix, '--go-target'], [...target, '--target-matrix-id'],
+    ['--go-target', ...matrix], ['--target-matrix-id', ...target],
+    ['--go-target', '', ...matrix], [...target, '--target-matrix-id', '  '],
+    ['--go-target=linux/amd64', ...matrix], [...target, '--target-matrix-id=matrix-a'],
+    ['--go-target', 'linux/arm64', ...matrix],
+  ]) {
+    const result = await runCli([...base, ...flags, '--', ...TEST_ARGS]);
+    assert.equal(result.code, 2, JSON.stringify(flags));
+    assert.match(result.output, /--go-target|--target-matrix-id/u);
+  }
+  for (const scope of ['release', 'context']) {
+    for (const flags of [target, matrix, ['--go-target=linux/amd64'], ['--target-matrix-id=matrix-a']]) {
+      const result = await runCli(['verify', scope, '--root', root, ...flags]);
+      assert.equal(result.code, 2, result.output);
+      assert.match(result.output, /does not accept --(?:go-target|target-matrix-id)/u);
+    }
+  }
+  assert.equal(existsSync(join(root, '.ano', 'ledger')), false);
+
+  // The service rejects an incomplete pair; only a complete pair reaches the adapter guard.
+  await trackTask(root, { id: 'T-MATRIX', status: 'in_progress', files: [DOC_FILE] }, 'matrix:create:cli');
+  await assert.rejects(
+    runCli([...base, ...target, ...matrix, '--', ...TEST_ARGS]),
+    /goTarget is only allowed for Go verification/u,
+  );
+});
+
 test('CLI absent --tier and explicit --tier T1 both stay strict T1', async (t) => {
   const root = await fixture(t);
   await trackTask(root, { id: 'T-CLI-DEFAULT', status: 'in_progress', files: [DOC_FILE] }, 'tier:create:cli-default');

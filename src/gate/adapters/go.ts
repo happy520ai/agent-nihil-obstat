@@ -19,6 +19,8 @@ const GO_EXECUTABLES = new Set(['go', 'go.exe']);
 const GO_TEST_ACTIONS = new Set(['start', 'run', 'pause', 'cont', 'pass', 'bench', 'fail', 'skip', 'output', 'build-output', 'build-fail']);
 const TERMINAL_TEST_ACTIONS = new Set(['pass', 'bench', 'fail', 'skip']);
 const SANITIZED_ENVIRONMENT = /^(?:GOFLAGS|GOENV|GO111MODULE|GOWORK|GOTOOLCHAIN|GOROOT|GOOS|GOARCH|CGO_ENABLED|GOEXPERIMENT|GOAMD64|GOARM|GOARM64|GO386|GOMIPS|GOMIPS64|GOPPC64|GORISCV64)$/i;
+// A cold Go build cache can make the first list -test slow on Windows CI.
+const GO_LIST_TIMEOUT_MS = 120_000;
 const MAX_GO_OUTPUT_BYTES = 1_000_000;
 const MAX_GO_JSON_LINE_BYTES = 256 * 1024;
 /** Go's filename-selected build dimensions. Unknown suffixes are not guessed. */
@@ -82,11 +84,12 @@ function hasCgoImport(source: string): boolean {
   return false;
 }
 
-function packageTestFiles(root: string, directory: string, executable: string, target: { goos: string; goarch: string }): string[] {
+function packageManifest(root: string, directory: string, executable: string, target: { goos: string; goarch: string }): { activeFiles: string[]; testFiles: string[] } {
   const absolute = resolve(root, directory || '.');
   regularDirectory(absolute, 'Selected Go package directory');
-  const activeFiles = new Set(activeGoFiles(root, directory, executable, target));
-  const files: string[] = [];
+  const activeFiles = activeGoFiles(root, directory, executable, target);
+  const activeTestFiles = new Set(activeFiles.filter(isGoTestFile));
+  const testFiles: string[] = [];
   for (const entry of readdirSync(absolute, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.go')) continue;
     const path = directory ? `${directory}/${entry.name}` : entry.name;
@@ -94,11 +97,9 @@ function packageTestFiles(root: string, directory: string, executable: string, t
     if (hasCgoImport(source)) {
       fail(`Go package contains CGO-selected source; refusing package selection: ${path}`);
     }
-    if (!entry.name.endsWith('_test.go')) continue;
-    files.push(path);
+    if (activeTestFiles.has(path)) testFiles.push(path);
   }
-  const activeTestFiles = new Set(activeGoTestFiles(root, directory, executable, target));
-  return files.filter((path) => activeTestFiles.has(path)).sort();
+  return { activeFiles, testFiles: testFiles.sort() };
 }
 
 function validateGoExecutable(root: string, rawExecutable: string): string {
@@ -163,7 +164,7 @@ function assertDeclaredTestFiles(root: string, tests: readonly string[]): string
   return declared.sort();
 }
 
-function assertSelection(root: string, positionals: readonly string[], declared: readonly string[], executable: string, target: { goos: string; goarch: string }): string[] {
+function assertSelection(root: string, positionals: readonly string[], declared: readonly string[], executable: string, target: { goos: string; goarch: string }): { directories: string[]; activeFiles: string[] } {
   const declaredSet = new Set(declared);
   if (positionals.some((token) => isGoTestFile(token))) {
     fail('Verification only supports Go package-directory selectors; explicit _test.go argv omits production sources');
@@ -171,7 +172,8 @@ function assertSelection(root: string, positionals: readonly string[], declared:
   const selectedDirectories = positionals.map((token) => normalizeProjectDirectory(root, token));
   const uniqueDirectories = [...new Set(selectedDirectories)].sort();
   if (uniqueDirectories.length !== selectedDirectories.length) fail('Go package directories must not be duplicated');
-  const allFiles = uniqueDirectories.flatMap((directory) => packageTestFiles(root, directory, executable, target));
+  const manifests = uniqueDirectories.map((directory) => packageManifest(root, directory, executable, target));
+  const allFiles = manifests.flatMap((manifest) => manifest.testFiles);
   const selectedSet = new Set(allFiles);
   for (const declaredFile of declared) {
     if (selectedSet.has(declaredFile)) continue;
@@ -186,7 +188,7 @@ function assertSelection(root: string, positionals: readonly string[], declared:
   if (selectedSet.size !== declaredSet.size || allFiles.some((path) => !declaredSet.has(path)) || declared.some((path) => !selectedSet.has(path))) {
     fail('Declared Go test files must be complete _test.go files for every selected package directory');
   }
-  return uniqueDirectories;
+  return { directories: uniqueDirectories, activeFiles: manifests.flatMap((manifest) => manifest.activeFiles) };
 }
 
 function readGoModulePath(root: string): string {
@@ -250,7 +252,7 @@ function activeGoFiles(root: string, directory: string, executable: string, targ
     encoding: 'utf8',
     windowsHide: true,
     env: { ...process.env, GOFLAGS: '', GOENV: 'off', GO111MODULE: 'on', GOWORK: 'off', GOTOOLCHAIN: 'local', CGO_ENABLED: '0', GOOS: target.goos, GOARCH: target.goarch },
-    timeout: 30_000,
+    timeout: GO_LIST_TIMEOUT_MS,
   });
   if (result.error !== undefined || result.status !== 0) {
     fail(`Go list could not prove the active file set for ${directory || '.'}: ${result.stderr || result.error?.message || `exit ${result.status}`}`);
@@ -267,10 +269,6 @@ function activeGoFiles(root: string, directory: string, executable: string, targ
   ];
   if (files.some((file) => typeof file !== 'string')) fail(`Go list returned invalid file metadata for ${directory || '.'}`);
   return [...new Set((files as string[]).map((file) => directory ? `${directory}/${file}` : file))].sort();
-}
-
-function activeGoTestFiles(root: string, directory: string, executable: string, target: { goos: string; goarch: string }): string[] {
-  return activeGoFiles(root, directory, executable, target).filter(isGoTestFile);
 }
 
 function sha256File(path: string): string {
@@ -459,9 +457,8 @@ export const goEvidenceAdapter: EvidenceAdapter = {
     const target = request.goTarget === undefined ? nativeGoTarget() : parseGoTarget(request.goTarget);
     if (target !== nativeGoTarget()) fail(`Go target ${target} is not natively executable on this host; cross-builds cannot count as test evidence`);
     const targetPartsValue = targetParts(target);
-    const selectedDirectories = assertSelection(request.root, positionals, declared, executable, targetPartsValue);
-    const testPackages = packageImportPaths(request.root, selectedDirectories);
-    const activeFiles = selectedDirectories.flatMap((directory) => activeGoFiles(request.root, directory, executable, targetPartsValue));
+    const { directories, activeFiles } = assertSelection(request.root, positionals, declared, executable, targetPartsValue);
+    const testPackages = packageImportPaths(request.root, directories);
     const executableSha256 = sha256File(executable);
     const goTargetProof = createGoTargetProof({ target, executable, executableSha256, activeFiles });
     const envExclude = Object.keys(process.env).filter((key) => SANITIZED_ENVIRONMENT.test(key)).sort();

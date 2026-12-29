@@ -634,6 +634,11 @@ interface DiscoveryArgs {
   deps: ProjectScanDeps;
 }
 
+export async function hasRootGoModule(gitRoot: string, deps: ProjectScanDeps = {}): Promise<boolean> {
+  const marker = await safeLstat(join(gitRoot, 'go.mod'), deps);
+  return marker !== undefined && !marker.isSymbolicLink() && marker.isFile();
+}
+
 async function hasDirectoryChild(directory: string, deps: ProjectScanDeps): Promise<boolean> {
   const names = await listDirectory(directory, deps);
   for (const name of names) {
@@ -863,6 +868,15 @@ export async function resolveProjectScan(
       truncated: false,
       ambiguous: false,
       overridden: true,
+    };
+  } else if (options.allowMissingPmRoot === true && await hasRootGoModule(gitRoot, deps)
+    && !await pathExists(join(gitRoot, 'package.json'), deps)) {
+    // Native Gate/Graph discovery only. Module validity and ambiguity remain
+    // the Go resolver's responsibility; migration keeps its Node contract.
+    sourceRoots = [gitRoot];
+    discovery = {
+      startRoot, gitRoot, candidates: [{ relativePath: '.', absolutePath: gitRoot, depth: 0 }],
+      selected: [gitRoot], depth: 0, truncated: false, ambiguous: false, overridden: false,
     };
   } else {
     discovery = await discoverSourceRoots({ startRoot, gitRoot, excludeGlobs, maxDepth: maxDiscoverDepth, onAmbiguity, deps });

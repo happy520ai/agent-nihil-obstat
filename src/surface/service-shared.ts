@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { DEFAULT_EXCLUDES, ProjectScanError, isExcluded, resolveProjectScan, type ProjectScanOptions, type ResolvedProjectScan, type ScanStatus } from '../core/project-scan.ts';
+import { DEFAULT_EXCLUDES, ProjectScanError, hasRootGoModule, isExcluded, resolveProjectScan, type ProjectScanOptions, type ResolvedProjectScan, type ScanStatus } from '../core/project-scan.ts';
 import { Ledger } from '../ledger/ledger.ts';
 import { replayLedger } from '../ledger/replay.ts';
 import { exploredState, initViews, readLatestStructureQueryRevision, readStructureQueries } from '../ledger/views.ts';
@@ -96,7 +96,7 @@ async function hasPackageJsonWithin(root: string, maxDepth: number): Promise<boo
  * (`server/`); the PM root defaults to the Git root and `.ano/`/ledger stay
  * there. Only the source scan roots move into the nested packages. When the
  * project has no `.pm` (native-only surfaces such as track/brief), the resolver
- * falls back to a Git-root + package check so those surfaces keep working.
+ * falls back to a Git root with a Node package or a regular top-level go.mod.
  */
 export async function existingProjectRoot(path: string): Promise<string> {
   const root = resolve(path);
@@ -109,9 +109,11 @@ export async function existingProjectRoot(path: string): Promise<string> {
     const scan = await resolveProjectScan({ startRoot: root });
     return scan.pmRoot;
   } catch (error) {
-    if (error instanceof ProjectScanError && error.code === 'PM_ROOT_WITHOUT_PM') {
+    if (error instanceof ProjectScanError && (error.code === 'PM_ROOT_WITHOUT_PM' || error.code === 'NO_NODE_PACKAGE')) {
       const gitRoot = await findGitRootUpward(root);
       if (gitRoot === null) throw new Error(`A Git work tree is required at ${root}`);
+      if (await hasRootGoModule(gitRoot)) return gitRoot;
+      if (error.code === 'NO_NODE_PACKAGE') throw error;
       if (!await hasPackageJsonWithin(gitRoot, 3)) throw new Error(`No package.json at ${gitRoot}`);
       return gitRoot;
     }

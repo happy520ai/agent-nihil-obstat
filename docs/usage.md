@@ -522,7 +522,7 @@ ano track create --id <task-id> [--title <text>] [--file <path>]...
 ano track <update|cancel|reopen> --id <task-id> [--status <todo|in_progress|cancelled>]
 ano track complete --id <task-id> --evidence-id <evidence-id>
 ano migrate [plan|apply|status|reconcile] [--root <path>] [--expected-source-digest <sha256>] [--on-conflict skip]
-ano verify <task-id> [--tier T0|T1] --test <path> [--test <path>]... -- <command> [args...]
+ano verify <task-id> [--tier T0|T1] [--go-target <os/arch> --target-matrix-id <id>] --test <path> [--test <path>]... -- <command> [args...]
 ano verify release --target <version> --profile <A-I> [--profile <A-I>]... --artifact <path>
 ano verify context --context-id <id> --project-scope <id> --draft <path.json>
 ano recall [--session <id>] [--from <iso>] [--to <iso>] [--file <path>] [--symbol <name>] [--keyword <text>] [--provider <id>]
@@ -564,9 +564,10 @@ ano verify context --context-id <id> --project-scope <id> --draft draft.json --r
 
 ## 验证输入约定
 
-- 项目必须是 Git 工作树且含 `package.json`；变更集合来自 `git status` 与任务声明的并集。
+- 项目必须是 Git 工作树；原生扫描支持 Node 的 `package.json` 或 Git 根目录下的常规 `go.mod` 文件。Go 模块与包解析仍受 ADR-016 的单模块限制。变更集合来自 `git status` 与任务声明的并集。
 - `--test` 和 MCP `test_files` 必须列出本次 argv **实际执行的测试文件**；它们不是运行结果推断器。
 - `--tier T0`（MCP `tier`）是任务验证的显式 opt-in，供明确选择的维护任务使用（不按任务类型强制限制）；仍要求真实测试与证据绑定，但不提供 T1 的静态可达覆盖保证。缺省保持 T1 strict，`policy.unknown` 保持 `strict`。release/context 分支拒绝 `tier`，非法值报参数错误，同一 idempotency key 不能跨 tier 复用。
+- Go T1 必须成对指定 `--go-target` 和 `--target-matrix-id`（MCP：`go_target`、`target_matrix_id`）。在各原生主机上用同一任务、源码、扫描范围和矩阵 ID 验证，传入项目外 Go 可执行文件的绝对路径及明确的包目录。只有同一账本中 `windows/amd64`、`linux/amd64`、`darwin/arm64` 各有一份有效证据才能完成。不同主机上的独立账本不会自动合并，交叉编译或复制 JSON 不构成验收。重试同一执行用相同幂等键；重新采证用新矩阵 ID。
 - 当前支持 Node TAP 风格计数；测试计数/通过缺失、失败、跳过、todo、cancelled、超时都不能完成任务。
 - `done` 只接受 Gate 证据：真实子进程证据 + stored verdict + 当前源码指纹一致；裸 `status:'done'` 或自报 verdict 被拒绝。
 - 验证前会全量重建图；验证后再次检查源码和图新鲜度。源码变化会拒绝完成，需重新 verify。
