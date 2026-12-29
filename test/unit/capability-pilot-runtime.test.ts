@@ -17,7 +17,9 @@ import {
 } from '../../src/capabilities/knowledge-source.ts';
 import { createPilotRuntime, PilotRuntime } from '../../src/capabilities/pilot-runtime.ts';
 import { createToolRuntime } from '../../src/capabilities/tool-runtime.ts';
-import { canonicalJson } from '../../src/core/canonical.ts';
+import { canonicalJson, sha256Hex } from '../../src/core/canonical.ts';
+import { createEvolutionContext } from '../../src/evolution/contracts.ts';
+import { LocalObservationRecorder } from '../../src/evolution/observation-recorder.ts';
 
 async function writeAsset(root: string, asset: CapabilityAsset): Promise<void> {
   const dir = join(root, 'capabilities', 'assets', asset.kind, asset.id);
@@ -196,6 +198,39 @@ async function setupPilotFixture(t: test.TestContext) {
 
   return { root, projectId, now, catalog: built.catalog, port, knowledgeSource, toolRuntime, ledger, knowledgeAsset, skillAsset, toolAsset };
 }
+
+test('local pilot observes actual read calls without exposing the question to a context provider', async t => {
+  const f = await setupPilotFixture(t);
+  const recorder = LocalObservationRecorder.open(f.root, { project_id: f.projectId, tenant_id: 'synthetic' });
+  const runtime = createToolRuntime(f.projectId, recorder, 'synthetic');
+  runtime.register({ asset: f.toolAsset, dispatch: () => ({ facts: SAMPLE_FACTS['SKU-NE-001'] }) });
+  const seen: string[][] = [];
+  let available = true;
+  const pilot = createPilotRuntime({
+    root: f.root, project_id: f.projectId, catalog: f.catalog, knowledge_source: f.knowledgeSource,
+    knowledge_asset: { id: 'knowledge.ne.sku', version: '1.0.0' }, tool_runtime: runtime, now: () => f.now,
+    observation_context_provider: info => {
+      seen.push(Object.keys(info).sort());
+      if (!available) throw new Error('fixture context unavailable');
+      return createEvolutionContext({ project_id: info.project_id, tenant_id: 'synthetic', task_id: 'pilot', task_family: 'read',
+        model_id: 'fixture', model_version: '1', schema_version: '1', tool_version: '1.0.0', policy_version: '1',
+        snapshot_digest: sha256Hex(canonicalJson(info)), risk: 'low', run_id: 'run-pilot', correlation_id: 'pilot-link' });
+    },
+  });
+  const request = { project_id: f.projectId, sku: 'SKU-NE-001', question: 'synthetic question', tool_id: f.toolAsset.id };
+  const success = await pilot.handle(request);
+  assert.equal(success.status, 'answered');
+  assert.equal(success.tool_evidence[0]?.observation_status?.status, 'stored');
+  const refused = await pilot.handle({ ...request, tool_version: '1.0.0', tool_input: { unexpected: true } });
+  assert.equal(refused.status, 'refused');
+  assert.equal(refused.observation_capture_status?.status, 'stored');
+  available = false;
+  const degraded = await pilot.handle(request);
+  assert.equal(degraded.status, 'answered');
+  assert.equal(degraded.tool_evidence[0]?.observation_status?.status, 'not_collected');
+  assert.deepEqual(seen, [['now', 'project_id', 'tool_id'], ['now', 'project_id', 'tool_id', 'tool_version'], ['now', 'project_id', 'tool_id']]);
+  assert.deepEqual((await recorder.replay()).map(item => item.observation.event_kind), ['tool_succeeded', 'tool_refused']);
+});
 
 test('pilot runtime executes end-to-end read-only lookup with evidence-bound draft and inert untrusted skill', async (t) => {
   const f = await setupPilotFixture(t);

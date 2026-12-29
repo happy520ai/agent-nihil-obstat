@@ -32,6 +32,8 @@ import {
   type LedgerCheckpoint,
 } from './checkpoint.ts';
 import { ledgerSourceCursorKey, readLedgerSourcePage, type LedgerSourceReadPage, type LedgerSourceReadRequest } from './source-read.ts';
+import { observationIdForSource, type ObservationCaptureStatus, type ObservationRecorder } from '../evolution/observation-recorder.ts';
+import { validateEvolutionContext, type EvolutionContext, type Observation } from '../evolution/contracts.ts';
 import {
   assertLeaseId,
   assertRunId,
@@ -82,7 +84,25 @@ async function waitForLockRetry(attempt: number): Promise<void> {
 export interface LedgerOwnedFile { path: string; sha256: string }
 export interface LedgerTask { id: string; status: TaskStatus; declaredFiles: string[]; ownedFiles?: LedgerOwnedFile[]; title?: string; verdict?: unknown; evidenceIds?: string[]; originalStatus?: string; verified?: boolean; migrationWarning?: string }
 export interface LedgerEvidence { id: string; taskId: string; evidence: Record<string, unknown>; testFiles: string[] }
-export interface LedgerOpenOptions { actor?: string; sessionId?: string; clock?: () => number; lockTimeoutMs?: number; lockStaleAfterMs?: number }
+export interface LedgerObservationContextInput {
+  readonly event_id: string;
+  readonly hlc: LedgerEvent['hlc'];
+  readonly kind: LedgerEvent['kind'];
+  readonly task_id?: string;
+}
+export type LedgerObservationContextProvider = (input: LedgerObservationContextInput) => EvolutionContext | undefined;
+export interface LedgerOpenOptions {
+  actor?: string;
+  sessionId?: string;
+  clock?: () => number;
+  lockTimeoutMs?: number;
+  lockStaleAfterMs?: number;
+  observationRecorder?: ObservationRecorder;
+  observationContextProvider?: LedgerObservationContextProvider;
+  /** Independently bound project and tenant ids; both required alongside an opt-in provider. */
+  observationProjectId?: string;
+  observationTenantId?: string;
+}
 
 /** No write ran: the unlocked preparation lost its snapshot to another writer. */
 export class LedgerSnapshotChangedError extends Error {
@@ -94,7 +114,7 @@ export class LedgerSnapshotChangedError extends Error {
 // One validated project per process; the next open still hashes the actual files.
 let replayCache: { directory: string; snapshot: ReplaySnapshot; views?: ViewSyncPrepared; verified?: true } | undefined;
 export interface LedgerAppendInput { kind: LedgerEvent['kind']; payload: Record<string, unknown> }
-export interface LedgerAppendResult { event?: LedgerEvent; duplicate: boolean }
+export interface LedgerAppendResult { event?: LedgerEvent; duplicate: boolean; observation_status?: ObservationCaptureStatus }
 export interface LedgerCreateTaskResult extends LedgerAppendResult { task: LedgerTask }
 export interface LedgerUpdatePatch { status?: TaskStatus; verdict?: unknown; ownedFiles?: LedgerOwnedFile[] }
 export { IdempotencyConflictError, LedgerIntegrityError } from './views.ts';
@@ -456,6 +476,10 @@ export class Ledger {
   readonly checkpointPath: string;
   #clock: () => number;
   #hlc: Hlc;
+  #observationRecorder: ObservationRecorder | undefined;
+  #observationContextProvider: LedgerObservationContextProvider | undefined;
+  #observationProjectId: string | undefined;
+  #observationTenantId: string | undefined;
   #segmentName: string;
   #segmentPath: string;
   #lockPath: string;
@@ -466,10 +490,19 @@ export class Ledger {
   #ownEvents: LedgerEvent[] = [];
   #db: DatabaseSync | undefined;
   #closed = false;
+  #observationStatuses = new Map<string, ObservationCaptureStatus>();
+  #lastObservationCaptureStatus: ObservationCaptureStatus | undefined;
 
   private constructor(root: string, options: LedgerOpenOptions) {
     this.root = resolve(root);
     this.#clock = options.clock ?? Date.now;
+    this.#observationRecorder = options.observationRecorder;
+    if (options.observationRecorder?.root !== undefined && resolveRoot(options.observationRecorder.root) !== resolveRoot(this.root)) {
+      throw new Error('Observation recorder root must match Ledger root');
+    }
+    this.#observationContextProvider = options.observationContextProvider;
+    this.#observationProjectId = options.observationProjectId;
+    this.#observationTenantId = options.observationTenantId;
     this.sessionId = options.sessionId ?? ulid(this.#now(), randomBytes(10));
     if (!this.sessionId) throw new Error('sessionId must be non-empty');
     this.actor = options.actor ?? this.sessionId;
@@ -492,10 +525,15 @@ export class Ledger {
   static async open(root: string, options: LedgerOpenOptions = {}): Promise<Ledger> {
     const ledger = new Ledger(root, options);
     try {
-      if (await ledger.#tryOpenFromCheckpoint()) return ledger;
-      await ledger.#withLocks(() => {
-        if (ledger.#replay.entries.length) ledger.#ensureViewsUnlocked();
-      });
+      if (!await ledger.#tryOpenFromCheckpoint()) {
+        await ledger.#withLocks(() => {
+          if (ledger.#replay.entries.length) ledger.#ensureViewsUnlocked();
+        });
+      }
+      if (ledger.#observationRecorder !== undefined) {
+        const events = await ledger.#withLocks(snapshot => snapshot.replay.entries.map(entry => entry.event));
+        await ledger.#captureObservationEvents(events);
+      }
       return ledger;
     } catch (error) { ledger.close(); throw error; }
   }
@@ -621,6 +659,112 @@ export class Ledger {
     }
   }
 
+  #observationSource(event: LedgerEvent): { eventKind: Observation['event_kind']; taskId?: string; metadata: Record<string, unknown> } | undefined {
+    const payload = event.payload;
+    const taskId = typeof payload.task_id === 'string' ? payload.task_id : undefined;
+    if (event.kind === 'task.created') {
+      return {
+        eventKind: 'task_state',
+        ...(taskId === undefined ? {} : { taskId }),
+        metadata: { event_id: event.id, kind: event.kind, task_id: taskId ?? null, status: 'created', hlc: event.hlc },
+      };
+    }
+    if (event.kind === 'task.updated' && typeof payload.status === 'string') {
+      return {
+        eventKind: 'task_state',
+        ...(taskId === undefined ? {} : { taskId }),
+        metadata: { event_id: event.id, kind: event.kind, task_id: taskId ?? null, status: payload.status, hlc: event.hlc },
+      };
+    }
+    if (event.kind === 'verify.finished') {
+      return {
+        eventKind: 'gate_result',
+        ...(taskId === undefined ? {} : { taskId }),
+        metadata: {
+          event_id: event.id,
+          kind: event.kind,
+          task_id: taskId ?? null,
+          ok: typeof payload.ok === 'boolean' ? payload.ok : null,
+          evidence_id: typeof payload.evidence_id === 'string' ? payload.evidence_id : null,
+          hlc: event.hlc,
+        },
+      };
+    }
+    return undefined;
+  }
+
+  async #captureObservationEvent(event: LedgerEvent): Promise<ObservationCaptureStatus | undefined> {
+    const recorder = this.#observationRecorder;
+    if (recorder === undefined) return undefined;
+    const source = this.#observationSource(event);
+    if (source === undefined) return undefined;
+    const provider = this.#observationContextProvider;
+    let status: ObservationCaptureStatus;
+    if (provider === undefined || this.#observationProjectId === undefined || this.#observationTenantId === undefined) {
+      status = { status: 'not_collected', code: 'CONTEXT_INVALID' };
+      this.#observationStatuses.set(event.id, status);
+      this.#lastObservationCaptureStatus = status;
+      return status;
+    } else {
+      let contextInput: EvolutionContext | undefined;
+      try {
+        contextInput = provider({
+          event_id: event.id,
+          hlc: { ...event.hlc },
+          kind: event.kind,
+          ...(source.taskId === undefined ? {} : { task_id: source.taskId }),
+        });
+      } catch {
+        contextInput = undefined;
+      }
+      if (contextInput === undefined) status = { status: 'not_collected', code: 'CONTEXT_INVALID' };
+      else {
+        let context: EvolutionContext | undefined;
+        try { context = validateEvolutionContext(contextInput); }
+        catch { context = undefined; }
+        if (context === undefined) status = { status: 'not_collected', code: 'CONTEXT_INVALID' };
+        else if (context.project_id !== this.#observationProjectId
+          || context.tenant_id !== this.#observationTenantId
+          || (source.taskId !== undefined && context.task_id !== source.taskId)) {
+          status = { status: 'not_collected', code: 'CONTEXT_MISMATCH' };
+        } else {
+          const sourceDigest = sha256Hex(canonicalJson(source.metadata));
+          const observation: Observation = {
+            observation_id: observationIdForSource(event.id),
+            context_digest: context.context_digest,
+            recorded_at: new Date(event.hlc.physical).toISOString(),
+            event_kind: source.eventKind,
+            source_ref: { source_id: event.id, source_digest: sourceDigest },
+          };
+          try {
+            status = await recorder.record({
+              context,
+              observation,
+              source_hlc: `${event.hlc.physical}:${event.hlc.logical}:${sha256Hex(event.hlc.actor)}`,
+            });
+          } catch {
+            status = { status: 'failed', code: 'JOURNAL_IO' };
+          }
+        }
+      }
+    }
+    this.#observationStatuses.set(event.id, status);
+    this.#lastObservationCaptureStatus = status;
+    return status;
+  }
+
+  async #captureObservationEvents(events: readonly LedgerEvent[]): Promise<void> {
+    for (const event of events) await this.#captureObservationEvent(event);
+  }
+
+  getObservationCaptureStatus(sourceEventId: string): ObservationCaptureStatus | undefined {
+    return this.#observationStatuses.get(sourceEventId);
+  }
+
+  getLastObservationCaptureStatus(): ObservationCaptureStatus | undefined {
+    return this.#lastObservationCaptureStatus;
+  }
+
   #installSnapshotUnlocked(snapshot: ReplaySnapshot): void {
     const existing = findSessionSegment(this.ledgerDir, this.sessionId);
     if (existing) {
@@ -663,7 +807,12 @@ export class Ledger {
       if (!prior) gate = await this.#gateCompletionProof(payload);
     }
     const canonical = canonicalForEvent(input.kind, payload);
-    return this.#withLocks(() => this.#appendUnlocked(input.kind, payload, canonical, idemKey, gate));
+    const result = await this.#withLocks(() => this.#appendUnlocked(input.kind, payload, canonical, idemKey, gate));
+    if (result.event !== undefined) {
+      const observationStatus = await this.#captureObservationEvent(result.event);
+      return observationStatus === undefined ? result : { ...result, observation_status: observationStatus };
+    }
+    return result;
   }
 
   /**
@@ -792,7 +941,8 @@ export class Ledger {
     });
     const task = this.getTask(id);
     if (!task) throw new LedgerIntegrityError(`Task ${id} was not materialized`);
-    return { ...result, task };
+    const observationStatus = result.event === undefined ? undefined : await this.#captureObservationEvent(result.event);
+    return { ...result, ...(observationStatus === undefined ? {} : { observation_status: observationStatus }), task };
   }
 
   async updateTask(id: string, patch: LedgerUpdatePatch, idemKey?: string): Promise<LedgerTask> {

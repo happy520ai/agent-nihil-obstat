@@ -80,6 +80,53 @@ export type {
   TakeoverTransaction,
 } from './connect/takeover-policy.ts';
 export { Ledger, type LedgerTask, type LedgerEvidence } from './ledger/ledger.ts';
+export {
+  LocalEvolutionCandidateRegistry,
+  CandidateRegistryError,
+  CANDIDATE_REGISTRY_SCHEMA,
+  CANDIDATE_EVENT_SCHEMA,
+  candidateRegistryScopeSchema,
+  candidateProposalSchema,
+  candidateTransitionInputSchema,
+  type CandidateRegistryOptions,
+  type CandidateRegistryScope,
+  type CandidateProposal,
+  type CandidateTransitionInput,
+  type CandidateStateRecord,
+  type CandidateEvidenceRef,
+} from './evolution/candidate-registry.ts';
+export type {
+  LedgerAppendResult,
+  LedgerObservationContextInput,
+  LedgerObservationContextProvider,
+  LedgerOpenOptions,
+} from './ledger/ledger.ts';
+export {
+  LocalObservationRecorder,
+  ObservationJournalIntegrityError,
+  observationIdForSource,
+  OBSERVATION_RECORD_SCHEMA,
+  type ObservationCaptureStatus,
+  type ObservationRecordInput,
+  type ObservationTrustedScope,
+  type ObservationClearOptions,
+  type ObservationRecorder,
+  type StoredObservationRecord,
+} from './evolution/observation-recorder.ts';
+export {
+  createEvolutionContext, validateEvolutionContext, validateObservation,
+  type EvolutionContext, type EvolutionContextCore, type Observation, type OutcomeEvidenceReference,
+} from './evolution/contracts.ts';
+export {
+  attributeOutcome, attributeBoundOutcome, deduplicateOutcomeAttributions, type OutcomeAttribution, type BoundOutcomeSignal,
+} from './evolution/outcome-attribution.ts';
+export {
+  createReplayManifest, validateReplayManifest, evaluateReplay, frozenReplayCases,
+  type ReplayManifest, type ReplayEvaluationReport, type ReplayAdvice, type ReplayArm,
+} from './evolution/replay-evaluation.ts';
+export { ShadowRouter, type ShadowRouterOptions, type ShadowReceipt, type ReadGateProvider, type RouteBinding, type ShadowRequest } from './evolution/router.ts';
+export { LocalCanary, CANARY_RULES, type CanaryApproval, type CanaryControls, type CanarySubject } from './evolution/rollout.ts';
+export { selectEvolutionCandidate, BRIEF_LESSON_DIGEST, MAX_WEIGHT_DELTA, type WeightDecision } from './evolution/weights.ts';
 export { planMigration, reconcileMigration, migrateProject, MIGRATION_KEY_PREFIX, DEFAULT_MIGRATION_SOURCES, MigrationError } from './ledger/migrate.ts';
 export type { MigrationPlan, MigrationResult, MigrationOptions, MigrationSource, MigrationTaskPlan } from './ledger/migrate.ts';
 export { GraphStore } from './structure/store.ts';

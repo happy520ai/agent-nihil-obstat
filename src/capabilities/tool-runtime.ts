@@ -1,6 +1,13 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { canonicalJson } from '../core/canonical.ts';
+import { canonicalJson, sha256Hex } from '../core/canonical.ts';
+import { validateEvolutionContext, type EvolutionContext, type Observation } from '../evolution/contracts.ts';
+import {
+  observationIdForSource,
+  type ObservationCaptureStatus,
+  type ObservationRecorder,
+} from '../evolution/observation-recorder.ts';
+export type { ObservationCaptureStatus } from '../evolution/observation-recorder.ts';
 import {
   capabilityAssetUsability,
   validateCapabilityAsset,
@@ -51,6 +58,11 @@ export type ToolRuntimeErrorCode = (typeof TOOL_RUNTIME_ERROR_CODES)[number];
 
 export class ToolRuntimeError extends Error {
   readonly code: ToolRuntimeErrorCode;
+  private capturedObservationStatus: ObservationCaptureStatus | undefined;
+
+  get observation_status(): ObservationCaptureStatus | undefined { return this.capturedObservationStatus; }
+
+  setObservationStatus(status: ObservationCaptureStatus): void { this.capturedObservationStatus = status; }
 
   constructor(code: ToolRuntimeErrorCode, message: string) {
     super(`[${code}] ${message}`);
@@ -222,6 +234,8 @@ export interface ToolCallEvidence {
   readonly permissions: readonly string[];
   readonly side_effects: readonly string[];
   readonly replayed: boolean;
+  /** Present only when an opt-in observation recorder was configured. */
+  readonly observation_status?: ObservationCaptureStatus;
 }
 
 export interface ToolCallResult {
@@ -265,9 +279,13 @@ export class ToolRuntime {
   private readonly tools = new Map<string, RegisteredTool>();
   private readonly replays = new Map<string, StoredReplay>();
   readonly projectId: string;
+  private readonly observationRecorder?: ObservationRecorder;
+  private readonly observationTenantId: string | undefined;
 
-  constructor(projectId: string) {
+  constructor(projectId: string, observationRecorder?: ObservationRecorder, observationTenantId?: string) {
     this.projectId = projectId;
+    if (observationRecorder !== undefined) this.observationRecorder = observationRecorder;
+    this.observationTenantId = observationTenantId;
   }
 
   /** Register one tool asset with its trusted dispatch callback. */
@@ -289,8 +307,87 @@ export class ToolRuntime {
     this.tools.set(key, { asset: toolAsset, inputSchema, outputSchema, dispatch: definition.dispatch });
   }
 
-  /** Authorize and execute one tool call; throws on every fail-closed condition. */
-  async call(request: unknown, now = new Date().toISOString()): Promise<ToolCallResult> {
+  /**
+   * Execute one tool call and optionally persist a metadata-only observation.
+   * The context is a separate trusted host argument, never a field in the
+   * untrusted request. Recorder failures are surfaced as status metadata and
+   * never cause a second dispatch.
+   */
+  async call(request: unknown, now = new Date().toISOString(), trustedContext?: EvolutionContext): Promise<ToolCallResult> {
+    if (this.observationRecorder === undefined) return this.callCore(request, now);
+    let result: ToolCallResult;
+    const callSourceIdentity = `attempt-${randomUUID()}`;
+    try {
+      result = await this.callCore(request, now);
+    } catch (error) {
+      const errorCode = error instanceof ToolRuntimeError ? error.code : 'TOOL_EXECUTION_FAILED';
+      const eventKind: Observation['event_kind'] = errorCode === 'TOOL_EXECUTION_FAILED' || errorCode === 'TOOL_OUTPUT_INVALID'
+        ? 'tool_failed'
+        : 'tool_refused';
+      let observationStatus: ObservationCaptureStatus;
+      try {
+        const requestData = toolCallRequestSchema.safeParse(request);
+        observationStatus = await this.captureToolObservation(trustedContext, eventKind, now, {
+          error_code: errorCode,
+          ...(requestData.success ? { tool_id: requestData.data.tool_id, ...(requestData.data.version === undefined ? {} : { version: requestData.data.version }) } : {}),
+        }, callSourceIdentity);
+      } catch {
+        observationStatus = { status: 'failed', code: 'JOURNAL_IO' };
+      }
+      if (error instanceof ToolRuntimeError) error.setObservationStatus(observationStatus);
+      throw error;
+    }
+    if (result.evidence.replayed) {
+      return { ...result, evidence: { ...result.evidence, observation_status: { status: 'not_collected', code: 'REPLAYED' } } };
+    }
+    let observationStatus: ObservationCaptureStatus;
+    try {
+      observationStatus = await this.captureToolObservation(trustedContext, 'tool_succeeded', now, {
+        tool_id: result.tool_id,
+        version: result.version,
+        content_digest: result.evidence.content_digest,
+        input_digest: result.evidence.input_digest,
+        output_digest: result.evidence.output_digest,
+      }, callSourceIdentity);
+    } catch {
+      observationStatus = { status: 'failed', code: 'JOURNAL_IO' };
+    }
+    return { ...result, evidence: { ...result.evidence, observation_status: observationStatus } };
+  }
+
+  private async captureToolObservation(
+    contextInput: EvolutionContext | undefined,
+    eventKind: Observation['event_kind'],
+    now: string,
+    metadata: Record<string, unknown>,
+    callSourceIdentity: string,
+  ): Promise<ObservationCaptureStatus> {
+    const recorder = this.observationRecorder;
+    if (recorder === undefined) return { status: 'not_collected', code: 'CONTEXT_INVALID' };
+    if (contextInput === undefined || this.observationTenantId === undefined) return { status: 'not_collected', code: 'CONTEXT_INVALID' };
+    let context: EvolutionContext;
+    try { context = validateEvolutionContext(contextInput); }
+    catch { return { status: 'not_collected', code: 'CONTEXT_INVALID' }; }
+    if (context.project_id !== this.projectId || context.tenant_id !== this.observationTenantId
+      || (typeof metadata.version === 'string' && metadata.version !== context.tool_version)) {
+      return { status: 'not_collected', code: 'CONTEXT_MISMATCH' };
+    }
+    const at = Date.parse(now);
+    if (!Number.isFinite(at)) return { status: 'not_collected', code: 'CONTEXT_INVALID' };
+    const sourceDigest = sha256Hex(canonicalJson({ event_kind: eventKind, metadata }));
+    const sourceId = `tool-${sha256Hex(canonicalJson([context.correlation_id, callSourceIdentity, eventKind, sourceDigest]))}`;
+    const observation: Observation = {
+      observation_id: observationIdForSource(sourceId),
+      context_digest: context.context_digest,
+      recorded_at: new Date(at).toISOString(),
+      event_kind: eventKind,
+      source_ref: { source_id: sourceId, source_digest: sourceDigest },
+    };
+    try { return await recorder.record({ context, observation }); }
+    catch { return { status: 'failed', code: 'JOURNAL_IO' }; }
+  }
+
+  private async callCore(request: unknown, now: string): Promise<ToolCallResult> {
     const parsed = toolCallRequestSchema.safeParse(request);
     if (!parsed.success) {
       const detail = parsed.error.issues.map(issue => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ');
@@ -394,6 +491,6 @@ export class ToolRuntime {
 }
 
 /** Factory: a trusted runtime bound to one project scope. */
-export function createToolRuntime(projectId: string): ToolRuntime {
-  return new ToolRuntime(projectId);
+export function createToolRuntime(projectId: string, observationRecorder?: ObservationRecorder, observationTenantId?: string): ToolRuntime {
+  return new ToolRuntime(projectId, observationRecorder, observationTenantId);
 }

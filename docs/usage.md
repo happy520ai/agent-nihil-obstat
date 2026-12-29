@@ -256,6 +256,12 @@ node scripts/orchestration/memory-candidate-review.ts \
 
 做效率对照时固定同一任务集、计划版本、预算和验收条件；分别报告实际观测值、模拟值与缺失值，不把缺失当成零。至少同时看单位验收产出的成本、失败/返工与恢复、人工介入，以及 Gate 质量结果。只有在同等质量下减少模型消耗和人工排障、并且产物能凭 checkpoint 与来源证据复现，才算真实提效。当前 M29 是确定性本地评测，真实宿主派发与人工注意力指标仍属未验证；M30 Dashboard 遥测仅覆盖其自身资源读取，不是宿主完整 APM。
 
+### M45 / T-298 本地 Evolution Pilot
+
+在仓库根目录运行 `node scripts/bench/evolution-pilot.ts`，从标准输出读取本次 JSON。对照[合成试点存档](evidence/m45-pilot.json)时，运行 `node --test test/integration/evolution-pilot.test.ts` 检查事件、回放和回滚链。两个命令都不会覆盖存档。可信上下文、验证器配置、停机与清理步骤见[试点运维说明](evolution.md)。
+
+该试点只注册只读合成 Brief schema 校验器；合成审批不构成真实具名人工审批，preprint 或外部 benchmark 不构成 ANO 结果。未验证的宿主拦截、真实流量等能力不可据此宣称已实现，正式 ANO takeover DAG 仍为 hold。缺少实际供应商用量时，费用与 token 保持 `null`，不得按零处理或推算节省。
+
 ### 权限边界
 
 - 接管授权是项目内本地记录，不是 token：不改变 MCP 工具权限、不代批 PermissionRequest、不改宿主批准策略、不改用户级配置。
