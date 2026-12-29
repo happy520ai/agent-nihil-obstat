@@ -1,14 +1,35 @@
 # Agent Nihil Obstat (ANO)
 
-[M45 合成试点与 M46 只读影子](docs/evolution.md) 默认关闭。只有受信宿主显式接入才能观察当前项目；示例不代表生产收益，不改变工具输出、权限或验收。
-
 **Evidence-bound task and release verdicts for agent work.**
 
-> ANO v0.1.0 是公开的 pre-1.0 早期预览版：发布后可从 npm 安装，但不宣称生产级就绪或服务等级承诺。此次发布内容基于公开 main，加入 M44 Go 语言包、M45 合成回放和 M46 只读影子；**未包含 M39–M43 的独立集成分支**，不代表所有历史功能均已集成。真实项目验收、发布放行与项目接管仍彼此独立并要求对应证据和人工授权。已交付 Connect、原生任务工作流、AnchorProbe、PM 多会话 DAG 调度与 Go L0/L1 结构覆盖/原生 Go T1 证据；Connect 保留来源业务状态与历史，独立于 ANO 验收，不是双向同步。请查看交付状态与已知限制。
+> ANO v0.1.0 是公开的 pre-1.0 早期预览版。发布制品只通过 GitHub Release 分发；npm registry 尚未发布（ADR-017）。不宣称生产级就绪、服务等级承诺、真实项目切换，也不代表 M39–M43 独立集成分支已并入。
+
+## 项目看板
+
+| 项目 | 当前状态 |
+|---|---|
+| 版本 / 发布 | `0.1.0` · [GitHub Release v0.1.0](https://github.com/happy520ai/agent-nihil-obstat/releases/tag/v0.1.0) · 2026-12-29 |
+| 发布提交 | `ff8e54fb`（v0.1.0 标签目标）· 注解标签 `v0.1.0` |
+| 发布制品 | `agent-nihil-obstat-0.1.0.tgz` · 1,355,758 bytes · SHA-256 `b5fa6ae7…fee09ed` |
+| 任务 / 债务 | 304 项任务已完成 · 0 未清债务 |
+| 里程碑 | M44 Go 语言包 5/5 · M45 合成自进化 10/10 · M46 只读影子 5/5 |
+| 测试 | 3,260/3,260 通过 · 0 fail / 0 skip / 0 todo |
+| 托管 CI | 6/6 通过（Ubuntu / Windows / macOS × Node.js 22.18 / 24） |
+| MCP | 7 个工具不变 |
+| 默认关闭 | M45 合成试点 · M46 RepositoryShadow；无生产流量、在线训练或业务写入 |
+| npm | 暂缓发布；安装使用 GitHub Release tarball |
 
 ANO 的目标是：agent 可以描述工作，但任务完成和发布条件由账本、源码指纹、代码图与外部执行证据计算。最终发布批准永远属于具名的人。
 
-**停止扩展契约**：ADR-013 单独授权 M19–M22；ADR-014 独立授权 M23（仅 pytest 证据与 Python L0/L1），按 `supported-fixture-only` 收口。M22 与 M23 都已关闭，当时的停止扩展契约为：M23 为最后一个产品里程碑，此后仅允许缺陷修复、环境适配与文档更新，新里程碑需具名人工批准。后续单独授权不改变这一审批要求。M44 的 Go 证据限于已验证的仓库和夹具；M45 是合成演练，M46 只提供默认关闭的影子接口。生产发布、真实项目接管和切换均需独立证据及人工授权。
+### 0.1.0 包含什么
+
+- **M44 Go language pack**：单根 `go.mod` 的 L0/L1 结构发现、导入边与 fail-closed 原生 Go 测试证据；T1 需要 `windows/amd64`、`linux/amd64`、`darwin/arm64` 三份有效证据。
+- **M45 证据驱动自进化**：合成观察、独立归因、可反证候选、冻结回放、分层只读调权、影子路由与本地灰度回滚；仅合成数据，不改变权限或 Gate。
+- **M46 只读 RepositoryShadow**：默认关闭、显式接入、无工具派发/审批/Gate 权限；用于本仓非正文运行元数据和独立质量结果的前瞻验证。
+- **7 个 MCP 工具不变**：`brief`、`explore`、`recall`、`track`、`note`、`verify`、`audit`。
+- **发布边界**：0.1.0 未包含 M39–M43 独立集成分支；Python 仍为 fixture-only，Go 仅支持受支持的单模块布局；npm 未发布。详见[发布记录](docs/evidence/0.1.0-release.md)与[M45/M46 运行边界](docs/evolution.md)。
+
+**停止扩展契约**：ADR-013 单独授权 M19–M22；ADR-014 独立授权 M23（仅 pytest 证据与 Python L0/L1），按 `supported-fixture-only` 收口。M22 与 M23 都已关闭，当时的停止扩展契约为：M23 为最后一个产品里程碑，此后仅允许缺陷修复、环境适配与文档更新，新里程碑需具名人工批准。M44、M45、M46 均由单独授权推进，不改变这一审批要求。生产发布、真实项目接管和切换均需独立证据及人工授权。
 
 ## 环境
 
@@ -17,15 +38,15 @@ ANO 的目标是：agent 可以描述工作，但任务完成和发布条件由�
 - SQLite 使用 Node 内置 `node:sqlite`
 - 包名 `agent-nihil-obstat`；CLI 名 `ano`
 
-### 安装公开预览版（发布后）
+### 安装公开预览版（GitHub Release）
 
 ```sh
-npm install --global agent-nihil-obstat@0.1.0
+npm install --global https://github.com/happy520ai/agent-nihil-obstat/releases/download/v0.1.0/agent-nihil-obstat-0.1.0.tgz
 ano --version
 ano --help
 ```
 
-Node.js 要求为 **22.18 或更高版本**。这是 pre-1.0 早期预览：MCP 仍为七个工具，生产就绪、真实项目验收与服务等级承诺不在此版本声明范围内。
+Node.js 要求为 **22.18 或更高版本**。npm registry 尚无 `0.1.0`，不要执行 `npm install agent-nihil-obstat@0.1.0`；恢复 npm 发布需要新的具名决定（ADR-017）。这是 pre-1.0 早期预览：MCP 仍为七个工具，生产就绪、真实项目验收与服务等级承诺不在此版本声明范围内。
 
 ### 从源码构建
 
@@ -251,6 +272,9 @@ ano connect plan --root "/绝对/仓库根"   # 只读预检
 
 ## 文档
 
+- [0.1.0 发布记录](docs/evidence/0.1.0-release.md)
+- [0.1.0 迁移说明](docs/migration-0.1.0.md)
+- [M45 合成试点与 M46 只读影子](docs/evolution.md)
 - [唯一架构基线](ano-architecture-v1.0.md)
 - [超级详细执行方案](docs/execution-plan.md)
 - [决策门记录](docs/decision-gates.md)
@@ -284,6 +308,6 @@ ano connect plan --root "/绝对/仓库根"   # 只读预检
 
 ## 范围
 
-覆盖 TypeScript/JavaScript 的账本、指纹、L0/L1/L2 代码图、任务/发布裁决、合成 Memory、本地审计与 Readiness。Memory 客户端适配器必须经真实格式验证；未采样、未验证的客户端不标支持。保持 MIT 独立实现，不读取或复制 obelisk 源码，不加载宿主项目的 TypeScript。
+覆盖 Node/TypeScript 的账本、指纹、L0/L1/L2 代码图、任务/发布裁决、合成 Memory、本地审计与 Readiness；M44 增加受支持单根 `go.mod` 的 Go L0/L1 结构与 fail-closed 原生 T1 证据，Python 仍为 fixture-only 且结构开关默认关闭。Memory 客户端适配器必须经真实格式验证；未采样、未验证的客户端不标支持。保持 MIT 独立实现，不读取或复制 obelisk 源码，不加载宿主项目的 TypeScript。
 
-本项目不会自行创建远程仓库、push、publish 或采集真实会话；这些动作需要明确授权。
+本项目不会自行创建远程仓库、push、publish 或采集真实会话；这些动作需要明确授权。0.1.0 的 GitHub Release 与 npm registry 是两条独立发布路径，npm 当前未发布。
