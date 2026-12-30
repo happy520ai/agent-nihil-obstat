@@ -121,17 +121,6 @@ function assertOptionalBindingField(task: JsonRecord, field: keyof LoopForgeBind
   }
 }
 
-function assertRequiredBindingField(task: JsonRecord, field: keyof LoopForgeBinding, expected: string): void {
-  const metadata = metadataOf(task);
-  const value = metadata?.[field] ?? task[field];
-  if (value === undefined) {
-    throw new LoopForgeBindingMismatchError(`LoopForge task omitted ${field}`);
-  }
-  if (value !== expected) {
-    throw new LoopForgeBindingMismatchError(`${field} differs from the dispatch binding`);
-  }
-}
-
 function encodePromptEnvelope(binding: Omit<LoopForgePromptEnvelope, 'schema'>): string {
   const header = JSON.stringify({ schema: LOOPFORGE_API_SCHEMA, ...binding });
   return `ANO_BINDING_V1 ${header}\n${binding.prompt}`;
@@ -176,20 +165,10 @@ function stateOf(task: JsonRecord): HostExecutionObservation['state'] {
   if (status === null || !TASK_STATES.has(status)) {
     throw new LoopForgeAdapterError('LOOPFORGE_RESPONSE_INVALID', 'LoopForge task has no supported status');
   }
-  switch (status) {
-    case 'queued':
-    case 'leased':
-    case 'running':
-      return 'running';
-    case 'success':
-      return 'succeeded';
-    case 'failed':
-      return 'failed';
-    case 'canceled':
-      return 'cancelled';
-    default:
-      throw new LoopForgeAdapterError('LOOPFORGE_RESPONSE_INVALID', 'LoopForge task has no supported status');
-  }
+  if (status === 'success') return 'succeeded';
+  if (status === 'failed') return 'failed';
+  if (status === 'canceled') return 'cancelled';
+  return 'running';
 }
 
 function detailOf(task: JsonRecord): string | undefined {

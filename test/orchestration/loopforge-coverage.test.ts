@@ -14,7 +14,9 @@ import {
 import {
   createLoopForgeAcceptanceVerifier,
   createLoopForgeAcceptanceVerifierForReport,
+  createLoopForgeCapabilityEvidenceVerifier,
   LOOPFORGE_ACCEPTANCE_REPORT_SCHEMA,
+  LOOPFORGE_PROBE_ARTIFACT_SCHEMA,
 } from '../../src/orchestration/loopforge-verifiers.ts';
 import type { DagActivationEvidence, DagActivationInput } from '../../src/orchestration/dag-activation.ts';
 import type { HostDispatchCall, HostExecutionObservation, HostExecutionReceipt, HostSessionAdapter } from '../../src/orchestration/host-executor.ts';
@@ -163,6 +165,112 @@ test('DAG activation runner is explicit-only and handles static, factory and fai
   const throwing = { provider: 'loopforge', dispatch: async () => { throw new Error('dispatch failed'); }, observe: async () => { throw new Error('unused'); }, cancel: async () => { throw new Error('unused'); } } as unknown as HostSessionAdapter;
   const failed = createLoopForgeDagActivationRunner(throwing, activationRequest);
   assert.deepEqual(await failed.activate({} as DagActivationInput, activationDecision('activate')), { ok: false, detail: 'dispatch failed' });
+});
+
+test('observe maps every supported state and rejects unknown or missing states', async () => {
+  const expected: Record<string, HostExecutionObservation['state']> = {
+    queued: 'running', leased: 'running', running: 'running', success: 'succeeded', failed: 'failed', canceled: 'cancelled',
+  };
+  for (const [status, state] of Object.entries(expected)) {
+    let envelope = '';
+    const host = adapter(async (_input, init) => {
+      if (init?.method === 'POST') {
+        envelope = String(JSON.parse(String(init.body)).prompt);
+        return response(createdTask(envelope), 201);
+      }
+      return response(createdTask(envelope, { status, ...(status === 'failed' ? { error: 'failed detail' } : { result: 'ok' }) }));
+    });
+    await host.dispatch(call());
+    const observation = await host.observe('exec-1');
+    assert.equal(observation.state, state);
+    assert.equal(observation.detail, status === 'failed' ? 'failed detail' : 'ok');
+  }
+  for (const badTask of [
+    { task: { id: 'exec-1', status: 'bogus', prompt: '' } },
+    { task: { id: 'exec-1', prompt: '' } },
+  ]) {
+    let envelope = '';
+    const host = adapter(async (_input, init) => {
+      if (init?.method === 'POST') {
+        envelope = String(JSON.parse(String(init.body)).prompt);
+        return response(createdTask(envelope), 201);
+      }
+      return response({ task: { ...badTask.task, prompt: envelope } });
+    });
+    await host.dispatch(call());
+    await assert.rejects(host.observe('exec-1'), (error: unknown) => error instanceof LoopForgeAdapterError && error.code === 'LOOPFORGE_RESPONSE_INVALID');
+  }
+});
+
+test('dispatch rejects runner and optional metadata binding drift, and malformed prompt envelopes', async () => {
+  for (const task of [
+    { task: { id: 'exec-1', status: 'queued', prompt: 'ANO_BINDING_V1 bad\nx', runnerId: 'other', metadata: bindingMetadata() } },
+    { task: { id: 'exec-1', status: 'queued', prompt: 'ANO_BINDING_V1 bad\nx', metadata: { anoBinding: { ...bindingMetadata().anoBinding, taskId: 'other' } } } },
+  ]) {
+    let envelope = '';
+    const host = adapter(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      envelope = String(body.prompt);
+      return response({ task: { ...task.task, prompt: envelope } }, 201);
+    });
+    await assert.rejects(host.dispatch(call()), (error: unknown) => error instanceof LoopForgeBindingMismatchError);
+  }
+  for (const prompt of ['no newline', 'WRONG_HEADER\nbody', 'ANO_BINDING_V1 {\nbody', `ANO_BINDING_V1 ${JSON.stringify({ schema: 'wrong' })}\nbody`]) {
+    let envelope = '';
+    const host = adapter(async (_input, init) => {
+      if (init?.method === 'POST') {
+        envelope = String(JSON.parse(String(init.body)).prompt);
+        return response(createdTask(envelope), 201);
+      }
+      return response({ task: { id: 'exec-1', status: 'success', prompt } });
+    });
+    await host.dispatch(call());
+    await assert.rejects(host.observe('exec-1'), (error: unknown) => error instanceof LoopForgeBindingMismatchError);
+  }
+});
+
+test('dispatch rejects a task whose runner differs from the configured runner', async () => {
+  const host = adapter(async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return response({ task: { id: 'exec-1', status: 'queued', prompt: body.prompt, runnerId: 'other', metadata: bindingMetadata() } }, 201);
+  });
+  await assert.rejects(host.dispatch(call()), (error: unknown) => error instanceof LoopForgeBindingMismatchError);
+});
+
+test('capability evidence verifier rejects malformed artifacts and accepts array operations', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ano-loopforge-probe-coverage-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const base = {
+    schema: LOOPFORGE_PROBE_ARTIFACT_SCHEMA, status: 'success', provider: 'loopforge',
+    authorizationScope: 'management:runners', observedAt: '2026-12-19T00:00:00.000Z',
+    operations: { create: true, dispatch: { ok: true }, observe: true, cancel: { success: true }, permissionBridge: { status: 'succeeded' } },
+  };
+  const evidence = { kind: 'runtime-probe' as const, reference: 'probe.json', observedAt: base.observedAt };
+  const verifier = createLoopForgeCapabilityEvidenceVerifier({ artifactRoot: root });
+  await writeFile(join(root, 'probe.json'), JSON.stringify({ ...base, operations: [
+    { name: 'create', status: 'success' }, { name: 'dispatch', ok: true }, { name: 'observe', success: true },
+    { name: 'cancel', status: 'succeeded' }, { name: 'permissionBridge', success: true }, { invalid: true },
+  ] }));
+  assert.equal(verifier({ provider: 'loopforge', authorizationScope: 'management:runners', evidence }), true);
+  const mutations = [
+    { ...base, schema: 'wrong' },
+    { ...base, status: 'failed' },
+    { ...base, provider: 'other' },
+    { ...base, authorizationScope: 'other' },
+    { ...base, observedAt: '2026-12-19T00:01:00.000Z' },
+    { ...base, operations: { create: true } },
+    { ...base, operations: [{ name: 'create', status: 'success' }, { invalid: true }] },
+  ];
+  for (const [index, artifact] of mutations.entries()) {
+    const file = `mutation-${index}.json`;
+    await writeFile(join(root, file), JSON.stringify(artifact));
+    assert.equal(verifier({ provider: 'loopforge', authorizationScope: 'management:runners', evidence: { ...evidence, reference: file } }), false);
+  }
+  await writeFile(join(root, 'broken.json'), '{');
+  assert.equal(verifier({ provider: 'loopforge', authorizationScope: 'management:runners', evidence: { ...evidence, reference: 'broken.json' } }), false);
+  assert.equal(verifier({ provider: 'loopforge', authorizationScope: 'management:runners', evidence: { ...evidence, reference: 'missing.json' } }), false);
+  const missingRoot = createLoopForgeCapabilityEvidenceVerifier({ artifactRoot: join(root, 'missing-root') });
+  assert.equal(missingRoot({ provider: 'loopforge', authorizationScope: 'management:runners', evidence }), false);
 });
 
 test('acceptance verifier rejects every broken binding and accepts the matching report', async (t) => {
