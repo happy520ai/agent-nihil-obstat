@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "milestone": "M46",
+  "description": "Administrator-authorized, repository-local evidence and shadow evaluation only. The adapters consume frozen interfaces independently. T-303 requires the merged-tree results of all four work orders. No production route, live user content, external send, write, release or cutover.",
+  "tasks": {
+    "T-299": { "depends_on": [] },
+    "T-300": { "depends_on": [] },
+    "T-301": { "depends_on": [] },
+    "T-302": { "depends_on": [] },
+    "T-303": { "depends_on": ["T-299", "T-300", "T-301", "T-302"] }
+  },
+  "task_specs": [
+    { "id": "T-299", "blocked_by": [] },
+    { "id": "T-300", "blocked_by": [] },
+    { "id": "T-301", "blocked_by": [] },
+    { "id": "T-302", "blocked_by": [] },
+    { "id": "T-303", "blocked_by": [] }
+  ],
+  "execution_policy": { "open_now": ["T-299", "T-300", "T-301", "T-302"], "never_auto_start": [] }
+}
