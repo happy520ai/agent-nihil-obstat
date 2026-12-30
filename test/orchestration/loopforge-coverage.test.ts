@@ -82,6 +82,21 @@ test('dispatch handles a nested task with metadata binding and observes success/
   });
 });
 
+test('dispatch accepts direct anoBinding and binding metadata variants', async () => {
+  for (const field of ['anoBinding', 'binding'] as const) {
+    const host = adapter(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return response({ task: { id: 'exec-1', status: 'queued', prompt: body.prompt, [field]: bindingMetadata().anoBinding } }, 201);
+    });
+    assert.equal((await host.dispatch(call())).executionId, 'exec-1');
+  }
+  const opaque = adapter(async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return response({ task: { id: 'exec-1', status: 'queued', prompt: body.prompt, metadata: 'not-an-object' } }, 201);
+  });
+  assert.equal((await opaque.dispatch(call())).executionId, 'exec-1');
+});
+
 test('dispatch maps invalid, missing, and malformed responses to stable errors', async () => {
   const cases: Array<[typeof fetch, string]> = [
     [async () => response('[]'), 'LOOPFORGE_RESPONSE_INVALID'],
