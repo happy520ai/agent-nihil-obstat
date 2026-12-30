@@ -1,0 +1,1261 @@
+{
+  "schema": "ano.t271-brief-acceptance/2",
+  "generated_at": "2026-12-17T12:19:22.020Z",
+  "root": "D:\\电商表格工具",
+  "node": "v24.14.0",
+  "budget_ms": 500,
+  "measurement": "Full brief() plus JSON serialization; phase spans overlap by design; imports are outside timing; no capability roots or memory-context expansion requested",
+  "latency_ms": {
+    "cold_first": 611.63,
+    "warm_count": 5,
+    "warm_p50": 509.24,
+    "warm_p95": 578.9,
+    "warm_p99": 578.9,
+    "warm_max": 578.9,
+    "summed_phase_span_ms_call_0": 2632.6,
+    "phase_union_ms_call_0": 586.3
+  },
+  "phase_timings": [
+    {
+      "phase": "background-readings-started",
+      "count": 6,
+      "p50_ms": 0.01,
+      "p95_ms": 0.01,
+      "p99_ms": 0.01,
+      "max_ms": 0.01,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "brief-byte-budget",
+      "count": 6,
+      "p50_ms": 7.76,
+      "p95_ms": 8.38,
+      "p99_ms": 8.38,
+      "max_ms": 8.38,
+      "overlapped_call_count": 0
+    },
+    {
+      "phase": "brief-task-prioritization",
+      "count": 6,
+      "p50_ms": 0.01,
+      "p95_ms": 0.07,
+      "p99_ms": 0.07,
+      "max_ms": 0.07,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "connect-blob-lstat-read-hash",
+      "count": 6,
+      "p50_ms": 336.14,
+      "p95_ms": 429.58,
+      "p99_ms": 429.58,
+      "max_ms": 429.58,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "connect-brief-verification",
+      "count": 6,
+      "p50_ms": 470.28,
+      "p95_ms": 532.02,
+      "p99_ms": 532.02,
+      "max_ms": 532.02,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "connect-current-manifest-read",
+      "count": 6,
+      "p50_ms": 3.93,
+      "p95_ms": 4.68,
+      "p99_ms": 4.68,
+      "max_ms": 4.68,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "connect-current-pointer-read",
+      "count": 6,
+      "p50_ms": 0.42,
+      "p95_ms": 1.15,
+      "p99_ms": 1.15,
+      "max_ms": 1.15,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "connect-result-join-and-projection",
+      "count": 6,
+      "p50_ms": 78.02,
+      "p95_ms": 91.11,
+      "p99_ms": 91.11,
+      "max_ms": 91.11,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "connect-snapshot-and-blobs",
+      "count": 6,
+      "p50_ms": 426.54,
+      "p95_ms": 507.79,
+      "p99_ms": 507.79,
+      "max_ms": 507.79,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "connect-snapshot-read-hash-parse",
+      "count": 6,
+      "p50_ms": 93.31,
+      "p95_ms": 130.1,
+      "p99_ms": 130.1,
+      "max_ms": 130.1,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "connect-summary-projection",
+      "count": 6,
+      "p50_ms": 0.36,
+      "p95_ms": 0.5,
+      "p99_ms": 0.5,
+      "max_ms": 0.5,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "git-touched",
+      "count": 6,
+      "p50_ms": 205.06,
+      "p95_ms": 261.02,
+      "p99_ms": 261.02,
+      "max_ms": 261.02,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "graph-ensure-fresh",
+      "count": 6,
+      "p50_ms": 0.25,
+      "p95_ms": 0.53,
+      "p99_ms": 0.53,
+      "max_ms": 0.53,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "graph-facts-and-anchor-index",
+      "count": 6,
+      "p50_ms": 6.67,
+      "p95_ms": 9.13,
+      "p99_ms": 9.13,
+      "max_ms": 9.13,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "graph-open",
+      "count": 6,
+      "p50_ms": 343.06,
+      "p95_ms": 407.39,
+      "p99_ms": 407.39,
+      "max_ms": 407.39,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "ledger-brief-task-projection",
+      "count": 6,
+      "p50_ms": 19.42,
+      "p95_ms": 21.5,
+      "p99_ms": 21.5,
+      "max_ms": 21.5,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "ledger-notes-read",
+      "count": 6,
+      "p50_ms": 2.21,
+      "p95_ms": 2.57,
+      "p99_ms": 2.57,
+      "max_ms": 2.57,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "ledger-open-verification",
+      "count": 6,
+      "p50_ms": 206.82,
+      "p95_ms": 309.12,
+      "p99_ms": 309.12,
+      "max_ms": 309.12,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "memory-and-session-projection",
+      "count": 6,
+      "p50_ms": 9.23,
+      "p95_ms": 17.51,
+      "p99_ms": 17.51,
+      "max_ms": 17.51,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "note-payload-projection",
+      "count": 6,
+      "p50_ms": 0.03,
+      "p95_ms": 0.08,
+      "p99_ms": 0.08,
+      "max_ms": 0.08,
+      "overlapped_call_count": 6
+    },
+    {
+      "phase": "project-context-scan",
+      "count": 6,
+      "p50_ms": 34.85,
+      "p95_ms": 46.98,
+      "p99_ms": 46.98,
+      "max_ms": 46.98,
+      "overlapped_call_count": 0
+    }
+  ],
+  "phase_trace": [
+    {
+      "call": 0,
+      "phase": "project-context-scan",
+      "offset_ms": 0.47,
+      "call_total_ms": 611.63,
+      "duration_ms": 46.98
+    },
+    {
+      "call": 0,
+      "phase": "background-readings-started",
+      "offset_ms": 73.83,
+      "call_total_ms": 611.63,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 0,
+      "phase": "connect-current-pointer-read",
+      "offset_ms": 87,
+      "call_total_ms": 611.63,
+      "duration_ms": 1.15
+    },
+    {
+      "call": 0,
+      "phase": "connect-current-manifest-read",
+      "offset_ms": 88.17,
+      "call_total_ms": 611.63,
+      "duration_ms": 3.99
+    },
+    {
+      "call": 0,
+      "phase": "connect-snapshot-read-hash-parse",
+      "offset_ms": 93.28,
+      "call_total_ms": 611.63,
+      "duration_ms": 78.12
+    },
+    {
+      "call": 0,
+      "phase": "git-touched",
+      "offset_ms": 70.75,
+      "call_total_ms": 611.63,
+      "duration_ms": 201.17
+    },
+    {
+      "call": 0,
+      "phase": "ledger-open-verification",
+      "offset_ms": 73.85,
+      "call_total_ms": 611.63,
+      "duration_ms": 309.12
+    },
+    {
+      "call": 0,
+      "phase": "graph-open",
+      "offset_ms": 70.5,
+      "call_total_ms": 611.63,
+      "duration_ms": 389.93
+    },
+    {
+      "call": 0,
+      "phase": "graph-ensure-fresh",
+      "offset_ms": 460.45,
+      "call_total_ms": 611.63,
+      "duration_ms": 0.53
+    },
+    {
+      "call": 0,
+      "phase": "graph-facts-and-anchor-index",
+      "offset_ms": 461.03,
+      "call_total_ms": 611.63,
+      "duration_ms": 6.75
+    },
+    {
+      "call": 0,
+      "phase": "ledger-notes-read",
+      "offset_ms": 467.79,
+      "call_total_ms": 611.63,
+      "duration_ms": 2.45
+    },
+    {
+      "call": 0,
+      "phase": "note-payload-projection",
+      "offset_ms": 470.25,
+      "call_total_ms": 611.63,
+      "duration_ms": 0.08
+    },
+    {
+      "call": 0,
+      "phase": "ledger-brief-task-projection",
+      "offset_ms": 470.33,
+      "call_total_ms": 611.63,
+      "duration_ms": 21.48
+    },
+    {
+      "call": 0,
+      "phase": "brief-task-prioritization",
+      "offset_ms": 491.82,
+      "call_total_ms": 611.63,
+      "duration_ms": 0.07
+    },
+    {
+      "call": 0,
+      "phase": "memory-and-session-projection",
+      "offset_ms": 491.9,
+      "call_total_ms": 611.63,
+      "duration_ms": 17.51
+    },
+    {
+      "call": 0,
+      "phase": "connect-blob-lstat-read-hash",
+      "offset_ms": 171.42,
+      "call_total_ms": 611.63,
+      "duration_ms": 429.58
+    },
+    {
+      "call": 0,
+      "phase": "connect-snapshot-and-blobs",
+      "offset_ms": 93.22,
+      "call_total_ms": 611.63,
+      "duration_ms": 507.79
+    },
+    {
+      "call": 0,
+      "phase": "connect-summary-projection",
+      "offset_ms": 601.03,
+      "call_total_ms": 611.63,
+      "duration_ms": 0.5
+    },
+    {
+      "call": 0,
+      "phase": "connect-brief-verification",
+      "offset_ms": 73.47,
+      "call_total_ms": 611.63,
+      "duration_ms": 528.46
+    },
+    {
+      "call": 0,
+      "phase": "connect-result-join-and-projection",
+      "offset_ms": 522.9,
+      "call_total_ms": 611.63,
+      "duration_ms": 79.1
+    },
+    {
+      "call": 0,
+      "phase": "brief-byte-budget",
+      "offset_ms": 602.05,
+      "call_total_ms": 611.63,
+      "duration_ms": 7.82
+    },
+    {
+      "call": 1,
+      "phase": "project-context-scan",
+      "offset_ms": 0.01,
+      "call_total_ms": 509.24,
+      "duration_ms": 27.18
+    },
+    {
+      "call": 1,
+      "phase": "background-readings-started",
+      "offset_ms": 29.31,
+      "call_total_ms": 509.24,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 1,
+      "phase": "connect-current-pointer-read",
+      "offset_ms": 66.64,
+      "call_total_ms": 509.24,
+      "duration_ms": 0.42
+    },
+    {
+      "call": 1,
+      "phase": "connect-current-manifest-read",
+      "offset_ms": 67.07,
+      "call_total_ms": 509.24,
+      "duration_ms": 4.68
+    },
+    {
+      "call": 1,
+      "phase": "connect-snapshot-read-hash-parse",
+      "offset_ms": 72.24,
+      "call_total_ms": 509.24,
+      "duration_ms": 90.36
+    },
+    {
+      "call": 1,
+      "phase": "git-touched",
+      "offset_ms": 27.28,
+      "call_total_ms": 509.24,
+      "duration_ms": 198.84
+    },
+    {
+      "call": 1,
+      "phase": "ledger-open-verification",
+      "offset_ms": 29.32,
+      "call_total_ms": 509.24,
+      "duration_ms": 197.9
+    },
+    {
+      "call": 1,
+      "phase": "graph-open",
+      "offset_ms": 27.26,
+      "call_total_ms": 509.24,
+      "duration_ms": 343.06
+    },
+    {
+      "call": 1,
+      "phase": "graph-ensure-fresh",
+      "offset_ms": 370.33,
+      "call_total_ms": 509.24,
+      "duration_ms": 0.25
+    },
+    {
+      "call": 1,
+      "phase": "graph-facts-and-anchor-index",
+      "offset_ms": 370.59,
+      "call_total_ms": 509.24,
+      "duration_ms": 6.61
+    },
+    {
+      "call": 1,
+      "phase": "ledger-notes-read",
+      "offset_ms": 377.21,
+      "call_total_ms": 509.24,
+      "duration_ms": 2.21
+    },
+    {
+      "call": 1,
+      "phase": "note-payload-projection",
+      "offset_ms": 379.43,
+      "call_total_ms": 509.24,
+      "duration_ms": 0.03
+    },
+    {
+      "call": 1,
+      "phase": "ledger-brief-task-projection",
+      "offset_ms": 379.46,
+      "call_total_ms": 509.24,
+      "duration_ms": 21.5
+    },
+    {
+      "call": 1,
+      "phase": "brief-task-prioritization",
+      "offset_ms": 400.97,
+      "call_total_ms": 509.24,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 1,
+      "phase": "memory-and-session-projection",
+      "offset_ms": 400.98,
+      "call_total_ms": 509.24,
+      "duration_ms": 9.3
+    },
+    {
+      "call": 1,
+      "phase": "connect-blob-lstat-read-hash",
+      "offset_ms": 162.62,
+      "call_total_ms": 509.24,
+      "duration_ms": 336.14
+    },
+    {
+      "call": 1,
+      "phase": "connect-snapshot-and-blobs",
+      "offset_ms": 72.24,
+      "call_total_ms": 509.24,
+      "duration_ms": 426.54
+    },
+    {
+      "call": 1,
+      "phase": "connect-summary-projection",
+      "offset_ms": 498.81,
+      "call_total_ms": 509.24,
+      "duration_ms": 0.36
+    },
+    {
+      "call": 1,
+      "phase": "connect-brief-verification",
+      "offset_ms": 29.25,
+      "call_total_ms": 509.24,
+      "duration_ms": 470.28
+    },
+    {
+      "call": 1,
+      "phase": "connect-result-join-and-projection",
+      "offset_ms": 421.53,
+      "call_total_ms": 509.24,
+      "duration_ms": 78.02
+    },
+    {
+      "call": 1,
+      "phase": "brief-byte-budget",
+      "offset_ms": 499.59,
+      "call_total_ms": 509.24,
+      "duration_ms": 8.38
+    },
+    {
+      "call": 2,
+      "phase": "project-context-scan",
+      "offset_ms": 0.01,
+      "call_total_ms": 509.1,
+      "duration_ms": 37.43
+    },
+    {
+      "call": 2,
+      "phase": "background-readings-started",
+      "offset_ms": 40,
+      "call_total_ms": 509.1,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 2,
+      "phase": "connect-current-pointer-read",
+      "offset_ms": 76.95,
+      "call_total_ms": 509.1,
+      "duration_ms": 0.61
+    },
+    {
+      "call": 2,
+      "phase": "connect-current-manifest-read",
+      "offset_ms": 77.57,
+      "call_total_ms": 509.1,
+      "duration_ms": 4.2
+    },
+    {
+      "call": 2,
+      "phase": "connect-snapshot-read-hash-parse",
+      "offset_ms": 82.28,
+      "call_total_ms": 509.1,
+      "duration_ms": 93.31
+    },
+    {
+      "call": 2,
+      "phase": "git-touched",
+      "offset_ms": 37.53,
+      "call_total_ms": 509.1,
+      "duration_ms": 205.34
+    },
+    {
+      "call": 2,
+      "phase": "ledger-open-verification",
+      "offset_ms": 40.01,
+      "call_total_ms": 509.1,
+      "duration_ms": 206.82
+    },
+    {
+      "call": 2,
+      "phase": "graph-open",
+      "offset_ms": 37.51,
+      "call_total_ms": 509.1,
+      "duration_ms": 341.01
+    },
+    {
+      "call": 2,
+      "phase": "graph-ensure-fresh",
+      "offset_ms": 378.53,
+      "call_total_ms": 509.1,
+      "duration_ms": 0.25
+    },
+    {
+      "call": 2,
+      "phase": "graph-facts-and-anchor-index",
+      "offset_ms": 378.78,
+      "call_total_ms": 509.1,
+      "duration_ms": 6.22
+    },
+    {
+      "call": 2,
+      "phase": "ledger-notes-read",
+      "offset_ms": 385.01,
+      "call_total_ms": 509.1,
+      "duration_ms": 2.05
+    },
+    {
+      "call": 2,
+      "phase": "note-payload-projection",
+      "offset_ms": 387.06,
+      "call_total_ms": 509.1,
+      "duration_ms": 0.03
+    },
+    {
+      "call": 2,
+      "phase": "ledger-brief-task-projection",
+      "offset_ms": 387.09,
+      "call_total_ms": 509.1,
+      "duration_ms": 18.98
+    },
+    {
+      "call": 2,
+      "phase": "brief-task-prioritization",
+      "offset_ms": 406.08,
+      "call_total_ms": 509.1,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 2,
+      "phase": "memory-and-session-projection",
+      "offset_ms": 406.09,
+      "call_total_ms": 509.1,
+      "duration_ms": 8.91
+    },
+    {
+      "call": 2,
+      "phase": "connect-blob-lstat-read-hash",
+      "offset_ms": 175.6,
+      "call_total_ms": 509.1,
+      "duration_ms": 323.77
+    },
+    {
+      "call": 2,
+      "phase": "connect-snapshot-and-blobs",
+      "offset_ms": 82.28,
+      "call_total_ms": 509.1,
+      "duration_ms": 417.11
+    },
+    {
+      "call": 2,
+      "phase": "connect-summary-projection",
+      "offset_ms": 499.41,
+      "call_total_ms": 509.1,
+      "duration_ms": 0.26
+    },
+    {
+      "call": 2,
+      "phase": "connect-brief-verification",
+      "offset_ms": 39.93,
+      "call_total_ms": 509.1,
+      "duration_ms": 460.06
+    },
+    {
+      "call": 2,
+      "phase": "connect-result-join-and-projection",
+      "offset_ms": 424.06,
+      "call_total_ms": 509.1,
+      "duration_ms": 75.95
+    },
+    {
+      "call": 2,
+      "phase": "brief-byte-budget",
+      "offset_ms": 500.03,
+      "call_total_ms": 509.1,
+      "duration_ms": 8.14
+    },
+    {
+      "call": 3,
+      "phase": "project-context-scan",
+      "offset_ms": 0.01,
+      "call_total_ms": 508.51,
+      "duration_ms": 34.85
+    },
+    {
+      "call": 3,
+      "phase": "background-readings-started",
+      "offset_ms": 37.18,
+      "call_total_ms": 508.51,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 3,
+      "phase": "connect-current-pointer-read",
+      "offset_ms": 73.76,
+      "call_total_ms": 508.51,
+      "duration_ms": 0.43
+    },
+    {
+      "call": 3,
+      "phase": "connect-current-manifest-read",
+      "offset_ms": 74.19,
+      "call_total_ms": 508.51,
+      "duration_ms": 3.89
+    },
+    {
+      "call": 3,
+      "phase": "connect-snapshot-read-hash-parse",
+      "offset_ms": 78.61,
+      "call_total_ms": 508.51,
+      "duration_ms": 94.09
+    },
+    {
+      "call": 3,
+      "phase": "git-touched",
+      "offset_ms": 34.96,
+      "call_total_ms": 508.51,
+      "duration_ms": 205.06
+    },
+    {
+      "call": 3,
+      "phase": "ledger-open-verification",
+      "offset_ms": 37.19,
+      "call_total_ms": 508.51,
+      "duration_ms": 204.62
+    },
+    {
+      "call": 3,
+      "phase": "graph-open",
+      "offset_ms": 34.93,
+      "call_total_ms": 508.51,
+      "duration_ms": 339.84
+    },
+    {
+      "call": 3,
+      "phase": "graph-ensure-fresh",
+      "offset_ms": 374.78,
+      "call_total_ms": 508.51,
+      "duration_ms": 0.23
+    },
+    {
+      "call": 3,
+      "phase": "graph-facts-and-anchor-index",
+      "offset_ms": 375.02,
+      "call_total_ms": 508.51,
+      "duration_ms": 6.67
+    },
+    {
+      "call": 3,
+      "phase": "ledger-notes-read",
+      "offset_ms": 381.69,
+      "call_total_ms": 508.51,
+      "duration_ms": 2.57
+    },
+    {
+      "call": 3,
+      "phase": "note-payload-projection",
+      "offset_ms": 384.27,
+      "call_total_ms": 508.51,
+      "duration_ms": 0.03
+    },
+    {
+      "call": 3,
+      "phase": "ledger-brief-task-projection",
+      "offset_ms": 384.3,
+      "call_total_ms": 508.51,
+      "duration_ms": 18.44
+    },
+    {
+      "call": 3,
+      "phase": "brief-task-prioritization",
+      "offset_ms": 402.75,
+      "call_total_ms": 508.51,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 3,
+      "phase": "memory-and-session-projection",
+      "offset_ms": 402.76,
+      "call_total_ms": 508.51,
+      "duration_ms": 8.8
+    },
+    {
+      "call": 3,
+      "phase": "connect-blob-lstat-read-hash",
+      "offset_ms": 172.71,
+      "call_total_ms": 508.51,
+      "duration_ms": 326.69
+    },
+    {
+      "call": 3,
+      "phase": "connect-snapshot-and-blobs",
+      "offset_ms": 78.6,
+      "call_total_ms": 508.51,
+      "duration_ms": 420.81
+    },
+    {
+      "call": 3,
+      "phase": "connect-summary-projection",
+      "offset_ms": 499.44,
+      "call_total_ms": 508.51,
+      "duration_ms": 0.41
+    },
+    {
+      "call": 3,
+      "phase": "connect-brief-verification",
+      "offset_ms": 37.13,
+      "call_total_ms": 508.51,
+      "duration_ms": 463.08
+    },
+    {
+      "call": 3,
+      "phase": "connect-result-join-and-projection",
+      "offset_ms": 420.94,
+      "call_total_ms": 508.51,
+      "duration_ms": 79.3
+    },
+    {
+      "call": 3,
+      "phase": "brief-byte-budget",
+      "offset_ms": 500.26,
+      "call_total_ms": 508.51,
+      "duration_ms": 7.25
+    },
+    {
+      "call": 4,
+      "phase": "project-context-scan",
+      "offset_ms": 0.01,
+      "call_total_ms": 578.9,
+      "duration_ms": 35.57
+    },
+    {
+      "call": 4,
+      "phase": "background-readings-started",
+      "offset_ms": 38.23,
+      "call_total_ms": 578.9,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 4,
+      "phase": "connect-current-pointer-read",
+      "offset_ms": 76.44,
+      "call_total_ms": 578.9,
+      "duration_ms": 0.41
+    },
+    {
+      "call": 4,
+      "phase": "connect-current-manifest-read",
+      "offset_ms": 76.86,
+      "call_total_ms": 578.9,
+      "duration_ms": 3.7
+    },
+    {
+      "call": 4,
+      "phase": "connect-snapshot-read-hash-parse",
+      "offset_ms": 81.01,
+      "call_total_ms": 578.9,
+      "duration_ms": 130.1
+    },
+    {
+      "call": 4,
+      "phase": "ledger-open-verification",
+      "offset_ms": 38.25,
+      "call_total_ms": 578.9,
+      "duration_ms": 248.39
+    },
+    {
+      "call": 4,
+      "phase": "git-touched",
+      "offset_ms": 35.69,
+      "call_total_ms": 578.9,
+      "duration_ms": 261.02
+    },
+    {
+      "call": 4,
+      "phase": "graph-open",
+      "offset_ms": 35.67,
+      "call_total_ms": 578.9,
+      "duration_ms": 407.39
+    },
+    {
+      "call": 4,
+      "phase": "graph-ensure-fresh",
+      "offset_ms": 443.07,
+      "call_total_ms": 578.9,
+      "duration_ms": 0.23
+    },
+    {
+      "call": 4,
+      "phase": "graph-facts-and-anchor-index",
+      "offset_ms": 443.3,
+      "call_total_ms": 578.9,
+      "duration_ms": 6.73
+    },
+    {
+      "call": 4,
+      "phase": "ledger-notes-read",
+      "offset_ms": 450.04,
+      "call_total_ms": 578.9,
+      "duration_ms": 1.99
+    },
+    {
+      "call": 4,
+      "phase": "note-payload-projection",
+      "offset_ms": 452.03,
+      "call_total_ms": 578.9,
+      "duration_ms": 0.03
+    },
+    {
+      "call": 4,
+      "phase": "ledger-brief-task-projection",
+      "offset_ms": 452.06,
+      "call_total_ms": 578.9,
+      "duration_ms": 19.64
+    },
+    {
+      "call": 4,
+      "phase": "brief-task-prioritization",
+      "offset_ms": 471.71,
+      "call_total_ms": 578.9,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 4,
+      "phase": "memory-and-session-projection",
+      "offset_ms": 471.72,
+      "call_total_ms": 578.9,
+      "duration_ms": 10.03
+    },
+    {
+      "call": 4,
+      "phase": "connect-blob-lstat-read-hash",
+      "offset_ms": 211.12,
+      "call_total_ms": 578.9,
+      "duration_ms": 358.3
+    },
+    {
+      "call": 4,
+      "phase": "connect-snapshot-and-blobs",
+      "offset_ms": 81,
+      "call_total_ms": 578.9,
+      "duration_ms": 488.43
+    },
+    {
+      "call": 4,
+      "phase": "connect-summary-projection",
+      "offset_ms": 569.45,
+      "call_total_ms": 578.9,
+      "duration_ms": 0.3
+    },
+    {
+      "call": 4,
+      "phase": "connect-brief-verification",
+      "offset_ms": 38.13,
+      "call_total_ms": 578.9,
+      "duration_ms": 532.02
+    },
+    {
+      "call": 4,
+      "phase": "connect-result-join-and-projection",
+      "offset_ms": 492.34,
+      "call_total_ms": 578.9,
+      "duration_ms": 77.83
+    },
+    {
+      "call": 4,
+      "phase": "brief-byte-budget",
+      "offset_ms": 570.21,
+      "call_total_ms": 578.9,
+      "duration_ms": 7.76
+    },
+    {
+      "call": 5,
+      "phase": "project-context-scan",
+      "offset_ms": 0.01,
+      "call_total_ms": 551.05,
+      "duration_ms": 25.26
+    },
+    {
+      "call": 5,
+      "phase": "background-readings-started",
+      "offset_ms": 27.78,
+      "call_total_ms": 551.05,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 5,
+      "phase": "connect-current-pointer-read",
+      "offset_ms": 63.48,
+      "call_total_ms": 551.05,
+      "duration_ms": 0.42
+    },
+    {
+      "call": 5,
+      "phase": "connect-current-manifest-read",
+      "offset_ms": 63.91,
+      "call_total_ms": 551.05,
+      "duration_ms": 3.93
+    },
+    {
+      "call": 5,
+      "phase": "connect-snapshot-read-hash-parse",
+      "offset_ms": 68.34,
+      "call_total_ms": 551.05,
+      "duration_ms": 118.8
+    },
+    {
+      "call": 5,
+      "phase": "ledger-open-verification",
+      "offset_ms": 27.79,
+      "call_total_ms": 551.05,
+      "duration_ms": 214.74
+    },
+    {
+      "call": 5,
+      "phase": "git-touched",
+      "offset_ms": 25.41,
+      "call_total_ms": 551.05,
+      "duration_ms": 222.66
+    },
+    {
+      "call": 5,
+      "phase": "graph-open",
+      "offset_ms": 25.37,
+      "call_total_ms": 551.05,
+      "duration_ms": 374.28
+    },
+    {
+      "call": 5,
+      "phase": "graph-ensure-fresh",
+      "offset_ms": 399.66,
+      "call_total_ms": 551.05,
+      "duration_ms": 0.26
+    },
+    {
+      "call": 5,
+      "phase": "graph-facts-and-anchor-index",
+      "offset_ms": 399.93,
+      "call_total_ms": 551.05,
+      "duration_ms": 9.13
+    },
+    {
+      "call": 5,
+      "phase": "ledger-notes-read",
+      "offset_ms": 409.06,
+      "call_total_ms": 551.05,
+      "duration_ms": 2.36
+    },
+    {
+      "call": 5,
+      "phase": "note-payload-projection",
+      "offset_ms": 411.42,
+      "call_total_ms": 551.05,
+      "duration_ms": 0.03
+    },
+    {
+      "call": 5,
+      "phase": "ledger-brief-task-projection",
+      "offset_ms": 411.45,
+      "call_total_ms": 551.05,
+      "duration_ms": 19.42
+    },
+    {
+      "call": 5,
+      "phase": "brief-task-prioritization",
+      "offset_ms": 430.88,
+      "call_total_ms": 551.05,
+      "duration_ms": 0.01
+    },
+    {
+      "call": 5,
+      "phase": "memory-and-session-projection",
+      "offset_ms": 430.89,
+      "call_total_ms": 551.05,
+      "duration_ms": 9.23
+    },
+    {
+      "call": 5,
+      "phase": "connect-blob-lstat-read-hash",
+      "offset_ms": 187.15,
+      "call_total_ms": 551.05,
+      "duration_ms": 353.23
+    },
+    {
+      "call": 5,
+      "phase": "connect-snapshot-and-blobs",
+      "offset_ms": 68.33,
+      "call_total_ms": 551.05,
+      "duration_ms": 472.04
+    },
+    {
+      "call": 5,
+      "phase": "connect-summary-projection",
+      "offset_ms": 540.4,
+      "call_total_ms": 551.05,
+      "duration_ms": 0.39
+    },
+    {
+      "call": 5,
+      "phase": "connect-brief-verification",
+      "offset_ms": 27.72,
+      "call_total_ms": 551.05,
+      "duration_ms": 513.45
+    },
+    {
+      "call": 5,
+      "phase": "connect-result-join-and-projection",
+      "offset_ms": 450.09,
+      "call_total_ms": 551.05,
+      "duration_ms": 91.11
+    },
+    {
+      "call": 5,
+      "phase": "brief-byte-budget",
+      "offset_ms": 541.23,
+      "call_total_ms": 551.05,
+      "duration_ms": 7.72
+    }
+  ],
+  "cold_first_under_budget": false,
+  "cold_first_five_under_budget": false,
+  "warm_five_under_budget": false,
+  "all_complete": true,
+  "samples": [
+    {
+      "call": 0,
+      "mode": "cold-process-first-call",
+      "ms": 611.63,
+      "brief_ms": 611.09,
+      "serialize_ms": 0.53,
+      "complete": true,
+      "phase": "P7",
+      "tasks_shown": 200,
+      "task_total": 733,
+      "native_tasks": 733,
+      "imported_tasks": 338,
+      "graph_status": "ok",
+      "graph_freshness": "fresh",
+      "graph_files": 1381,
+      "graph_symbols": 39362,
+      "json_bytes": 176732,
+      "truncated": [
+        "last_sessions.latest",
+        "last_sessions.recent",
+        "last_sessions.unmet_checks",
+        "memory.knowledge.relevant",
+        "memory.knowledge.stale",
+        "touched"
+      ]
+    },
+    {
+      "call": 1,
+      "mode": "warm-consecutive",
+      "ms": 509.24,
+      "brief_ms": 508.82,
+      "serialize_ms": 0.42,
+      "complete": true,
+      "phase": "P7",
+      "tasks_shown": 200,
+      "task_total": 733,
+      "native_tasks": 733,
+      "imported_tasks": 338,
+      "graph_status": "ok",
+      "graph_freshness": "fresh",
+      "graph_files": 1381,
+      "graph_symbols": 39362,
+      "json_bytes": 176732,
+      "truncated": [
+        "last_sessions.latest",
+        "last_sessions.recent",
+        "last_sessions.unmet_checks",
+        "memory.knowledge.relevant",
+        "memory.knowledge.stale",
+        "touched"
+      ]
+    },
+    {
+      "call": 2,
+      "mode": "warm-consecutive",
+      "ms": 509.1,
+      "brief_ms": 508.77,
+      "serialize_ms": 0.33,
+      "complete": true,
+      "phase": "P7",
+      "tasks_shown": 200,
+      "task_total": 733,
+      "native_tasks": 733,
+      "imported_tasks": 338,
+      "graph_status": "ok",
+      "graph_freshness": "fresh",
+      "graph_files": 1381,
+      "graph_symbols": 39362,
+      "json_bytes": 176732,
+      "truncated": [
+        "last_sessions.latest",
+        "last_sessions.recent",
+        "last_sessions.unmet_checks",
+        "memory.knowledge.relevant",
+        "memory.knowledge.stale",
+        "touched"
+      ]
+    },
+    {
+      "call": 3,
+      "mode": "warm-consecutive",
+      "ms": 508.51,
+      "brief_ms": 508.03,
+      "serialize_ms": 0.48,
+      "complete": true,
+      "phase": "P7",
+      "tasks_shown": 200,
+      "task_total": 733,
+      "native_tasks": 733,
+      "imported_tasks": 338,
+      "graph_status": "ok",
+      "graph_freshness": "fresh",
+      "graph_files": 1381,
+      "graph_symbols": 39362,
+      "json_bytes": 176732,
+      "truncated": [
+        "last_sessions.latest",
+        "last_sessions.recent",
+        "last_sessions.unmet_checks",
+        "memory.knowledge.relevant",
+        "memory.knowledge.stale",
+        "touched"
+      ]
+    },
+    {
+      "call": 4,
+      "mode": "warm-consecutive",
+      "ms": 578.9,
+      "brief_ms": 578.55,
+      "serialize_ms": 0.35,
+      "complete": true,
+      "phase": "P7",
+      "tasks_shown": 200,
+      "task_total": 733,
+      "native_tasks": 733,
+      "imported_tasks": 338,
+      "graph_status": "ok",
+      "graph_freshness": "fresh",
+      "graph_files": 1381,
+      "graph_symbols": 39362,
+      "json_bytes": 176732,
+      "truncated": [
+        "last_sessions.latest",
+        "last_sessions.recent",
+        "last_sessions.unmet_checks",
+        "memory.knowledge.relevant",
+        "memory.knowledge.stale",
+        "touched"
+      ]
+    },
+    {
+      "call": 5,
+      "mode": "warm-consecutive",
+      "ms": 551.05,
+      "brief_ms": 550.59,
+      "serialize_ms": 0.46,
+      "complete": true,
+      "phase": "P7",
+      "tasks_shown": 200,
+      "task_total": 733,
+      "native_tasks": 733,
+      "imported_tasks": 338,
+      "graph_status": "ok",
+      "graph_freshness": "fresh",
+      "graph_files": 1381,
+      "graph_symbols": 39362,
+      "json_bytes": 176732,
+      "truncated": [
+        "last_sessions.latest",
+        "last_sessions.recent",
+        "last_sessions.unmet_checks",
+        "memory.knowledge.relevant",
+        "memory.knowledge.stale",
+        "touched"
+      ]
+    }
+  ],
+  "limitations": [
+    "Cold means first call in this process, not an OS-cache flush.",
+    "Real project writers can invalidate the checkpoint and trigger full replay; no writer is stopped by this script.",
+    "Declared truncation is part of the bounded brief contract; full details require source_read continuation.",
+    "No business content, task titles, note text, or source rows are emitted."
+  ]
+}

@@ -11,9 +11,11 @@
 export const IDENTIFIER_SPLIT_VERSION = 'ano-s1-identifier-split-v1';
 export const TOKENIZER_VERSION = 'ano-memory-tokenizer-b-plus-v1';
 export const FTS_CONFIGURATION = 'fts5-unicode61-b-plus-v1';
+export const KNOWLEDGE_FTS_TOKENIZER_VERSION = 'ano-knowledge-fts-bm25f-v2';
 
 const ASCII_WORDISH = /^[A-Za-z0-9_$.\-]+$/;
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
 
 /**
  * Split one ASCII identifier into lowercase subtokens.
@@ -131,6 +133,67 @@ export function tokenizeText(text: string): string[] {
 
 export function indexText(text: string): string {
   return tokenizeText(text).join(' ');
+}
+
+/**
+ * Deterministic bilingual tokens for KnowledgeIndex FTS5 (B+ ASCII tokens plus
+ * overlapping CJK bigrams, falling back to the unigram for a 1-char CJK run).
+ *
+ * Unlike `Intl.Segmenter`, overlapping CJK bigrams are boundary-invariant: any
+ * contiguous CJK query of 2+ characters matches regardless of how a word
+ * segmenter cuts surrounding characters (e.g. "供应商" / "发货" / "售后").
+ * Identical function is used on both index writes and FTS queries.
+ */
+export function knowledgeFtsTokens(text: string): string[] {
+  const output: string[] = [];
+  const seen = new Set<string>();
+  const push = (token: string): void => {
+    if (!token || seen.has(token)) return;
+    seen.add(token);
+    output.push(token);
+  };
+  for (const token of tokenizeText(text)) {
+    if (ASCII_WORDISH.test(token)) push(token);
+  }
+  for (const match of text.matchAll(CJK_RUN)) {
+    const chars = [...match[0]];
+    if (chars.length === 1) {
+      push(chars[0]!);
+    } else {
+      for (let i = 0; i < chars.length - 1; i += 1) {
+        push(`${chars[i]!}${chars[i + 1]!}`);
+      }
+    }
+  }
+  return output;
+}
+
+export function knowledgeIndexText(text: string): string {
+  return knowledgeFtsTokens(text).join(' ');
+}
+
+/**
+ * Bilingual lexical term set for deterministic overlap/relevance checks:
+ * preserves the exact lowercase ASCII token vocabulary (`[a-z0-9_:-]+`) while
+ * adding overlapping CJK bigrams (or unigram for a 1-char run) so Chinese text
+ * is evaluated on its own terms instead of being silently dropped.
+ */
+export function bilingualLexicalTerms(text: string): Set<string> {
+  const terms = new Set<string>();
+  for (const match of text.toLowerCase().matchAll(/[a-z0-9_:-]+/gu)) {
+    if (match[0]!.length > 0) terms.add(match[0]!);
+  }
+  for (const match of text.matchAll(CJK_RUN)) {
+    const chars = [...match[0]];
+    if (chars.length === 1) {
+      terms.add(chars[0]!);
+    } else {
+      for (let i = 0; i < chars.length - 1; i += 1) {
+        terms.add(`${chars[i]!}${chars[i + 1]!}`);
+      }
+    }
+  }
+  return terms;
 }
 
 export type QueryMode = 'fts' | 'like';

@@ -1,17 +1,16 @@
 import { join, resolve } from 'node:path';
 import { FileLockTimeoutError } from '../core/lock.ts';
 import { gitTouchedFiles } from '../core/git.ts';
-import type { ProjectScanOptions } from '../core/project-scan.ts';
+import type { ProjectScanOptions, ResolvedProjectScan } from '../core/project-scan.ts';
 import { Ledger } from '../ledger/ledger.ts';
-import { anchorSourceFromFileSystem, type MemoryAnchor } from '../memory/anchor.ts';
+import { anchorSourceFromLookup, type MemoryAnchor } from '../memory/anchor.ts';
 import { buildMemoryBrief, BRIEF_MAX_NOTES_PER_LIST, BRIEF_SERVICE_MAX_NOTE_CHARS } from '../memory/brief.ts';
 import { compactBrief, toMicroProtocolBrief } from '../memory/brief-compact.ts';
 import { ANCHOR_PROBE_REQUEST_SCHEMA_VERSION, anchorProbeDefaultBudget } from '../memory/probe-contract.ts';
 import { ProbeManifestStore } from '../memory/probe-manifest.ts';
 import { buildSessionContinuity } from '../memory/session-continuity.ts';
 import type { GraphStore } from '../structure/store.ts';
-import { enforceBriefByteBudget, selectBriefTasks } from './brief-bounds.ts';
-import { projectBriefTasks } from './brief-verdict.ts';
+import { BRIEF_MAX_TASKS, enforceBriefByteBudget, prioritizeBriefTasks } from './brief-bounds.ts';
 import { memoryProbeSurface, takeoverSurfaceField } from './memory.ts';
 import { readPmTaskSourcePage } from './pm-source-read.ts';
 import { readProjectSourcePage } from './source-read.ts';
@@ -19,6 +18,7 @@ import { toolCatalog } from './tool-catalog.ts';
 import {
   connectedBriefSummary,
   connectedOnlyBrief,
+  existingProjectContext,
   existingProjectRoot,
   graphRootResolution,
   graphStatusOf,
@@ -26,6 +26,7 @@ import {
   loadGateBlast,
   loadGraphStore,
   projectScopeForRoot,
+  readConnectionBriefStatus,
   readConnectionStatus,
   readStructureProjection,
   resolveGraphScan,
@@ -34,14 +35,60 @@ import {
 
 export type { BriefSurfaceInput };
 
+async function traceAsync<T>(
+  phase: string,
+  trace: ((event: { readonly phase: string; readonly startedMs: number; readonly endedMs: number }) => void) | undefined,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const startedMs = performance.now();
+  try { return await operation(); }
+  finally {
+    try { trace?.({ phase, startedMs, endedMs: performance.now() }); }
+    catch { /* timing hooks never affect product behavior */ }
+  }
+}
+
+function traceSync<T>(
+  phase: string,
+  trace: ((event: { readonly phase: string; readonly startedMs: number; readonly endedMs: number }) => void) | undefined,
+  operation: () => T,
+): T {
+  const startedMs = performance.now();
+  try { return operation(); }
+  finally {
+    try { trace?.({ phase, startedMs, endedMs: performance.now() }); }
+    catch { /* timing hooks never affect product behavior */ }
+  }
+}
+
+/** M41-01: read-only capability overview over explicit host roots. */
+async function capabilityOverview(projectRoot: string, roots: readonly string[]): Promise<Record<string, unknown>> {
+  const { createSurfaceCapabilityBridge } = await import('./service-capabilities.ts');
+  const { buildCapabilityAssetCatalog } = await import('../capabilities/asset-catalog.ts');
+  const bridge = createSurfaceCapabilityBridge();
+  const listing = await bridge.listCapabilities(roots, await buildCapabilityAssetCatalog(projectRoot).then((built) => built.catalog).catch(() => undefined));
+  return {
+    schema: 'ano.capability-track/1',
+    host: listing.host,
+    catalog: listing.catalog,
+    domains: ['memory', 'business', 'skills', 'tools', 'mcp', 'plugins'],
+    source: 'explicit-roots',
+    untrusted: true,
+    limitations: ['The overview is assembled from read-only host snapshots and the project catalog; ingestion and loading are never triggered implicitly.'],
+  };
+}
+
 export async function brief(
   root: string,
   input: BriefSurfaceInput = {},
-  internal: { readonly lockTimeoutMs?: number } = {},
+  internal: { readonly lockTimeoutMs?: number; readonly capabilityRoots?: readonly string[]; readonly phaseTrace?: (event: { readonly phase: string; readonly startedMs: number; readonly endedMs: number }) => void; readonly connectionPhaseTrace?: (event: { readonly phase: string; readonly startedMs: number; readonly endedMs: number }) => void } = {},
 ): Promise<Record<string, unknown>> {
   let projectRoot: string;
+  let projectScan: ResolvedProjectScan | undefined;
   try {
-    projectRoot = await existingProjectRoot(root);
+    const context = await traceAsync('project-context-scan', internal.phaseTrace, () => existingProjectContext(root));
+    projectRoot = context.root;
+    projectScan = context.scan;
   } catch (nativeError) {
     // Native Ledger/Graph need a Node/Git root. A read-only Connect connection
     // may still answer; never create Graph/Ledger or scan other directories.
@@ -126,10 +173,24 @@ export async function brief(
       };
     } finally { ledger?.close(); }
   }
-  const scan = await resolveGraphScan(projectRoot, input.scan);
+  const scan = input.scan === undefined ? projectScan : await traceAsync('explicit-graph-scan', internal.phaseTrace, () => resolveGraphScan(projectRoot, input.scan));
+  const Store = await loadGraphStore();
+  const graphOpening = traceAsync('graph-open', internal.phaseTrace, () => Store.open(projectRoot, scan !== undefined ? { scan } : {}));
+  const touchedReading = traceAsync('git-touched', internal.phaseTrace, () => gitTouchedFiles(projectRoot));
+  const connectionReading = traceAsync('connect-brief-verification', internal.phaseTrace, () => readConnectionBriefStatus(projectRoot, internal.connectionPhaseTrace));
+  // Attach handlers now (allSettled takes no callbacks) so a background
+  // rejection can never surface as unhandled before its await point.
+  const backgroundStartedMs = performance.now();
+  const backgroundReadings = Promise.allSettled([graphOpening, touchedReading, connectionReading]);
   let ledger: Ledger;
-  try { ledger = await Ledger.open(projectRoot, internal); }
+  try {
+    internal.phaseTrace?.({ phase: 'background-readings-started', startedMs: backgroundStartedMs, endedMs: performance.now() });
+  } catch { /* timing hooks never affect product behavior */ }
+  try { ledger = await traceAsync('ledger-open-verification', internal.phaseTrace, () => Ledger.open(projectRoot, internal)); }
   catch (error) {
+    await backgroundReadings;
+    const graphResult = (await Promise.allSettled([graphOpening]))[0];
+    if (graphResult?.status === 'fulfilled') graphResult.value.close();
     // A locked derived view means recovery is unknown, never an empty task list.
     // Do not read unlocked views, fall back to old PM tasks, or freeze a manifest.
     if (!(error instanceof FileLockTimeoutError) || resolve(error.path) !== join(projectRoot, '.ano', 'cache', '.views.lock')) throw error;
@@ -150,26 +211,29 @@ export async function brief(
   }
   let graph: GraphStore | undefined;
   try {
-    const Store = await loadGraphStore();
-    graph = await Store.open(projectRoot, scan !== undefined ? { scan } : {});
-    const touched = await gitTouchedFiles(projectRoot);
+    graph = await graphOpening;
+    const touched = await touchedReading;
     // ADR-009 §8.3: brief reuses a valid graph cache instead of rebuilding the
     // whole tree; a stale/invalid cache is rebuilt once under the shared budget.
-    const outcome = await graph.ensureFresh();
-    const freshness = graph.freshness();
-    const snapshot = graph.snapshot();
-    const graphFiles = Object.keys(snapshot.files).length;
-    const notes = ledger.listNotes();
-    const briefNotes = notes.map((note) => ({
+    const outcome = await traceAsync('graph-ensure-fresh', internal.phaseTrace, () => graph!.ensureFresh());
+    const { freshness, snapshot, symbolSource } = traceSync('graph-facts-and-anchor-index', internal.phaseTrace, () => ({
+      freshness: graph!.freshness(),
+      snapshot: graph!.briefFacts(),
+      symbolSource: graph!.briefSymbolSource(),
+    }));
+    const graphFiles = snapshot.fileCount;
+    const notes = traceSync('ledger-notes-read', internal.phaseTrace, () => ledger.listNotes());
+    const briefNotes = traceSync('note-payload-projection', internal.phaseTrace, () => notes.map((note) => ({
       id: note.id, kind: note.kind as 'decision' | 'pitfall' | 'memory' | 'session_summary',
       text: note.text, createdAt: note.createdAt,
       ...(note.anchor ? { anchor: note.anchor as unknown as MemoryAnchor } : {}),
-    }));
-    const nativeTasks = ledger.getTasks();
-    // UP0-ANO-BRIEF bounds: cap the task list BEFORE assembly. In-progress
-    // tasks keep priority so a capped list can never drop the task a session
-    // is resuming; the overall count is reported additively when capped.
-    const taskSelection = selectBriefTasks(nativeTasks);
+    })));
+    // The SQLite view returns a status-prioritized page and projects only the
+    // verdict fields the brief exposes. Full task records remain available via
+    // Ledger.getTasks/source_read and are not altered.
+    const taskPage = traceSync('ledger-brief-task-projection', internal.phaseTrace, () => ledger.getBriefTasks(BRIEF_MAX_TASKS));
+    const nativeTasks = taskPage.continuityTasks;
+    const taskSelection = traceSync('brief-task-prioritization', internal.phaseTrace, () => prioritizeBriefTasks(taskPage.tasks, taskPage.total));
     // UP0-ANO-BRIEF: the full Gate verdict (graph caveats + blast-radius file
     // lists, ~1.5MB per done task on a real project) is not serialized into the
     // brief payload; `tasks[].verdict` carries only status/level/evidenceId/
@@ -177,22 +241,18 @@ export async function brief(
     // recallable by evidence_id from the ledger (getEvidence/listEvidence, also
     // behind verify). This is a projection of the same stored rows: the ledger
     // persistence and Gate acceptance semantics are untouched.
-    const briefTasks = projectBriefTasks(taskSelection.tasks);
-    const memory = buildMemoryBrief({
-      notes: briefNotes,
-      // The graph snapshot's symbol table backs symbol-id/qualified-name
-      // relocation; a stale graph marks those hits stale instead of fresh.
-      anchorSource: anchorSourceFromFileSystem(projectRoot, snapshot.symbols, freshness.status),
-      touchedFiles: touched,
-      // ADR-010 ﾧ3.4: the explored set comes only from committed
-      // structure.queried events at this exact graph revision.
-      structure: readStructureProjection(ledger, snapshot.revision),
-      // Knowledge lists and note text are bounded before assembly; overall
-      // counts stay complete. The service cap is tighter than the storage
-      // default: full note text stays readable via source_read continuation.
-      limits: { maxNotes: BRIEF_MAX_NOTES_PER_LIST, maxNoteChars: BRIEF_SERVICE_MAX_NOTE_CHARS },
+    const briefTasks = taskPage.tasks;
+    const memoryAndContinuity = traceSync('memory-and-session-projection', internal.phaseTrace, () => {
+      const memory = buildMemoryBrief({
+        notes: briefNotes,
+        anchorSource: anchorSourceFromLookup(projectRoot, symbolSource, freshness.status),
+        touchedFiles: touched,
+        structure: readStructureProjection(ledger, snapshot.revision),
+        limits: { maxNotes: BRIEF_MAX_NOTES_PER_LIST, maxNoteChars: BRIEF_SERVICE_MAX_NOTE_CHARS },
+      });
+      return { memory, lastSessions: buildSessionContinuity(briefNotes, nativeTasks) };
     });
-    const lastSessions = buildSessionContinuity(briefNotes, nativeTasks);
+    const { memory, lastSessions } = memoryAndContinuity;
     const limitations = ['track supports task/create/update/cancel/reopen and connection lifecycle incl. migrate plan/apply/reconcile', 'recall reads only explicitly imported synthetic fixtures', 'MCP cannot approve releases or attestations', 'audit findings are local and hash-only; audit ledger events are not wired'];
     // ADR-006 §5: the takeover projection is an optional additive field. Ordinary
     // projects keep the exact legacy shape; a corrupt policy is reported, never hidden.
@@ -203,6 +263,8 @@ export async function brief(
         limitations.push(`takeover policy is unreadable: ${typeof takeover.error === 'string' ? takeover.error : 'unknown error'}`);
       }
     }
+    const connected = await traceAsync('connect-result-join-and-projection', internal.phaseTrace, async () =>
+      connectedBriefSummary(await connectionReading, nativeTasks.length));
     const base: Record<string, unknown> = {
       phase: 'P7', tools: toolCatalog.map((tool) => tool.name),
       ...(taskSelection.truncated ? { task_truncation: { shown: taskSelection.tasks.length, total: taskSelection.total, continuation: 'source_read' } } : {}),
@@ -213,7 +275,7 @@ export async function brief(
         freshness,
         revision: graph.revision || null,
         files: graphFiles,
-        symbols: snapshot.symbols.length,
+        symbols: snapshot.symbolCount,
         status: graphStatusOf(outcome.status, graphFiles),
         cache: outcome.cache,
         stale: outcome.stale,
@@ -222,16 +284,22 @@ export async function brief(
         ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
         rootResolution: scan?.rootResolution ?? graphRootResolution(undefined, projectRoot),
       },
-      connected: connectedBriefSummary(await readConnectionStatus(projectRoot), nativeTasks.length),
+      connected,
       limitations,
       ...(takeoverField ?? {}),
     };
+    // M41-01: additive capability overview; ordinary briefs keep their exact
+    // legacy shape when no capability roots are requested.
+    const capabilityRoots = internal.capabilityRoots ?? ((input as unknown as { capability_roots?: readonly string[] }).capability_roots);
+    if (capabilityRoots !== undefined && capabilityRoots.length > 0) {
+      base.capabilities = await capabilityOverview(projectRoot, capabilityRoots);
+    }
     if (input.micro_protocol === true) {
       return toMicroProtocolBrief(base, {
         ...(typeof input.context_budget === 'number' ? { budgetChars: input.context_budget } : {}),
       }) as unknown as Record<string, unknown>;
     }
-    if (input.include_memory_context !== true) return enforceBriefByteBudget(base);
+    if (input.include_memory_context !== true) return traceSync('brief-byte-budget', internal.phaseTrace, () => enforceBriefByteBudget(base));
 
     // include_memory_context: freeze a derived probe manifest so a later
     // `verify scope=context` has a stable context id. The manifest is

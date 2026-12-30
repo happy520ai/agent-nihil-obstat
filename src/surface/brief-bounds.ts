@@ -20,6 +20,12 @@ export function selectBriefTasks(tasks: readonly LedgerTask[], maxTasks = BRIEF_
   return { tasks: [...inProgress, ...rest].slice(0, maxTasks), total, truncated: true };
 }
 
+/** Build the same bounded brief selection from a database-prioritized page. */
+export function prioritizeBriefTasks(tasks: readonly LedgerTask[], total: number, maxTasks = BRIEF_MAX_TASKS): BriefTaskSelection {
+  if (tasks.length > maxTasks || total < tasks.length || total < 0) throw new RangeError('Invalid brief task page');
+  return { tasks, total, truncated: total > tasks.length };
+}
+
 type KeyPath = readonly string[];
 const DROP_PLAN: readonly KeyPath[] = [
   ['memory', 'knowledge', 'relevant'],

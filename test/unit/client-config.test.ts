@@ -48,9 +48,19 @@ import {
   type ClientTakeoverCapabilities,
   type ClientCapabilityJudgement,
 } from '../../src/clients/capabilities.ts';
+import { isClientEvidence, isClientVerdict } from '../../src/clients/types.ts';
 import type { ClientId, ClientVerdict } from '../../src/clients/types.ts';
 
 const PLAN_NOW = '2026-11-23T00:00:00.000Z';
+
+test('client verdict and evidence guards accept only contract values', () => {
+  for (const value of ['validated', 'degraded', 'unavailable']) assert.equal(isClientVerdict(value), true);
+  for (const value of ['measured', 'configured', 'assumed', 'absent']) assert.equal(isClientEvidence(value), true);
+  for (const value of [undefined, null, '', 'unknown', 1, {}]) {
+    assert.equal(isClientVerdict(value), false);
+    assert.equal(isClientEvidence(value), false);
+  }
+});
 
 function judgement(verdict: ClientVerdict): ClientCapabilityJudgement {
   return {

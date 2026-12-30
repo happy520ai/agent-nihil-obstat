@@ -14,6 +14,7 @@ export { ConnectError, ConnectSourceError, ConnectLimitError, ConnectStoreError,
 export { pmMcpAdapter, DEFAULT_SCAN_LIMITS } from './adapter.ts';
 export type { SourceAdapter, SourceScan, ScanLimits, ScannedFile } from './adapter.ts';
 export { ConnectStore, CONNECT_DIR_REL } from './store.ts';
+export { connectionBriefStatus } from './status.ts';
 export { backupProject, restoreProject, verifyBackup, listBackups, backupHash, BACKUP_SCHEMA } from './backup.ts';
 export type { BackupManifest, BackupVerification } from './backup.ts';
 export { readCutover, writeCutover, cutoverPath, CUTOVER_SCHEMA } from './cutover.ts';

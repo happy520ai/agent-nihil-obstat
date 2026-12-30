@@ -32,6 +32,8 @@ export interface FingerprintOptions {
   maxFileBytes?: number;
   /** Shared scan budget (T-104 `ResolvedProjectScan.budgets`); one is created when absent. */
   budgets?: ScanBudget;
+  /** Test seam for deterministic filesystem-read failures; defaults to `node:fs/promises.readFile`. */
+  readFile?: (path: string) => Promise<Buffer>;
   /** Optional T-104 link predicate; overrides `followLinks` when provided. */
   shouldFollowLink?: (relativePath: string) => boolean;
   /** Escalation hook: return 'degrade' to record instead of throwing. */
@@ -119,6 +121,9 @@ async function rawLinkTarget(absolute: string): Promise<string | undefined> {
   }
 }
 
+const FINGERPRINT_HASH_BATCH = 64;
+const FINGERPRINT_HASH_CONCURRENCY = 8;
+
 function linkEscape(relativePath: string): boolean {
   return relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath);
 }
@@ -143,6 +148,7 @@ export async function fingerprintTree(root: string, options: FingerprintOptions 
   };
   const followLinks = options.followLinks ?? false;
   const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const readSourceFile = options.readFile ?? readFile;
   const shouldFollow = options.shouldFollowLink ?? ((_relativePath: string) => followLinks);
   const budget = options.budgets ?? createScanBudget();
 
@@ -199,7 +205,7 @@ export async function fingerprintTree(root: string, options: FingerprintOptions 
         size = result.size;
         streamed = true;
       } else {
-        const bytes = await readFile(absolute);
+        const bytes = await readSourceFile(absolute);
         hash = createHash('sha256').update(bytes).digest('hex');
         size = bytes.length;
       }
@@ -241,6 +247,22 @@ export async function fingerprintTree(root: string, options: FingerprintOptions 
       return;
     }
     entries.sort((a, b) => Buffer.from(a.name).compare(Buffer.from(b.name)));
+    const hashQueue: Array<{ absolute: string; path: string; before: Stats }> = [];
+    const drainHashQueue = async (): Promise<void> => {
+      if (hashQueue.length === 0) return;
+      const batch = hashQueue.splice(0);
+      let nextIndex = 0;
+      const worker = async (): Promise<void> => {
+        for (;;) {
+          const index = nextIndex++;
+          if (index >= batch.length) return;
+          if (timedOut) return;
+          const item = batch[index]!;
+          await hashFile(item.absolute, item.path, item.before);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(FINGERPRINT_HASH_CONCURRENCY, batch.length) }, () => worker()));
+    };
     for (const entry of entries) {
       if (timedOut) return;
       if (scanBudgetExhausted(budget)) {
@@ -372,8 +394,10 @@ export async function fingerprintTree(root: string, options: FingerprintOptions 
         record({ path, code: 'NON_REGULAR_FILE', status: 'degraded', reason: 'non-regular-entry' });
         continue;
       }
-      await hashFile(absolute, path, before);
+      hashQueue.push({ absolute, path, before });
+      if (hashQueue.length >= FINGERPRINT_HASH_BATCH) await drainHashQueue();
     }
+    await drainHashQueue();
   };
 
   await walk(root);

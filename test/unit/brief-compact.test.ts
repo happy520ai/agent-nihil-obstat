@@ -78,12 +78,25 @@ test('last_sessions keeps latest full summary, three recent lines, and resolves 
 
 test('malformed untrusted summaries are ignored instead of crashing brief', () => {
   const malformed = { id: 'bad', kind: 'session_summary', createdAt: '2026-11-26T00:00:00.000Z', text: JSON.stringify({ host_session_id: 'bad', ended_at: 'now', files_changed: [], files_changed_count: 0, tasks: [null], tasks_count: 1, unmet_checks: [null], interrupted: false }) } as MemoryNote;
-  assert.deepEqual(buildSessionContinuity([malformed], []).unmet_checks, []);
-  assert.equal(buildSessionContinuity([malformed], []).latest, null);
+  const nonObject = { id: 'null', kind: 'session_summary', createdAt: '2026-11-26T00:00:00.000Z', text: 'null' } as MemoryNote;
+  assert.deepEqual(buildSessionContinuity([malformed, nonObject], []).unmet_checks, []);
+  assert.equal(buildSessionContinuity([malformed, nonObject], []).latest, null);
 });
 
 test('unmet C1 resolves only after every changed file has task ownership', () => {
   const notes = [note('S-1', '2026-11-26T00:00:00.000Z', ['C1:src/a.ts,src/b.ts'])];
   assert.equal(buildSessionContinuity(notes, [{ id: 'T-1', declaredFiles: ['src/a.ts'] }]).unmet_checks.length, 1);
   assert.equal(buildSessionContinuity(notes, [{ id: 'T-1', declaredFiles: ['src/a.ts', 'src/b.ts'] }]).unmet_checks.length, 0);
+});
+
+test('unmet C2/C3 require a checkpoint for the named task; unknown checks remain unresolved', () => {
+  const makeNotes = (checks: string[], hasCheckpoint = false) => [note('S-CHECKS', '2026-11-26T00:00:00.000Z', checks, hasCheckpoint)];
+  const unresolved = buildSessionContinuity(makeNotes(['C2:T-1', 'C3:T-2', 'C9:T-1']), []);
+  assert.deepEqual(unresolved.unmet_checks.map((item) => item.check), ['C2:T-1', 'C3:T-2', 'C9:T-1']);
+  const resolved = buildSessionContinuity(makeNotes(['C2:T-1', 'C3:T-1'], true), []);
+  assert.deepEqual(resolved.unmet_checks, []);
+  const emptyItems = buildSessionContinuity(makeNotes(['C2:']), []);
+  assert.deepEqual(emptyItems.unmet_checks, [], 'an empty item list is resolved by the all-items rule');
+  assert.deepEqual(buildSessionContinuity(makeNotes(['C1:src/a.ts']), []).unmet_checks.map((item) => item.check), ['C1:src/a.ts']);
+  assert.deepEqual(buildSessionContinuity(makeNotes(['C3:T-1'], true), []).unmet_checks, []);
 });

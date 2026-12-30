@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fuseReciprocalRank, hybridRecall, type HybridCandidateRecord } from '../../src/memory/hybrid-recall.ts';
+import { HashProjectionEmbeddingProvider, type EmbeddingProvider } from '../../src/memory/vector-sidecar.ts';
 import { MemoryStagingStore } from '../../src/memory/staging-store.ts';
 import { HistoryStore } from '../../src/memory/store.ts';
 import { VectorSidecarIndex } from '../../src/memory/vector-sidecar.ts';
@@ -22,7 +23,7 @@ describe('S3-02 three-way RRF hybrid recall & evidence gate', () => {
     tempDirs.push(root);
     const suite = buildBilingualRecallBenchmark();
     const historyStore = HistoryStore.open(root);
-    const vectorSidecar = VectorSidecarIndex.create(root, { enabled: true });
+    const vectorSidecar = VectorSidecarIndex.create(root, { enabled: true, provider: new HashProjectionEmbeddingProvider() });
     const unitHash = createHash('sha256').update(JSON.stringify(suite.transcripts)).digest('hex');
 
     try {
@@ -159,5 +160,86 @@ describe('S3-02 three-way RRF hybrid recall & evidence gate', () => {
 
   it('validates rrfK range in fuseReciprocalRank', () => {
     assert.throws(() => fuseReciprocalRank({ lexical: ['a'], structure: [], vector: [] }, { rrfK: 0 }), RangeError);
+  });
+
+  it('filters candidates by domain and reports domainsFiltered', async () => {
+    const records: HybridCandidateRecord[] = [
+      { id: 'rec-mem', text: 'ledger append streaming chunk scan', domains: ['memory'] },
+      { id: 'rec-biz', text: 'ledger billing streaming chunk scan', domains: ['business'] },
+      { id: 'rec-tool', text: 'ledger CLI streaming chunk scan', domains: ['tools'] },
+      { id: 'rec-untagged', text: 'ledger misc streaming chunk scan' },
+    ];
+    const res = await hybridRecall(
+      { query: 'ledger streaming chunk scan', domains: ['memory'], topK: 5 },
+      { records },
+    );
+    assert.deepEqual(res.hits.map((h) => h.id), ['rec-mem']);
+    assert.deepEqual(res.hits[0]!.domains, ['memory']);
+    assert.equal(res.filteredCounts.domainsFiltered, 3);
+    assert.equal(res.filteredCounts.quarantined, 0);
+  });
+
+  it('ranks joint multi-domain recall with per-domain weights', async () => {
+    const records: HybridCandidateRecord[] = [
+      { id: 'rec-mem', text: 'streaming chunk scan ledger', domains: ['memory'] },
+      { id: 'rec-biz', text: 'streaming chunk scan billing', domains: ['business'] },
+    ];
+    const base = await hybridRecall({ query: 'streaming chunk scan', topK: 5 }, { records });
+    const prioritized = await hybridRecall(
+      { query: 'streaming chunk scan', topK: 5, domainWeights: { memory: 2.0 } },
+      { records },
+    );
+    assert.deepEqual(new Set(base.hits.map((h) => h.id)), new Set(['rec-mem', 'rec-biz']));
+    assert.equal(base.hits[0]!.id, 'rec-biz'); // tie broken by id ascending
+    assert.equal(prioritized.hits[0]!.id, 'rec-mem'); // memory weight lifts it to top
+  });
+
+  it('reports vectorDegraded and provider name when the vector lane degrades', async () => {
+    const records: HybridCandidateRecord[] = [
+      { id: 'rec-a', text: 'streaming chunk scan ledger', domains: ['memory'] },
+    ];
+    const failing: EmbeddingProvider = {
+      name: 'ollama-offline',
+      kind: 'ollama',
+      dimensions: 128,
+      async embed() { throw new Error('daemon offline'); },
+    };
+    const sidecar = VectorSidecarIndex.create(tmpdir(), {
+      enabled: true,
+      provider: failing,
+      databasePath: ':memory:',
+    });
+    try {
+      const res = await hybridRecall(
+        { query: 'streaming chunk scan', topK: 5 },
+        { records, vectorSidecar: sidecar },
+      );
+      assert.equal(res.vectorDegraded, true);
+      assert.equal(res.vectorProvider, 'ollama-offline');
+      assert.deepEqual(res.hits.map((h) => h.id), ['rec-a']);
+    } finally {
+      sidecar.close();
+    }
+  });
+
+  it('tagged vector sidecar hits stay eligible for domain-filtered recall', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ano-s3-dom-'));
+    tempDirs.push(root);
+    const sidecar = VectorSidecarIndex.create(root, { enabled: true, provider: new HashProjectionEmbeddingProvider() });
+    try {
+      const records: HybridCandidateRecord[] = [
+        { id: 'rec-vec', text: 'bilingual paraphrase streaming memory heap', domains: ['memory'] },
+        { id: 'rec-plain', text: 'unrelated CSS spacing grid', domains: ['tools'] },
+      ];
+      await sidecar.upsert(records.map((r) => ({ id: r.id, text: r.text })));
+      const res = await hybridRecall(
+        { query: '避免把整个日志文件一次性装进内存', domains: ['memory'], topK: 5 },
+        { records, vectorSidecar: sidecar },
+      );
+      assert.equal(res.hits.some((h) => h.id === 'rec-vec'), true);
+      assert.equal(res.hits.some((h) => h.id === 'rec-plain'), false);
+    } finally {
+      sidecar.close();
+    }
   });
 });
