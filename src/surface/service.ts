@@ -43,6 +43,10 @@ export {
 } from './service-migration.ts';
 export {
   auditSurface,
+  capabilityListSurface,
+  capabilityLoadSurface,
+  capabilityRecallSurface,
+  capabilitySyncSurface,
   memoryFact,
   memoryProbe,
   note,
@@ -55,6 +59,7 @@ export {
   releaseVerification,
   verifyContext,
   verifySurface,
+  type CapabilityTrackSurfaceInput,
   type ContextVerifySurfaceInput,
   type RecallProbeSurfaceInput,
 } from './service-ops.ts';

@@ -48,19 +48,22 @@ export const PINNED: SchemaPins = {
   tools: {
     // T-202 adds opt-in raw source paging for ledger events, PM task records
     // and project files; T-256 adds opt-in micro_protocol index card projection.
-    brief: '824755a7b57dde36084ae8c9e0aa600617b3bade9f3aa553718cf43212e2909d',
+    brief: '93dcf6bf64a388289c7775875b88ec7d147a877c19d85da04a808db534cd68ed',
     explore: 'cb3ae02fc86590300f507d6d5ada9045af904f92879c93606102b8705a418fcd',
     // Connect v1 adds opt-in source/query/limit and connection lifecycle operations.
     // The seven tool names and Gate/ledger event contracts remain unchanged.
     // AP-13 (T-050) adds the opt-in include_memory_context branch; task/release
     // verification fields are unchanged and mutually exclusive with scope=context.
     // T-256 adds opt-in record_ids lazy body fetch for micro-protocol cards.
-    recall: '64ce5db42381da94b72b0372ec7e937edd7a847f750a82cf6ceddb7f00a6a64c',
+    // T-275 adds evidence-driven bounds; T-279 adds capability facets/taxonomy;
+    // T-280 adds explicit opt-in to the lazy local embedding lane. Fields remain
+    // capability-only, and the seven-tool surface is unchanged.
+    recall: '61f83a8d6acf482c3391e62d6b5146e6108bc854166bae63c609778bd676eac2',
     // M7 adds native task update/complete/cancel/reopen and PM->ANO migration
     // operations. The seven tool names and Gate/ledger event contracts are unchanged.
     // T-072 adds the strict takeover lifecycle branch (grant/apply/status/recover/
     // disable/revoke) to the same `track` tool; the tool count stays at seven.
-    track: 'eba0e1f0f34f6331c2870965eeb374c9ed6f7a8d34ad585e04e2bfd649084260',
+    track: '46c8f7acda9727e98c40bd68ce1d8de09a3250980ef35ab3e774c47a6375fe1f',
     // AP-13 adds explicit operation=revise|relate branches alongside the legacy
     // fact-note shape; the branch fields are mutually exclusive.
     note: '94b949bbfe3cccb9df49d3a578c5cfb559d27593d95a442155d2743477cea9fe',

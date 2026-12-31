@@ -5,7 +5,7 @@ import { canonicalJson } from '../core/canonical.ts';
 /** T-233: immutable, versioned contracts for knowledge, skill, tool and workflow assets. */
 
 export const CAPABILITY_ASSET_SCHEMA = 'ano.capability-asset/1' as const;
-export const CAPABILITY_ASSET_KINDS = ['knowledge', 'skill', 'tool', 'workflow'] as const;
+export const CAPABILITY_ASSET_KINDS = ['knowledge', 'skill', 'tool', 'workflow', 'mcp', 'plugin'] as const;
 export const CAPABILITY_ASSET_STATUSES = ['draft', 'reviewed', 'approved', 'active', 'revoked'] as const;
 export const CAPABILITY_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 
@@ -83,6 +83,57 @@ const workflowContentSchema = z.object({
   }).strict()).min(1).max(128),
 }).strict();
 
+/**
+ * T-266: mcp and plugin assets are descriptive only. They never carry secrets,
+ * credentials, command lines or any executable payload; they record the source
+ * locator and the permissions the host must grant before the asset may load.
+ */
+const describedOnlyMarker = z.literal('described-only');
+
+const SENSITIVE_CONTENT_KEY_PATTERN = /(^|[._-])(secret|token|password|passwd|credential|api_?key|env|environment|command|arg|argv|header|cookie|session)s?([._-]|$)/iu;
+
+/** Fail closed on any key that could smuggle a secret or an executable payload into an asset, at any depth. */
+export function assertDescribedOnlyContent(value: unknown, ctx: z.RefinementCtx, path: (string | number)[] = ['content'], depth = 0): void {
+  if (depth > 4) return;
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertDescribedOnlyContent(item, ctx, [...path, index], depth + 1));
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  for (const [key, child] of Object.entries(value)) {
+    if (SENSITIVE_CONTENT_KEY_PATTERN.test(key)) {
+      ctx.addIssue({ code: 'custom', path: [...path, key], message: 'secret-bearing or executable fields are never stored in a capability asset' });
+    }
+    assertDescribedOnlyContent(child, ctx, [...path, key], depth + 1);
+  }
+}
+
+const mcpContentSchema = z.object({
+  summary: text(512),
+  /** Locator of the server manifest/config; command lines, env vars and secrets stay in the source system. */
+  source_ref: text(1024),
+  /** Transport is described, never spawned: stdio needs a command line, which this contract forbids. */
+  transport: z.enum(['stdio', 'http', 'sse']),
+  /** Declared tool names only; no executable payload is embedded. */
+  declared_tools: z.array(id).min(1).max(128),
+  permissions: z.array(z.enum(['read', 'write', 'external_send'])).min(1).max(3),
+  side_effects: z.array(z.enum(['none', 'business_write', 'external_send', 'publish'])).max(8),
+  /** Fixed marker: this contract describes the server, it never runs it. */
+  execution: describedOnlyMarker,
+}).strict().superRefine((content, ctx) => assertDescribedOnlyContent(content, ctx));
+
+const pluginContentSchema = z.object({
+  summary: text(512),
+  /** Locator of the plugin manifest; code payloads are never embedded. */
+  source_ref: text(1024),
+  /** Manifest-declared entry point names, described only. */
+  entries: z.array(id).min(1).max(128),
+  permissions: z.array(z.enum(['read', 'write', 'external_send'])).min(1).max(3),
+  side_effects: z.array(z.enum(['none', 'business_write', 'external_send', 'publish'])).max(8),
+  /** Fixed marker: this contract describes the plugin, it never loads or runs it. */
+  execution: describedOnlyMarker,
+}).strict().superRefine((content, ctx) => assertDescribedOnlyContent(content, ctx));
+
 function assetSchema<T extends z.ZodType>(kind: typeof CAPABILITY_ASSET_KINDS[number], content: T) {
   return z.object({ ...commonShape, kind: z.literal(kind), content }).strict().superRefine((asset, ctx) => {
     if (asset.effective_to !== null && Date.parse(asset.effective_to) <= Date.parse(asset.effective_from)) {
@@ -95,22 +146,31 @@ export const knowledgeAssetSchema = assetSchema('knowledge', knowledgeContentSch
 export const skillAssetSchema = assetSchema('skill', skillContentSchema);
 export const toolAssetSchema = assetSchema('tool', toolContentSchema);
 export const workflowAssetSchema = assetSchema('workflow', workflowContentSchema);
+export const mcpAssetSchema = assetSchema('mcp', mcpContentSchema);
+export const pluginAssetSchema = assetSchema('plugin', pluginContentSchema);
 export const capabilityAssetSchema = z.discriminatedUnion('kind', [
   knowledgeAssetSchema,
   skillAssetSchema,
   toolAssetSchema,
   workflowAssetSchema,
+  mcpAssetSchema,
+  pluginAssetSchema,
 ]);
 
 export type KnowledgeCapabilityAsset = z.infer<typeof knowledgeAssetSchema>;
 export type SkillCapabilityAsset = z.infer<typeof skillAssetSchema>;
 export type ToolCapabilityAsset = z.infer<typeof toolAssetSchema>;
 export type WorkflowCapabilityAsset = z.infer<typeof workflowAssetSchema>;
+export type McpCapabilityAsset = z.infer<typeof mcpAssetSchema>;
+export type PluginCapabilityAsset = z.infer<typeof pluginAssetSchema>;
 export type CapabilityAsset = z.infer<typeof capabilityAssetSchema>;
 type WithoutCapabilityDigest<Asset> = Asset extends { content_digest: string } ? Omit<Asset, 'content_digest'> : never;
 export type CapabilityAssetDraft = WithoutCapabilityDigest<CapabilityAsset>;
 export type CapabilityAssetKind = (typeof CAPABILITY_ASSET_KINDS)[number];
 export type CapabilityAssetStatus = (typeof CAPABILITY_ASSET_STATUSES)[number];
+/** Kinds whose content is descriptive only: no secret, credential or executable payload is ever stored. */
+export const DESCRIBED_ONLY_CAPABILITY_KINDS = ['mcp', 'plugin'] as const;
+export type DescribedOnlyCapabilityKind = (typeof DESCRIBED_ONLY_CAPABILITY_KINDS)[number];
 
 export class CapabilityAssetContractError extends Error {
   readonly code: 'ASSET_INVALID' | 'ASSET_DIGEST_MISMATCH' | 'ASSET_VERSION_CONFLICT' | 'ASSET_VERSION_REGRESSION' | 'ASSET_TRANSITION_INVALID' | 'ASSET_RUNTIME_INCOMPATIBLE';
@@ -238,5 +298,7 @@ export function capabilityAssetExamples(): CapabilityAsset[] {
     createCapabilityAsset({ ...common, id: 'example.skill', kind: 'skill', version: '1.0.0', content: { summary: 'Synthetic read-only lookup steps.', applicability: 'Use for a local fixture lookup.', steps: ['Read the fixture record.', 'Return only cited fields.'], dependencies: [], trust: 'untrusted-content' } }),
     createCapabilityAsset({ ...common, id: 'example.tool', kind: 'tool', version: '1.0.0', content: { summary: 'Synthetic read-only lookup.', input_schema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'], additionalProperties: false }, output_schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false }, permissions: ['read'], side_effects: ['none'] } }),
     createCapabilityAsset({ ...common, id: 'example.workflow', kind: 'workflow', version: '1.0.0', content: { summary: 'Synthetic read-only fixture workflow.', steps: [{ id: 'lookup', asset_id: 'example.tool', required: true }] } }),
+    createCapabilityAsset({ ...common, id: 'example.mcp', kind: 'mcp', version: '1.0.0', content: { summary: 'Synthetic described-only MCP server.', source_ref: 'fixture://synthetic/mcp-server', transport: 'http', declared_tools: ['fixture.lookup'], permissions: ['read'], side_effects: ['none'], execution: 'described-only' } }),
+    createCapabilityAsset({ ...common, id: 'example.plugin', kind: 'plugin', version: '1.0.0', content: { summary: 'Synthetic described-only plugin manifest.', source_ref: 'fixture://synthetic/plugin', entries: ['fixture.lookup'], permissions: ['read'], side_effects: ['none'], execution: 'described-only' } }),
   ];
 }

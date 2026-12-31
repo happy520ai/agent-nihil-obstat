@@ -77,15 +77,15 @@ test('installed hooks accept a subdirectory and canonical path alias of the boun
   }
 });
 
-test('manual explicit root retains priority over host cwd when the installed-scope flag is absent', async (t) => {
-  const { root, other } = fixture(t);
-  const result = await runCli(['hook', 'session-start', '--client', 'zcode', '--root', root], {
+test('manual explicit root wins over a valid host cwd when the explicit root is missing', async (t) => {
+  const { home, other } = fixture(t);
+  const explicitRoot = join(home, 'missing-explicit-project');
+  const result = await runCli(['hook', 'session-start', '--client', 'zcode', '--root', explicitRoot], {
     hookStdin: async () => stdin('SessionStart', other),
   });
   assert.equal(result.code, 0);
-  assert.notEqual(result.output, '');
-  assert.equal(existsSync(join(root, '.ano', 'ledger')), true);
-  assert.equal(existsSync(join(other, '.ano')), false);
+  assert.match(result.output, /HOOK_INPUT_INVALID/u, 'the invalid explicit root must fail closed instead of falling back to cwd');
+  assert.equal(existsSync(join(other, '.ano')), false, 'host cwd must not be initialized as a fallback project');
 });
 
 test('project-scoped hook requires a binding root and preserves strict mode for matching projects', async (t) => {

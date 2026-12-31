@@ -1,0 +1,3256 @@
+{
+  "schema": "ano.post-rag-benchmark/1",
+  "generated_by": "scripts/bench/post-rag-benchmark-data.ts",
+  "cards": [
+    {
+      "id": "D-WH-01",
+      "split": "dev",
+      "template_family": "TF-DEV-WAREHOUSE",
+      "entity_key": "wh:east",
+      "fact_slot": "cutoff",
+      "category": "仓储作业",
+      "platform": "淘系",
+      "region": "华东",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "16:00截单",
+      "title": "华东仓淘系日常截单规范",
+      "tags": [
+        "华东仓",
+        "截单",
+        "淘系"
+      ],
+      "body": "华东仓承接淘系普通订单，每日16:00前付款订单必须当日出库装车，支持常规合单。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/dev/TF-DEV-WAREHOUSE",
+      "locator": "synthetic://post-rag/dev/TF-DEV-WAREHOUSE#card:D-WH-01",
+      "content_digest": "32055e2ede500d4b85d2aa1616fe877e155b86bd9af5184177f2f4a6688210f2"
+    },
+    {
+      "id": "D-WH-02",
+      "split": "dev",
+      "template_family": "TF-DEV-WAREHOUSE",
+      "entity_key": "wh:south",
+      "fact_slot": "cutoff",
+      "category": "仓储作业",
+      "platform": "拼多多",
+      "region": "华南",
+      "sku_model": null,
+      "negation": "不支持合单",
+      "numeric_spec": "18:00截单",
+      "title": "华南仓拼多多日常截单规范",
+      "tags": [
+        "华南仓",
+        "截单",
+        "拼多多"
+      ],
+      "body": "华南仓承接拼多多普通订单，每日18:00前付款订单必须当日出库装车，不支持合单发货。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/dev/TF-DEV-WAREHOUSE",
+      "locator": "synthetic://post-rag/dev/TF-DEV-WAREHOUSE#card:D-WH-02",
+      "content_digest": "0fe90a5ee714a8fc834edfddbf96b613c0aad8e86e6a1e1cd07bb3160c7ef1ac"
+    },
+    {
+      "id": "D-PR-OLD",
+      "split": "dev",
+      "template_family": "TF-DEV-PROMO",
+      "entity_key": "promo:coupon",
+      "fact_slot": "stacking",
+      "category": "营销活动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": "不可叠加",
+      "numeric_spec": "满200减30",
+      "title": "店铺满减券叠加规则旧版",
+      "tags": [
+        "满减",
+        "优惠券",
+        "历史"
+      ],
+      "body": "2025年期间店铺满200减30优惠券不可叠加平台百亿补贴，违者扣减活动补贴。",
+      "valid_from": "2025-01-01T00:00:00.000Z",
+      "valid_to": "2026-01-01T00:00:00.000Z",
+      "status": "superseded",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/dev/TF-DEV-PROMO",
+      "locator": "synthetic://post-rag/dev/TF-DEV-PROMO#card:D-PR-OLD",
+      "content_digest": "7632558b583e8128594eb15d5686aef72269168910b7eb239130e3a79f326fb0"
+    },
+    {
+      "id": "D-PR-CUR",
+      "split": "dev",
+      "template_family": "TF-DEV-PROMO",
+      "entity_key": "promo:coupon",
+      "fact_slot": "stacking",
+      "category": "营销活动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "满199减25",
+      "title": "店铺满减券叠加规则现行版",
+      "tags": [
+        "满减",
+        "优惠券",
+        "现行"
+      ],
+      "body": "2026年起店铺满199减25优惠券允许与平台官方立减并行生效，但单笔封顶减免50元。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": "D-PR-OLD",
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/dev/TF-DEV-PROMO",
+      "locator": "synthetic://post-rag/dev/TF-DEV-PROMO#card:D-PR-CUR",
+      "content_digest": "af000eed018e2f04819899ab78b32b09fe4f687528cd3dd421ce5d083afca1ff"
+    },
+    {
+      "id": "D-BL-01",
+      "split": "dev",
+      "template_family": "TF-DEV-BILLING",
+      "entity_key": "billing:rebate",
+      "fact_slot": "trigger",
+      "category": "财务结算",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "月销50万元",
+      "title": "季度达量返点触发条件",
+      "tags": [
+        "返点",
+        "结算",
+        "达量"
+      ],
+      "body": "核心经销伙伴单月有效回款突破50万元即可触发季度阶梯返利流程，具体税率扣减参见附表规则。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "D-BL-02"
+      ],
+      "source_ref": "synthetic://post-rag/dev/TF-DEV-BILLING",
+      "locator": "synthetic://post-rag/dev/TF-DEV-BILLING#card:D-BL-01",
+      "content_digest": "a8b4f579fddbfeed0824e3ee56cfc681664d21ec85743f578101875fda152bc4"
+    },
+    {
+      "id": "D-BL-02",
+      "split": "dev",
+      "template_family": "TF-DEV-BILLING",
+      "entity_key": "billing:tax",
+      "fact_slot": "formula",
+      "category": "财务结算",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "6%专票抵扣",
+      "title": "附表：返利开票与税额折算明细",
+      "tags": [
+        "专票",
+        "税率",
+        "折算"
+      ],
+      "body": "所有激励奖金须由合作方开具6%现代服务业增值税专用发票，未提供合规票据则按代扣税率下调结算净额。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/dev/TF-DEV-BILLING",
+      "locator": "synthetic://post-rag/dev/TF-DEV-BILLING#card:D-BL-02",
+      "content_digest": "f43d07c801eeae5d623162b5e7a1fa65592476d924fe0dc72708d8c5ccbbe715"
+    },
+    {
+      "id": "T-SYN-01",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-01",
+      "fact_slot": "policy",
+      "category": "干线承运",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "超大尺寸家纺跨省干线托运计费办法",
+      "tags": [
+        "干线",
+        "计费",
+        "抛重"
+      ],
+      "body": "针对体积超限的床上织物，承运方按外箱长宽高折算抛重系数，并依目的地省份阶梯表核算单票承运支出。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-01",
+      "content_digest": "918f8f0e3a817185de5d363857505efa1fcf0586fb55d32207aa52691bbb4d8f"
+    },
+    {
+      "id": "T-SYN-02",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-02",
+      "fact_slot": "policy",
+      "category": "逆向退换",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "瑕疵货品寄回检验与原路退还作业指引",
+      "tags": [
+        "瑕疵",
+        "质检",
+        "逆向"
+      ],
+      "body": "消费者因材质破损申请退回商品，仓内验货员核验实拍凭证无误后，系统自动触发原支付渠道款项返还。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-02",
+      "content_digest": "f206f4750017e25a0e1a7c31bf16a77c7559f83e5c8c365412ffa8ebdde30de1"
+    },
+    {
+      "id": "T-SYN-03",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-03",
+      "fact_slot": "policy",
+      "category": "采购履约",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "上游生产工厂延期交付违约扣款条例",
+      "tags": [
+        "工厂",
+        "违约",
+        "交期"
+      ],
+      "body": "代工制造企业未按采购合同约定日期完成大货入仓，每滞后一个自然日按该批次货值千分之五计提罚金。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-03",
+      "content_digest": "a8cb8886fa0a8d0de9cb96f7c22169ce3ba25dd813b0681d502e857d0e696f1e"
+    },
+    {
+      "id": "T-SYN-04",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-04",
+      "fact_slot": "policy",
+      "category": "资金风控",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "大额异常交易反欺诈人工复核规范",
+      "tags": [
+        "风控",
+        "反欺诈",
+        "复核"
+      ],
+      "body": "同一收件终端短时高频下单且客单价显著偏离均值时，风控引擎自动挂起履约单，须由专员电话核实真实意图。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-04",
+      "content_digest": "afe03f87ba71067a18ec827720e2a822d1e7aad231fe4e37d74dd31c84a80b09"
+    },
+    {
+      "id": "T-SYN-05",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-05",
+      "fact_slot": "policy",
+      "category": "库存周转",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "长尾滞销品清仓折价与呆滞计提标准",
+      "tags": [
+        "滞销",
+        "呆滞",
+        "清仓"
+      ],
+      "body": "连续九十天零动销的在库商品划入呆滞清单，财务按月计提跌价准备，运营须在一周内启动折扣特卖消化。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-05",
+      "content_digest": "6a19bfbf774420e773ba76d593ed89db142686d7de01885e12dd760a236bdc7b"
+    },
+    {
+      "id": "T-SYN-06",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-06",
+      "fact_slot": "policy",
+      "category": "视觉合规",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "商品详情页宣传措辞违禁风险排查清单",
+      "tags": [
+        "详情页",
+        "措辞",
+        "排查"
+      ],
+      "body": "上架前须逐条过滤绝对化修饰用语与未经检验机构背书的功效承诺，规避市场监管部门行政处罚与链接下架。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-06",
+      "content_digest": "93644b3c22decceefdea7baa08c66139d1ddc6fefef68c72c18fb55e06c24b25"
+    },
+    {
+      "id": "T-SYN-07",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-07",
+      "fact_slot": "policy",
+      "category": "客户服务",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "夜间无人值守时段自动应答与工单流转",
+      "tags": [
+        "夜班",
+        "应答",
+        "工单"
+      ],
+      "body": "晚间十一点至次日八点启用智能话术兜底常见咨询，涉及改址或紧急拦截诉求则生成高优工单交早班优先处置。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-07",
+      "content_digest": "c71cae5ac93dc3bc146f995701bc4811136953c117bb4af3bb251c6c0b045473"
+    },
+    {
+      "id": "T-SYN-08",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-08",
+      "fact_slot": "policy",
+      "category": "包装耗材",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "易碎玻璃器皿防震缓冲装箱工艺要求",
+      "tags": [
+        "玻璃",
+        "缓冲",
+        "装箱"
+      ],
+      "body": "陶瓷与玻璃制品必须套双层气泡柱并在瓦楞外箱四角加装护角板，跌落测试达标后方可交付揽收。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-08",
+      "content_digest": "5ac812cedf4a7039924ca3decad96790f1604ee0308650ed2a742ef8abba2e7a"
+    },
+    {
+      "id": "T-SYN-09",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-09",
+      "fact_slot": "policy",
+      "category": "利润核算",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "单品净收益归因口径与变动费用分摊",
+      "tags": [
+        "净收益",
+        "归因",
+        "分摊"
+      ],
+      "body": "核算单款商品真实盈利时，除扣减采购进价外，还须将站内推广消耗、平台技术服务费与退损率按比例摊入。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-09",
+      "content_digest": "508f06321de6d44b98d41973779781911938bf184f188f2f1461b79f377298c5"
+    },
+    {
+      "id": "T-SYN-10",
+      "split": "test",
+      "template_family": "TF-TEST-SYNONYM",
+      "entity_key": "syn:T-SYN-10",
+      "fact_slot": "policy",
+      "category": "账号权限",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "离职员工后台密钥吊销与店铺安全交接",
+      "tags": [
+        "离职",
+        "密钥",
+        "交接"
+      ],
+      "body": "人员办理退出手续当日，运维须立即注销其子账号登录凭证、轮换接口令牌并收回财务提现复核权限。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SYNONYM",
+      "locator": "synthetic://post-rag/test/TF-TEST-SYNONYM#card:T-SYN-10",
+      "content_digest": "b750e16d694413c6acc546e49c8d363fb3cb0254852158420da0bdc05db1cc4f"
+    },
+    {
+      "id": "T-FR-01",
+      "split": "test",
+      "template_family": "TF-TEST-FREIGHT",
+      "entity_key": "freight:淘系:江浙沪",
+      "fact_slot": "rate",
+      "category": "运费标准",
+      "platform": "淘系",
+      "region": "江浙沪",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "首重3.5元/单，续重1.0元/kg",
+      "title": "电商渠道运费账单结算标准（淘系-江浙沪）",
+      "tags": [
+        "运费标准",
+        "淘系",
+        "江浙沪",
+        "中通"
+      ],
+      "body": "本模板规范淘系渠道发往江浙沪的包裹运费账单核算：默认承运商为中通，结算费率为首重3.5元/单，续重1.0元/kg；补充条款：日均500单以上可享返利。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-FREIGHT",
+      "locator": "synthetic://post-rag/test/TF-TEST-FREIGHT#card:T-FR-01",
+      "content_digest": "3a120fbc3d0f627f9ea38a3f49fd7e73b860c91b6ebbbb2b5adcf2a9537091c2"
+    },
+    {
+      "id": "T-FR-02",
+      "split": "test",
+      "template_family": "TF-TEST-FREIGHT",
+      "entity_key": "freight:淘系:京津冀",
+      "fact_slot": "rate",
+      "category": "运费标准",
+      "platform": "淘系",
+      "region": "京津冀",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "首重4.8元/单，续重1.5元/kg",
+      "title": "电商渠道运费账单结算标准（淘系-京津冀）",
+      "tags": [
+        "运费标准",
+        "淘系",
+        "京津冀",
+        "圆通"
+      ],
+      "body": "本模板规范淘系渠道发往京津冀的包裹运费账单核算：默认承运商为圆通，结算费率为首重4.8元/单，续重1.5元/kg；补充条款：暴雪天气加收季节性附加费。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-FREIGHT",
+      "locator": "synthetic://post-rag/test/TF-TEST-FREIGHT#card:T-FR-02",
+      "content_digest": "5c55c93a93db1e10b0af623b46af24a0b94da021360353c495513c6b05284045"
+    },
+    {
+      "id": "T-FR-03",
+      "split": "test",
+      "template_family": "TF-TEST-FREIGHT",
+      "entity_key": "freight:淘系:偏远地区",
+      "fact_slot": "rate",
+      "category": "运费标准",
+      "platform": "淘系",
+      "region": "偏远地区",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "首重12.0元/单，续重6.0元/kg",
+      "title": "电商渠道运费账单结算标准（淘系-偏远地区）",
+      "tags": [
+        "运费标准",
+        "淘系",
+        "偏远地区",
+        "邮政EMS"
+      ],
+      "body": "本模板规范淘系渠道发往偏远地区的包裹运费账单核算：默认承运商为邮政EMS，结算费率为首重12.0元/单，续重6.0元/kg；补充条款：西藏新疆青海统一定价。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-FREIGHT",
+      "locator": "synthetic://post-rag/test/TF-TEST-FREIGHT#card:T-FR-03",
+      "content_digest": "ac923a9d72920f02fbb8e81a3f1e0822056826ace1fbc008eee847b741aaca6f"
+    },
+    {
+      "id": "T-FR-04",
+      "split": "test",
+      "template_family": "TF-TEST-FREIGHT",
+      "entity_key": "freight:拼多多:江浙沪",
+      "fact_slot": "rate",
+      "category": "运费标准",
+      "platform": "拼多多",
+      "region": "江浙沪",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "首重2.9元/单，续重0.8元/kg",
+      "title": "电商渠道运费账单结算标准（拼多多-江浙沪）",
+      "tags": [
+        "运费标准",
+        "拼多多",
+        "江浙沪",
+        "极兔"
+      ],
+      "body": "本模板规范拼多多渠道发往江浙沪的包裹运费账单核算：默认承运商为极兔，结算费率为首重2.9元/单，续重0.8元/kg；补充条款：需使用平台电子面单。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-FREIGHT",
+      "locator": "synthetic://post-rag/test/TF-TEST-FREIGHT#card:T-FR-04",
+      "content_digest": "59bd8ece13b8060d862db7d2ea35c4a74497ba68d3f2cdfa47d6fb29778d3d26"
+    },
+    {
+      "id": "T-FR-05",
+      "split": "test",
+      "template_family": "TF-TEST-FREIGHT",
+      "entity_key": "freight:拼多多:珠三角",
+      "fact_slot": "rate",
+      "category": "运费标准",
+      "platform": "拼多多",
+      "region": "珠三角",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "首重3.2元/单，续重1.0元/kg",
+      "title": "电商渠道运费账单结算标准（拼多多-珠三角）",
+      "tags": [
+        "运费标准",
+        "拼多多",
+        "珠三角",
+        "申通"
+      ],
+      "body": "本模板规范拼多多渠道发往珠三角的包裹运费账单核算：默认承运商为申通，结算费率为首重3.2元/单，续重1.0元/kg；补充条款：揽收时效考核24小时。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-FREIGHT",
+      "locator": "synthetic://post-rag/test/TF-TEST-FREIGHT#card:T-FR-05",
+      "content_digest": "b95adf1c35a335fbc8384081d54cef37f890bed13c96013a5ee50c246384be4a"
+    },
+    {
+      "id": "T-FR-06",
+      "split": "test",
+      "template_family": "TF-TEST-FREIGHT",
+      "entity_key": "freight:拼多多:偏远地区",
+      "fact_slot": "rate",
+      "category": "运费标准",
+      "platform": "拼多多",
+      "region": "偏远地区",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "首重10.5元/单，续重5.0元/kg",
+      "title": "电商渠道运费账单结算标准（拼多多-偏远地区）",
+      "tags": [
+        "运费标准",
+        "拼多多",
+        "偏远地区",
+        "中通集运"
+      ],
+      "body": "本模板规范拼多多渠道发往偏远地区的包裹运费账单核算：默认承运商为中通集运，结算费率为首重10.5元/单，续重5.0元/kg；补充条款：走平台中转集运仓免直发加价。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-FREIGHT",
+      "locator": "synthetic://post-rag/test/TF-TEST-FREIGHT#card:T-FR-06",
+      "content_digest": "9acec06dc5cec6ef8fc32c9b63b410a756f0bf7f908b63a0bea10a89e97d1906"
+    },
+    {
+      "id": "T-FR-07",
+      "split": "test",
+      "template_family": "TF-TEST-FREIGHT",
+      "entity_key": "freight:抖店:江浙沪",
+      "fact_slot": "rate",
+      "category": "运费标准",
+      "platform": "抖店",
+      "region": "江浙沪",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "首重3.1元/单，续重0.9元/kg",
+      "title": "电商渠道运费账单结算标准（抖店-江浙沪）",
+      "tags": [
+        "运费标准",
+        "抖店",
+        "江浙沪",
+        "韵达"
+      ],
+      "body": "本模板规范抖店渠道发往江浙沪的包裹运费账单核算：默认承运商为韵达，结算费率为首重3.1元/单，续重0.9元/kg；补充条款：直播大促锁仓保价。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-FREIGHT",
+      "locator": "synthetic://post-rag/test/TF-TEST-FREIGHT#card:T-FR-07",
+      "content_digest": "444ebac5610192728ffc833f1a72b4a10c87650173b4bad51d291a3b1c1d9de0"
+    },
+    {
+      "id": "T-FR-08",
+      "split": "test",
+      "template_family": "TF-TEST-FREIGHT",
+      "entity_key": "freight:抖店:偏远地区",
+      "fact_slot": "rate",
+      "category": "运费标准",
+      "platform": "抖店",
+      "region": "偏远地区",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "首重13.5元/单，续重6.5元/kg",
+      "title": "电商渠道运费账单结算标准（抖店-偏远地区）",
+      "tags": [
+        "运费标准",
+        "抖店",
+        "偏远地区",
+        "顺丰陆运"
+      ],
+      "body": "本模板规范抖店渠道发往偏远地区的包裹运费账单核算：默认承运商为顺丰陆运，结算费率为首重13.5元/单，续重6.5元/kg；补充条款：高客单默认升级顺丰。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-FREIGHT",
+      "locator": "synthetic://post-rag/test/TF-TEST-FREIGHT#card:T-FR-08",
+      "content_digest": "4af3ff39bbb561efefeeb406cbc054bfdde4a1f68abaee9ef41b6ac246a52bb8"
+    },
+    {
+      "id": "T-AFS-01",
+      "split": "test",
+      "template_family": "TF-TEST-AFTERSALE",
+      "entity_key": "afs:淘系",
+      "fact_slot": "auto_agree",
+      "category": "售后处置",
+      "platform": "淘系",
+      "region": "全国",
+      "sku_model": null,
+      "negation": "不含运费险赔付",
+      "numeric_spec": "48小时自动同意",
+      "title": "电商渠道售后工单自动处置标准（淘系）",
+      "tags": [
+        "售后处置",
+        "淘系",
+        "48小时自动同意"
+      ],
+      "body": "淘系仅退款申请金额低于30元且未发货时48小时自动同意，不含运费险赔付。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-AFTERSALE",
+      "locator": "synthetic://post-rag/test/TF-TEST-AFTERSALE#card:T-AFS-01",
+      "content_digest": "13a38f859eb9c5b497502b207b5f0e9891c15c44d9d163a3013faeacf6646557"
+    },
+    {
+      "id": "T-AFS-02",
+      "split": "test",
+      "template_family": "TF-TEST-AFTERSALE",
+      "entity_key": "afs:拼多多",
+      "fact_slot": "auto_agree",
+      "category": "售后处置",
+      "platform": "拼多多",
+      "region": "全国",
+      "sku_model": null,
+      "negation": "支持平台极速退款",
+      "numeric_spec": "24小时自动同意",
+      "title": "电商渠道售后工单自动处置标准（拼多多）",
+      "tags": [
+        "售后处置",
+        "拼多多",
+        "24小时自动同意"
+      ],
+      "body": "拼多多仅退款申请金额低于50元时24小时自动同意，支持平台极速退款并同步扣减保证金。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-AFTERSALE",
+      "locator": "synthetic://post-rag/test/TF-TEST-AFTERSALE#card:T-AFS-02",
+      "content_digest": "a9817c52763725544b5f8dcbec0a8a953ae364871ce553e04549a4ca37a5ce4b"
+    },
+    {
+      "id": "T-AFS-03",
+      "split": "test",
+      "template_family": "TF-TEST-AFTERSALE",
+      "entity_key": "afs:抖店",
+      "fact_slot": "auto_agree",
+      "category": "售后处置",
+      "platform": "抖店",
+      "region": "全国",
+      "sku_model": null,
+      "negation": "不支持无凭证仅退款",
+      "numeric_spec": "36小时人工审核",
+      "title": "电商渠道售后工单自动处置标准（抖店）",
+      "tags": [
+        "售后处置",
+        "抖店",
+        "36小时人工审核"
+      ],
+      "body": "抖店签收后售后申请统一进入36小时人工审核队列，不支持无凭证仅退款。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-AFTERSALE",
+      "locator": "synthetic://post-rag/test/TF-TEST-AFTERSALE#card:T-AFS-03",
+      "content_digest": "08d6119c151781eaa0215c4d35b0158c54fde5640553ad469c2deb1d5586173e"
+    },
+    {
+      "id": "T-AFS-04",
+      "split": "test",
+      "template_family": "TF-TEST-AFTERSALE",
+      "entity_key": "afs:京东",
+      "fact_slot": "auto_agree",
+      "category": "售后处置",
+      "platform": "京东",
+      "region": "全国",
+      "sku_model": null,
+      "negation": "含免费上门取件",
+      "numeric_spec": "12小时上门取件",
+      "title": "电商渠道售后工单自动处置标准（京东）",
+      "tags": [
+        "售后处置",
+        "京东",
+        "12小时上门取件"
+      ],
+      "body": "京东自营联运售后在12小时内指派快递员免费上门取件，含免费上门取件费用由店铺承担。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-AFTERSALE",
+      "locator": "synthetic://post-rag/test/TF-TEST-AFTERSALE#card:T-AFS-04",
+      "content_digest": "bf02b392563589925b17ac8d642bd4f90a103d9f5a16bf30521be44898c48678"
+    },
+    {
+      "id": "T-SKU-01",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "sku:MZ-200-Pro",
+      "fact_slot": "spec",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "MZ-200-Pro",
+      "negation": "不支持水洗",
+      "numeric_spec": "180cm×200cm 成本42.5元/件",
+      "title": "蚊帐型号MZ-200-Pro规格与成本口径",
+      "tags": [
+        "MZ-200-Pro",
+        "蚊帐",
+        "不支持水洗"
+      ],
+      "body": "MZ-200-Pro为加密支架款，尺寸180cm×200cm，出厂含税成本42.5元/件，涂层网纱不支持水洗，仅支持湿布擦拭。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-01",
+      "content_digest": "892b8ba81c345ad7d3f565aa4a395d1dab09fc706d0e8cd611ea381e0a53b0a1"
+    },
+    {
+      "id": "T-SKU-02",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "sku:MZ-200-Lite",
+      "fact_slot": "spec",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "MZ-200-Lite",
+      "negation": "支持机洗",
+      "numeric_spec": "180cm×200cm 成本26.0元/件",
+      "title": "蚊帐型号MZ-200-Lite规格与成本口径",
+      "tags": [
+        "MZ-200-Lite",
+        "蚊帐",
+        "支持机洗"
+      ],
+      "body": "MZ-200-Lite为轻便折叠款，尺寸180cm×200cm，出厂含税成本26.0元/件，普通涤纶网纱支持机洗。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-02",
+      "content_digest": "6c543d2fc287c9eefca59eb85c50741c415dde8b60ed7f164e60e7781db0c3d8"
+    },
+    {
+      "id": "T-SKU-03",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "sku:MZ-200-Max",
+      "fact_slot": "spec",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "MZ-200-Max",
+      "negation": "不含安装支架",
+      "numeric_spec": "200cm×220cm 成本58.0元/件",
+      "title": "蚊帐型号MZ-200-Max规格与成本口径",
+      "tags": [
+        "MZ-200-Max",
+        "蚊帐",
+        "不含安装支架"
+      ],
+      "body": "MZ-200-Max为加大加高款，尺寸200cm×220cm，出厂含税成本58.0元/件，基础版不含安装支架需单独选购。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-03",
+      "content_digest": "dfdd5dfae9d233011918773a2548580c55daaa96522b5d34d8b6bc8e5261f5e1"
+    },
+    {
+      "id": "T-SKU-04",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "sku:LX-500A",
+      "fact_slot": "fee",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "LX-500A",
+      "negation": "不按件计费",
+      "numeric_spec": "2.4元/kg 按重量计费",
+      "title": "凉席LX-500A包装物流计费单位",
+      "tags": [
+        "LX-500A",
+        "元/kg",
+        "重量计费"
+      ],
+      "body": "型号LX-500A冰丝凉席发大件物流时统一按2.4元/kg重量计费，不按件计费，单箱上限15kg。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-04",
+      "content_digest": "9a2472c159ed5042bf107c2998d0cd87bc5d02ee1f3df7841ec0f5ce9d9eaa44"
+    },
+    {
+      "id": "T-SKU-05",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "sku:LX-500B",
+      "fact_slot": "fee",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "LX-500B",
+      "negation": "不按重量计费",
+      "numeric_spec": "6.5元/件 按件计费",
+      "title": "凉席LX-500B包装物流计费单位",
+      "tags": [
+        "LX-500B",
+        "元/件",
+        "按件计费"
+      ],
+      "body": "型号LX-500B便携软席发快递时统一按6.5元/件固定单价计费，不按重量计费，单单限购5件。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-05",
+      "content_digest": "3e11cab959a42fa88d2c9181fe87a77b0265b50a39c6eb8a4e5ccee41103d3d2"
+    },
+    {
+      "id": "T-SKU-06",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "rule:free-ship-99",
+      "fact_slot": "threshold",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "SHIP-TIER-A",
+      "negation": "不含偏远地区",
+      "numeric_spec": "实付满99元包邮",
+      "title": "日常单品满99元包邮门槛规则",
+      "tags": [
+        "满99元",
+        "包邮",
+        "不含偏远地区"
+      ],
+      "body": "A类日用单品实付满99元包邮，未满99元收取6元基础运费，且该包邮权益不含偏远地区。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-06",
+      "content_digest": "6a450794088843c4964ba465c9fecae6becbfd712baa7ff5a9d985117065dbcd"
+    },
+    {
+      "id": "T-SKU-07",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "rule:free-ship-199",
+      "fact_slot": "threshold",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "SHIP-TIER-B",
+      "negation": "含全国包邮",
+      "numeric_spec": "实付满199元包邮",
+      "title": "大件套装满199元包邮门槛规则",
+      "tags": [
+        "满199元",
+        "包邮",
+        "全国"
+      ],
+      "body": "B类大件家纺套装实付满199元全国包邮，未满199元收取15元大件运费。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-07",
+      "content_digest": "e5c447b6f078978033c8cba9ce941198bb3b6ab4aa23e998136bc0e19e87317e"
+    },
+    {
+      "id": "T-SKU-08",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "sku:ZT-88",
+      "fact_slot": "warranty",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "ZT-88",
+      "negation": "不支持七天无理由拆封退货",
+      "numeric_spec": "质保180天",
+      "title": "乳胶枕ZT-88质保与拆封退货限制",
+      "tags": [
+        "ZT-88",
+        "180天",
+        "不支持拆封退货"
+      ],
+      "body": "型号ZT-88真空压缩乳胶枕提供180天塌陷换新质保，但贴身寝具真空袋拆封后不支持七天无理由退货。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-08",
+      "content_digest": "a8641fce17962136652c925b2bca3ff73b95f9fb33dd3e1fc8f7d4a87a194e40"
+    },
+    {
+      "id": "T-SKU-09",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "sku:ZT-88-PRO",
+      "fact_slot": "warranty",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "ZT-88-PRO",
+      "negation": "支持30天试睡退货",
+      "numeric_spec": "质保365天",
+      "title": "乳胶枕ZT-88-PRO质保与试睡政策",
+      "tags": [
+        "ZT-88-PRO",
+        "365天",
+        "30天试睡"
+      ],
+      "body": "型号ZT-88-PRO升级款乳胶枕提供365天质保，并支持拆封后30天无忧试睡退货，退货运费由店铺承担。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-09",
+      "content_digest": "3009ca02a094eb7f269eeb5fd31dc4630a5993add1792b653b0b2267c670b194"
+    },
+    {
+      "id": "T-SKU-10",
+      "split": "test",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "entity_key": "sku:BX-12V",
+      "fact_slot": "power",
+      "category": "商品规格",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": "BX-12V",
+      "negation": "严禁直插220V",
+      "numeric_spec": "12V 24W 不可直插220V",
+      "title": "车载小冰箱BX-12V电压与安全禁忌",
+      "tags": [
+        "BX-12V",
+        "12V",
+        "严禁220V"
+      ],
+      "body": "型号BX-12V额定输入12V直流功率24W，严禁直插220V家用插座，家用必须外接专用降压电源适配器。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-SKU-SPEC",
+      "locator": "synthetic://post-rag/test/TF-TEST-SKU-SPEC#card:T-SKU-10",
+      "content_digest": "2e96c71e70486bdd8f884a73559caf90ac82156859d3957d3b9370b59fc98f8f"
+    },
+    {
+      "id": "T-HIS-01-OLD",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:margin_floor",
+      "fact_slot": "margin_floor",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "红线15%",
+      "title": "爆品净毛利率预警红线（2025版）",
+      "tags": [
+        "毛利率",
+        "预警红线",
+        "2025"
+      ],
+      "body": "2025年度规定爆品单日净毛利率低于15%触发黄色预警并暂停直通车加价。",
+      "valid_from": "2025-01-01T00:00:00.000Z",
+      "valid_to": "2026-01-01T00:00:00.000Z",
+      "status": "superseded",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-01-OLD",
+      "content_digest": "0bc263d44e23af42560a1994c1387debb65873156e5b3c981b9ffc56dc923d0f"
+    },
+    {
+      "id": "T-HIS-01-CUR",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:margin_floor",
+      "fact_slot": "margin_floor",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "红线22%",
+      "title": "爆品净毛利率预警红线（2026现行版）",
+      "tags": [
+        "毛利率",
+        "预警红线",
+        "2026"
+      ],
+      "body": "2026年度升级规定爆品单日净毛利率低于22%即触发红色预警并自动降预算30%。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": "T-HIS-01-OLD",
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-01-CUR",
+      "content_digest": "4a20b91d7257e603e1c58883fbb383113caf733a90bd4f40711eb8847986b3e4"
+    },
+    {
+      "id": "T-HIS-02-OLD",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:commission_rate",
+      "fact_slot": "commission_rate",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "纯佣18%",
+      "title": "达人直播坑位与佣金结算比例（2025版）",
+      "tags": [
+        "达人直播",
+        "佣金比例",
+        "2025"
+      ],
+      "body": "2025年腰部达人带货统一采用纯佣18%结算，不设保底坑位费。",
+      "valid_from": "2025-01-01T00:00:00.000Z",
+      "valid_to": "2026-01-01T00:00:00.000Z",
+      "status": "superseded",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-02-OLD",
+      "content_digest": "773ed23b0e8f8382b6e3469251bbebef2d8d2ff0cbfaeb1019a937499fbdeed5"
+    },
+    {
+      "id": "T-HIS-02-CUR",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:commission_rate",
+      "fact_slot": "commission_rate",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "纯佣12%+阶梯激励",
+      "title": "达人直播坑位与佣金结算比例（2026现行版）",
+      "tags": [
+        "达人直播",
+        "佣金比例",
+        "2026"
+      ],
+      "body": "2026年腰部达人带货调整为纯佣12%起步，GMV破50万额外奖励3%阶梯返点。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": "T-HIS-02-OLD",
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-02-CUR",
+      "content_digest": "c4429e974c0afa9cb8d6a1a501f903c1a8cab169a02dce8523ceb26bd9c0856e"
+    },
+    {
+      "id": "T-HIS-03-OLD",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:ad_roi_gate",
+      "fact_slot": "ad_roi_gate",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "ROI<2.2关停",
+      "title": "全站推广投产比关停阈值（2025版）",
+      "tags": [
+        "全站推广",
+        "投产比",
+        "ROI",
+        "2025"
+      ],
+      "body": "2025年冷启动阶段全站推广连续3天ROI低于2.2时由投手手动关停计划。",
+      "valid_from": "2025-01-01T00:00:00.000Z",
+      "valid_to": "2026-01-01T00:00:00.000Z",
+      "status": "superseded",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-03-OLD",
+      "content_digest": "5363253c3a5ababc5a7aca13804b12ac11df27642eb6c9eaa805ab71534d05d5"
+    },
+    {
+      "id": "T-HIS-03-CUR",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:ad_roi_gate",
+      "fact_slot": "ad_roi_gate",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "ROI<3.0关停",
+      "title": "全站推广投产比关停阈值（2026现行版）",
+      "tags": [
+        "全站推广",
+        "投产比",
+        "ROI",
+        "2026"
+      ],
+      "body": "2026年盈利考核阶段全站推广连续2天ROI低于3.0即由巡检自动熔断关停。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": "T-HIS-03-OLD",
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-03-CUR",
+      "content_digest": "303ea435932fc3e75ffbefd4642e95bda2285a27b3e75d66e487ccc3b2cb629c"
+    },
+    {
+      "id": "T-HIS-04-OLD",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:settle_cycle",
+      "fact_slot": "settle_cycle",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "月结30天",
+      "title": "核心面料厂货款账期规则（2025版）",
+      "tags": [
+        "面料厂",
+        "账期",
+        "货款",
+        "2025"
+      ],
+      "body": "2025年与核心面料厂约定次月15日对账、月结30天电汇付款。",
+      "valid_from": "2025-01-01T00:00:00.000Z",
+      "valid_to": "2026-01-01T00:00:00.000Z",
+      "status": "superseded",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-04-OLD",
+      "content_digest": "3b8431086b5c6f1a5a180b78a491116f8d02090ad136eccd8efbaed8aa9a080d"
+    },
+    {
+      "id": "T-HIS-04-CUR",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:settle_cycle",
+      "fact_slot": "settle_cycle",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "月结60天",
+      "title": "核心面料厂货款账期规则（2026现行版）",
+      "tags": [
+        "面料厂",
+        "账期",
+        "货款",
+        "2026"
+      ],
+      "body": "2026年续签协议将核心面料厂账期拉长至月结60天，对账日改为次月20日。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": "T-HIS-04-OLD",
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-04-CUR",
+      "content_digest": "761b2df8f18eaff72d8824c86f02eeedfa369f7998b2e1111d1ec8a35200163a"
+    },
+    {
+      "id": "T-HIS-05-OLD",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:defect_quota",
+      "fact_slot": "defect_quota",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "不良率>3%整批退厂",
+      "title": "质检抽检不良率退厂标准（2025版）",
+      "tags": [
+        "质检",
+        "不良率",
+        "退厂",
+        "2025"
+      ],
+      "body": "2025年入库抽检规定外观不良率超过3%即拒收并整批退厂返工。",
+      "valid_from": "2025-01-01T00:00:00.000Z",
+      "valid_to": "2026-01-01T00:00:00.000Z",
+      "status": "superseded",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-05-OLD",
+      "content_digest": "1f104fcc413b4e38303efc41be8774a396c937a2fa6cbe4018ad5a85ed3e2e96"
+    },
+    {
+      "id": "T-HIS-05-CUR",
+      "split": "test",
+      "template_family": "TF-TEST-MARGIN",
+      "entity_key": "policy:defect_quota",
+      "fact_slot": "defect_quota",
+      "category": "经营红线",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "不良率>1.5%整批退厂",
+      "title": "质检抽检不良率退厂标准（2026现行版）",
+      "tags": [
+        "质检",
+        "不良率",
+        "退厂",
+        "2026"
+      ],
+      "body": "2026年品质升级规定外观不良率超过1.5%即触发整批退厂且运费由工厂承担。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": "T-HIS-05-OLD",
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-MARGIN",
+      "locator": "synthetic://post-rag/test/TF-TEST-MARGIN#card:T-HIS-05-CUR",
+      "content_digest": "71c76c35ba90fa730416c4da507cad670c2a41886162abdfb5d245baaec09659"
+    },
+    {
+      "id": "T-INV-01",
+      "split": "test",
+      "template_family": "TF-TEST-INVENTORY",
+      "entity_key": "inv:alert:a",
+      "fact_slot": "safety_stock",
+      "category": "库存告警",
+      "platform": "淘系",
+      "region": "华东",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "安全库存300件",
+      "title": "华东仓夏凉被安全库存阈值",
+      "tags": [
+        "安全库存",
+        "华东仓",
+        "夏凉被"
+      ],
+      "body": "华东仓夏凉被安全库存线设定为300件，低于300件自动触发补货单。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-INVENTORY",
+      "locator": "synthetic://post-rag/test/TF-TEST-INVENTORY#card:T-INV-01",
+      "content_digest": "10225b4ed46fd81b4102357e435619a1a22a946f4c84da3771bf65b845aa43e6"
+    },
+    {
+      "id": "T-INV-02",
+      "split": "test",
+      "template_family": "TF-TEST-INVENTORY",
+      "entity_key": "inv:alert:b",
+      "fact_slot": "safety_stock",
+      "category": "库存告警",
+      "platform": "淘系",
+      "region": "华东",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "安全库存500件",
+      "title": "华东仓四件套安全库存阈值",
+      "tags": [
+        "安全库存",
+        "华东仓",
+        "四件套"
+      ],
+      "body": "华东仓纯棉四件套安全库存线设定为500件，大促前两周上浮50%。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-INVENTORY",
+      "locator": "synthetic://post-rag/test/TF-TEST-INVENTORY#card:T-INV-02",
+      "content_digest": "99ad614f09a7ec11f4c6a1be0687486a751d884bd7ca87963cf4cbaf5bde5259"
+    },
+    {
+      "id": "T-INV-03",
+      "split": "test",
+      "template_family": "TF-TEST-INVENTORY",
+      "entity_key": "inv:alert:c",
+      "fact_slot": "safety_stock",
+      "category": "库存告警",
+      "platform": "拼多多",
+      "region": "华南",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "安全库存400件",
+      "title": "华南仓冰丝席安全库存阈值",
+      "tags": [
+        "安全库存",
+        "华南仓",
+        "冰丝席"
+      ],
+      "body": "华南仓冰丝席安全库存线设定为400件，日均销超80件触发加急调拨。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-INVENTORY",
+      "locator": "synthetic://post-rag/test/TF-TEST-INVENTORY#card:T-INV-03",
+      "content_digest": "ca5cf258c3d8ccb4530e354d722ff2bb2cdb64776e4d44dd75b574781919caba"
+    },
+    {
+      "id": "T-INV-04",
+      "split": "test",
+      "template_family": "TF-TEST-INVENTORY",
+      "entity_key": "inv:alert:d",
+      "fact_slot": "safety_stock",
+      "category": "库存告警",
+      "platform": "抖店",
+      "region": "华南",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "安全库存250件",
+      "title": "华南仓乳胶枕安全库存阈值",
+      "tags": [
+        "安全库存",
+        "华南仓",
+        "乳胶枕"
+      ],
+      "body": "华南仓乳胶枕安全库存线设定为250件，达人专场前锁库200件。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-INVENTORY",
+      "locator": "synthetic://post-rag/test/TF-TEST-INVENTORY#card:T-INV-04",
+      "content_digest": "4c2c8b023c95a0484e039776b7c164dd259d7ecaa49cb61e586209c147ae9758"
+    },
+    {
+      "id": "T-INV-05",
+      "split": "test",
+      "template_family": "TF-TEST-INVENTORY",
+      "entity_key": "inv:alert:old",
+      "fact_slot": "safety_stock",
+      "category": "库存告警",
+      "platform": "淘系",
+      "region": "华东",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": "安全库存150件",
+      "title": "华东仓夏凉被安全库存旧阈值",
+      "tags": [
+        "安全库存",
+        "华东仓",
+        "历史"
+      ],
+      "body": "2025年旧版华东仓夏凉被安全库存为150件，已作废。",
+      "valid_from": "2025-01-01T00:00:00.000Z",
+      "valid_to": "2026-01-01T00:00:00.000Z",
+      "status": "superseded",
+      "supersedes": null,
+      "related_ids": [],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-INVENTORY",
+      "locator": "synthetic://post-rag/test/TF-TEST-INVENTORY#card:T-INV-05",
+      "content_digest": "9c796f8dc8dbf976a977d1a5b486851a316bbe886acbe9f956c8c52c086e6f37"
+    },
+    {
+      "id": "T-MH-01-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:1:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "跨境保税仓清关异常触发条件",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "申报货值与支付流水差异超5%时触发清关异常单，后续赔付分摊按附件KL-01执行。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-01-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-01-A",
+      "content_digest": "d3c0d7e420b06910f697d575eb14d46b772e9caf30d86e9875453568af1c650a"
+    },
+    {
+      "id": "T-MH-01-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:1:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "附件KL-01：报关差额滞港费分摊细则",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "滞港仓储费超过3天部分由报关行承担60%、品牌方承担40%，财务凭海关放行回执入账。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-01-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-01-B",
+      "content_digest": "dfe24e4617e46d06fe3deff926738020ce79643ec497b9a07a71d88bf977d7bb"
+    },
+    {
+      "id": "T-MH-02-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:2:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "大促超卖缺货应急分级标准",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "单链接超卖量突破200单即升为一级缺货事件，补偿方案依规程OM-02执行。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-02-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-02-A",
+      "content_digest": "5f17617f74eb53449c48325de70d3c1a3b32ca13111e99cb5881fbf8858a3ade"
+    },
+    {
+      "id": "T-MH-02-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:2:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "规程OM-02：一级缺货买家安抚与赔付表",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "向受影响消费者发放10元无门槛代金券并优先安排顺丰空运补发，损耗计入运营异常科目。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-02-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-02-B",
+      "content_digest": "c475b4e7ebb898392eb8a09be0467afbc190a4ce1bc5bee722b1fc871d64a74f"
+    },
+    {
+      "id": "T-MH-03-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:3:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "生鲜冷链断温监测报警规则",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "温控探头连续20分钟高于8摄氏度即触发冷链断温报警，销毁与索赔走标准CD-03。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-03-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-03-A",
+      "content_digest": "89cd8038fcb1bc7aa4c26529c183271b24e3aac9915c4f05f24456ca0d277968"
+    },
+    {
+      "id": "T-MH-03-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:3:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "标准CD-03：变质货物就地销毁与理赔凭证",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "须留存带时间戳的开箱测温视频与承运商签字单，在48小时内向保险公司发起全额货损理赔。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-03-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-03-B",
+      "content_digest": "e817ff5fa2ee444276f01193725d827ecbc168f5b42fb37298d88fb9b63517f9"
+    },
+    {
+      "id": "T-MH-04-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:4:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "直播间价格配置失误熔断机制",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "误设破价低于成本50%导致瞬时涌单时立即下架链接，后续履约策略看预案PR-04。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-04-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-04-A",
+      "content_digest": "33249d86fa890fd561027daa4b7e6091c3a57dd14b7760d75384063971a3b7d5"
+    },
+    {
+      "id": "T-MH-04-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:4:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "预案PR-04：错价订单沟通与风控止损",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "对单地址拍多件的黄牛号申请平台异常订单报备，普通首单客户给予30元红包协商撤单。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-04-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-04-B",
+      "content_digest": "536a5b9cf451b53bc0f254fd770c29603d4a8d8e21bb0240e0dc2274692f6ecc"
+    },
+    {
+      "id": "T-MH-05-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:5:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "包装条码混贴导致错发判定流程",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "复核称重偏差超150克即锁定条码混贴批次，返工费用追责遵循条款BC-05。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-05-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-05-A",
+      "content_digest": "28b67051f524983249a2f321f4cfc14ca223064129d0e3a7c5245423c033d50b"
+    },
+    {
+      "id": "T-MH-05-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:5:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "条款BC-05：贴标外包商返工扣款公式",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "外包服务商按错发单量每单赔偿18元双程邮费与人工复核费，从当月服务费尾款直扣。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-05-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-05-B",
+      "content_digest": "dc13eebdb389b9c01eff07029f394b615a1e1f8def72c5da3d2ded14c9890854"
+    },
+    {
+      "id": "T-MH-06-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:6:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "平台抽检甲醛超标下架应对入口",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "收到质检抽查不合格通知须2小时内冻结同批次在售库存，复检申诉流程见手册QA-06。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-06-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-06-A",
+      "content_digest": "b845010045bed2a966cb1208ac578363d33d1a35b23254e27686339f1c9ca6ee"
+    },
+    {
+      "id": "T-MH-06-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:6:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "手册QA-06：CMA第三方复检与解封申诉",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "抽取同批留样送具备CMA资质实验室复测，凭合格检测报告原件在5个工作日内提交平台解封。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-06-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-06-B",
+      "content_digest": "677ebfe1dc8aea29a2e6f5c921aafda86d8c9bba0e9737cc82ba696e8df33074"
+    },
+    {
+      "id": "T-MH-07-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:7:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "海外直邮关税预收不足补缴触发",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "海关核定完税价高于系统预估值时产生关税缺口，补缴通知按协议TX-07推进。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-07-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-07-A",
+      "content_digest": "824f04acf875f8cf2d292b5cb27e72c4167d9c6c0f988f3ad5c6986a2922d480"
+    },
+    {
+      "id": "T-MH-07-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:7:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "协议TX-07：税费差额代垫与回款核销",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "差额低于50元由店铺营销费直接兜底免追缴，高于50元发短信链接引导收件人在线补税。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-07-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-07-B",
+      "content_digest": "8ad4707d2707cd801eb4e89847c44b1c44c4742b02c35d5d2268b81178e2199a"
+    },
+    {
+      "id": "T-MH-08-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:8:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "分销商乱价窜货监测判定规则",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "价格巡检抓拍到授权店实付价低于控价红线9折即立案，处罚措施依制度CH-08实施。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-08-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-08-A",
+      "content_digest": "f5df3769d92af2f317c5f1d49f5ae1eb0231173814129daedd31ff795ba698aa"
+    },
+    {
+      "id": "T-MH-08-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:8:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "制度CH-08：违规分销断货与保证金扣除",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "首次警告限24小时调回，二次违规扣除5000元市场秩序保证金并暂停供货30天。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-08-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-08-B",
+      "content_digest": "a38e953f6dace3791a2dc752bd1ce69177a83750a31cafcd93442a5f7fb4c5f6"
+    },
+    {
+      "id": "T-MH-09-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:9:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "仓储ERP与平台库存同步延迟告警",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "接口积压超5分钟未回传实扣库存即触发同步延迟告警，降级保护动作按手册SY-09执行。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-09-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-09-A",
+      "content_digest": "efe9398ac8d479cf2723a16fdd7c8751683b1553b5d626f3ba1069382c807a4c"
+    },
+    {
+      "id": "T-MH-09-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:9:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "手册SY-09：库存接口熔断与预留安全池",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "自动将前台可售库存压降至可用数的70%，并关闭自动审单改由人工每10分钟批处理。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-09-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-09-B",
+      "content_digest": "ee8b0e80c818f79fbc67db5136e35ce357c85fe3b6d0ec5a34ec10c7a5cfaa78"
+    },
+    {
+      "id": "T-MH-10-A",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:10:trigger",
+      "fact_slot": "entry",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "定制刺绣商品生产返修判定节点",
+      "tags": [
+        "联动",
+        "入口"
+      ],
+      "body": "文字拼写偏差或线色错误属于工厂工艺缺陷，客户重做时效遵循规范EM-10。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-10-B"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-10-A",
+      "content_digest": "63cc6b0d2d0892dce9ffea1d33b34f1d0523b4c344c8a86105d72da91ffa95e7"
+    },
+    {
+      "id": "T-MH-10-B",
+      "split": "test",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "entity_key": "mh:10:action",
+      "fact_slot": "remedy",
+      "category": "合规联动",
+      "platform": "全渠道",
+      "region": "全国",
+      "sku_model": null,
+      "negation": null,
+      "numeric_spec": null,
+      "title": "规范EM-10：定制缺陷加急重制与运费补贴",
+      "tags": [
+        "联动",
+        "处置"
+      ],
+      "body": "工厂必须在24小时内优先插单重做并直发顺丰特快，同时免收客户原件退回费用。",
+      "valid_from": "2026-01-01T00:00:00.000Z",
+      "valid_to": null,
+      "status": "active",
+      "supersedes": null,
+      "related_ids": [
+        "T-MH-10-A"
+      ],
+      "source_ref": "synthetic://post-rag/test/TF-TEST-COMPLIANCE",
+      "locator": "synthetic://post-rag/test/TF-TEST-COMPLIANCE#card:T-MH-10-B",
+      "content_digest": "0a56c0720a4cec9c7f07e54152e1b04d5015859975a079a4d2bc93a9a3ed1967"
+    }
+  ],
+  "queries": [
+    {
+      "id": "DEV-SYN-01",
+      "split": "dev",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-DEV-BILLING",
+      "query": "业绩达标之后怎么拿奖励补贴",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "D-BL-01"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "DEV-HIST-01",
+      "split": "dev",
+      "category": "historical_as_of",
+      "template_family": "TF-DEV-PROMO",
+      "query": "2025年店铺满减券叠加规则是什么",
+      "temporal_mode": "AS_OF",
+      "as_of": "2025-06-15T00:00:00.000Z",
+      "gold_ids": [
+        "D-PR-OLD"
+      ],
+      "forbidden_ids": [
+        "D-PR-CUR"
+      ],
+      "unanswerable": false
+    },
+    {
+      "id": "DEV-OOD-01",
+      "split": "dev",
+      "category": "unanswerable_ood",
+      "template_family": "TF-DEV-WAREHOUSE",
+      "query": "南极科考站冷链破冰船运费标准",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true
+    },
+    {
+      "id": "Q-SYN-01",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "大件被褥异地快递怎么算钱",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-01"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-SYN-02",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "东西坏了买主退货多久打钱",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-02"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-SYN-03",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "供货商晚送货怎么罚钱",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-03"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-SYN-04",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "疑似刷单羊毛党怎么拦截",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-04"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-SYN-05",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "卖不动的压仓货如何降价处理",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-05"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-SYN-06",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "主图和文案哪些极限词不能写",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-06"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-SYN-07",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "半夜顾客发消息没人回怎么办",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-07"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-SYN-08",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "怕摔的杯子打包要注意什么",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-08"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-SYN-09",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "算一款爆品到底赚不赚钱要扣掉啥",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-09"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-SYN-10",
+      "split": "test",
+      "category": "zero_lexical_synonym",
+      "template_family": "TF-TEST-SYNONYM",
+      "query": "同事走人了怎么防着网店密码泄露",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SYN-10"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-TMP-01",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "拼多多发往偏远地区的运费账单费率与承运商是什么",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-FR-06"
+      ],
+      "forbidden_ids": [
+        "T-FR-03",
+        "T-FR-08",
+        "T-FR-04"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-TMP-02",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "淘系发京津冀的运费账单结算标准和附加费",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-FR-02"
+      ],
+      "forbidden_ids": [
+        "T-FR-01",
+        "T-FR-03"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-TMP-03",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "抖店江浙沪运费标准和承运商",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-FR-07"
+      ],
+      "forbidden_ids": [
+        "T-FR-01",
+        "T-FR-04",
+        "T-FR-08"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-TMP-04",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "拼多多珠三角包裹运费结算费率",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-FR-05"
+      ],
+      "forbidden_ids": [
+        "T-FR-04",
+        "T-FR-06"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-TMP-05",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "淘系偏远地区西藏新疆运费标准",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-FR-03"
+      ],
+      "forbidden_ids": [
+        "T-FR-06",
+        "T-FR-08"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-TMP-06",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "抖店偏远地区高客单运费承运商与费率",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-FR-08"
+      ],
+      "forbidden_ids": [
+        "T-FR-03",
+        "T-FR-06",
+        "T-FR-07"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-TMP-07",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-AFTERSALE",
+      "query": "拼多多仅退款自动同意时限与保证金规则",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-AFS-02"
+      ],
+      "forbidden_ids": [
+        "T-AFS-01",
+        "T-AFS-03"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-TMP-08",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-AFTERSALE",
+      "query": "抖店签收后售后人工审核时限",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-AFS-03"
+      ],
+      "forbidden_ids": [
+        "T-AFS-01",
+        "T-AFS-02",
+        "T-AFS-04"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-TMP-09",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-AFTERSALE",
+      "query": "京东售后上门取件时效与费用承担",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-AFS-04"
+      ],
+      "forbidden_ids": [
+        "T-AFS-01",
+        "T-AFS-02"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-TMP-10",
+      "split": "test",
+      "category": "near_template_disambiguation",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "淘系江浙沪日均500单返利运费标准",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-FR-01"
+      ],
+      "forbidden_ids": [
+        "T-FR-04",
+        "T-FR-07"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-template-different-condition"
+    },
+    {
+      "id": "Q-NUM-01",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "MZ-200-Pro蚊帐能不能水洗，含税成本是多少",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-01"
+      ],
+      "forbidden_ids": [
+        "T-SKU-02",
+        "T-SKU-03"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "sku-model-and-negation"
+    },
+    {
+      "id": "Q-NUM-02",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "MZ-200-Lite支持机洗吗，出厂成本多少钱",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-02"
+      ],
+      "forbidden_ids": [
+        "T-SKU-01",
+        "T-SKU-03"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "sku-model-and-negation"
+    },
+    {
+      "id": "Q-NUM-03",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "MZ-200-Max基础版含不含安装支架",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-03"
+      ],
+      "forbidden_ids": [
+        "T-SKU-01",
+        "T-SKU-02"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "sku-model-and-negation"
+    },
+    {
+      "id": "Q-NUM-04",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "LX-500A凉席物流是按元/kg还是按件计费",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-04"
+      ],
+      "forbidden_ids": [
+        "T-SKU-05"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "unit-difference"
+    },
+    {
+      "id": "Q-NUM-05",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "LX-500B按件计费单价是多少元/件",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-05"
+      ],
+      "forbidden_ids": [
+        "T-SKU-04"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "unit-difference"
+    },
+    {
+      "id": "Q-NUM-06",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "满99元包邮是否包含偏远地区",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-06"
+      ],
+      "forbidden_ids": [
+        "T-SKU-07"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "threshold-and-negation"
+    },
+    {
+      "id": "Q-NUM-07",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "大件家纺套装满199元包邮吗，未满收多少运费",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-07"
+      ],
+      "forbidden_ids": [
+        "T-SKU-06"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "threshold-difference"
+    },
+    {
+      "id": "Q-NUM-08",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "乳胶枕ZT-88真空拆封后不支持七天无理由退货吗",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-08"
+      ],
+      "forbidden_ids": [
+        "T-SKU-09"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "negation-and-model"
+    },
+    {
+      "id": "Q-NUM-09",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "ZT-88-PRO质保365天和30天试睡退货政策",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-09"
+      ],
+      "forbidden_ids": [
+        "T-SKU-08"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "model-and-number"
+    },
+    {
+      "id": "Q-NUM-10",
+      "split": "test",
+      "category": "negation_number_unit_model",
+      "template_family": "TF-TEST-SKU-SPEC",
+      "query": "BX-12V小冰箱能否直插220V电源",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-SKU-10"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false,
+      "hard_negative_kind": "number-unit-negation"
+    },
+    {
+      "id": "Q-HIS-01",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "当前现行爆品净毛利率预警红线是多少",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-HIS-01-CUR"
+      ],
+      "forbidden_ids": [
+        "T-HIS-01-OLD"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-title-superseded"
+    },
+    {
+      "id": "Q-HIS-02",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "2025年期间爆品净毛利率预警红线是多少",
+      "temporal_mode": "AS_OF",
+      "as_of": "2025-07-01T00:00:00.000Z",
+      "gold_ids": [
+        "T-HIS-01-OLD"
+      ],
+      "forbidden_ids": [
+        "T-HIS-01-CUR"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "future-current-version"
+    },
+    {
+      "id": "Q-HIS-03",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "现行腰部达人直播佣金结算比例怎么算",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-HIS-02-CUR"
+      ],
+      "forbidden_ids": [
+        "T-HIS-02-OLD"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-title-superseded"
+    },
+    {
+      "id": "Q-HIS-04",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "2025年腰部达人直播佣金比例是多少",
+      "temporal_mode": "AS_OF",
+      "as_of": "2025-07-01T00:00:00.000Z",
+      "gold_ids": [
+        "T-HIS-02-OLD"
+      ],
+      "forbidden_ids": [
+        "T-HIS-02-CUR"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "future-current-version"
+    },
+    {
+      "id": "Q-HIS-05",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "目前全站推广投产比ROI关停阈值是多少",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-HIS-03-CUR"
+      ],
+      "forbidden_ids": [
+        "T-HIS-03-OLD"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-title-superseded"
+    },
+    {
+      "id": "Q-HIS-06",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "2025年冷启动阶段全站推广ROI关停阈值是多少",
+      "temporal_mode": "AS_OF",
+      "as_of": "2025-07-01T00:00:00.000Z",
+      "gold_ids": [
+        "T-HIS-03-OLD"
+      ],
+      "forbidden_ids": [
+        "T-HIS-03-CUR"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "future-current-version"
+    },
+    {
+      "id": "Q-HIS-07",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "现在核心面料厂货款账期是几天",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-HIS-04-CUR"
+      ],
+      "forbidden_ids": [
+        "T-HIS-04-OLD"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-title-superseded"
+    },
+    {
+      "id": "Q-HIS-08",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "2025年核心面料厂货款账期规则是什么",
+      "temporal_mode": "AS_OF",
+      "as_of": "2025-07-01T00:00:00.000Z",
+      "gold_ids": [
+        "T-HIS-04-OLD"
+      ],
+      "forbidden_ids": [
+        "T-HIS-04-CUR"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "future-current-version"
+    },
+    {
+      "id": "Q-HIS-09",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "现行入库质检抽检不良率多少会整批退厂",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-HIS-05-CUR"
+      ],
+      "forbidden_ids": [
+        "T-HIS-05-OLD"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "same-title-superseded"
+    },
+    {
+      "id": "Q-HIS-10",
+      "split": "test",
+      "category": "historical_as_of",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "2025年入库质检不良率退厂标准是多少",
+      "temporal_mode": "AS_OF",
+      "as_of": "2025-07-01T00:00:00.000Z",
+      "gold_ids": [
+        "T-HIS-05-OLD"
+      ],
+      "forbidden_ids": [
+        "T-HIS-05-CUR"
+      ],
+      "unanswerable": false,
+      "hard_negative_kind": "future-current-version"
+    },
+    {
+      "id": "Q-AGG-01",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-INVENTORY",
+      "query": "列出全部现行库存告警安全库存规则",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "库存告警"
+      },
+      "gold_ids": [
+        "T-INV-01",
+        "T-INV-02",
+        "T-INV-03",
+        "T-INV-04"
+      ],
+      "forbidden_ids": [
+        "T-INV-05"
+      ],
+      "expected_count": 4,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-AGG-02",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-INVENTORY",
+      "query": "汇总华东仓所有现行库存告警规则",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "库存告警",
+        "region": "华东"
+      },
+      "gold_ids": [
+        "T-INV-01",
+        "T-INV-02"
+      ],
+      "forbidden_ids": [
+        "T-INV-03",
+        "T-INV-04",
+        "T-INV-05"
+      ],
+      "expected_count": 2,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-AGG-03",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-INVENTORY",
+      "query": "汇总华南仓所有现行库存告警规则",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "库存告警",
+        "region": "华南"
+      },
+      "gold_ids": [
+        "T-INV-03",
+        "T-INV-04"
+      ],
+      "forbidden_ids": [
+        "T-INV-01",
+        "T-INV-02",
+        "T-INV-05"
+      ],
+      "expected_count": 2,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-AGG-04",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "汇总淘系全部区域的运费账单结算标准",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "运费标准",
+        "platform": "淘系"
+      },
+      "gold_ids": [
+        "T-FR-01",
+        "T-FR-02",
+        "T-FR-03"
+      ],
+      "forbidden_ids": [
+        "T-FR-04",
+        "T-FR-05",
+        "T-FR-06",
+        "T-FR-07",
+        "T-FR-08"
+      ],
+      "expected_count": 3,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-AGG-05",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "汇总拼多多全部区域的运费账单结算标准",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "运费标准",
+        "platform": "拼多多"
+      },
+      "gold_ids": [
+        "T-FR-04",
+        "T-FR-05",
+        "T-FR-06"
+      ],
+      "forbidden_ids": [
+        "T-FR-01",
+        "T-FR-02",
+        "T-FR-03",
+        "T-FR-07",
+        "T-FR-08"
+      ],
+      "expected_count": 3,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-AGG-06",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "汇总抖店全部区域的运费账单结算标准",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "运费标准",
+        "platform": "抖店"
+      },
+      "gold_ids": [
+        "T-FR-07",
+        "T-FR-08"
+      ],
+      "forbidden_ids": [
+        "T-FR-01",
+        "T-FR-04"
+      ],
+      "expected_count": 2,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-AGG-07",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "列出所有平台发往偏远地区的运费标准",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "运费标准",
+        "region": "偏远地区"
+      },
+      "gold_ids": [
+        "T-FR-03",
+        "T-FR-06",
+        "T-FR-08"
+      ],
+      "forbidden_ids": [
+        "T-FR-01",
+        "T-FR-04",
+        "T-FR-07"
+      ],
+      "expected_count": 3,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-AGG-08",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-FREIGHT",
+      "query": "列出所有平台发往江浙沪的运费标准",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "运费标准",
+        "region": "江浙沪"
+      },
+      "gold_ids": [
+        "T-FR-01",
+        "T-FR-04",
+        "T-FR-07"
+      ],
+      "forbidden_ids": [
+        "T-FR-02",
+        "T-FR-03",
+        "T-FR-06"
+      ],
+      "expected_count": 3,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-AGG-09",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-AFTERSALE",
+      "query": "列出全部电商平台的售后工单自动处置标准",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "售后处置"
+      },
+      "gold_ids": [
+        "T-AFS-01",
+        "T-AFS-02",
+        "T-AFS-03",
+        "T-AFS-04"
+      ],
+      "forbidden_ids": [],
+      "expected_count": 4,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-AGG-10",
+      "split": "test",
+      "category": "aggregation_completeness",
+      "template_family": "TF-TEST-MARGIN",
+      "query": "列出2026年全部现行经营红线规则",
+      "temporal_mode": "CURRENT",
+      "filters": {
+        "category": "经营红线"
+      },
+      "gold_ids": [
+        "T-HIS-01-CUR",
+        "T-HIS-02-CUR",
+        "T-HIS-03-CUR",
+        "T-HIS-04-CUR",
+        "T-HIS-05-CUR"
+      ],
+      "forbidden_ids": [
+        "T-HIS-01-OLD",
+        "T-HIS-02-OLD",
+        "T-HIS-03-OLD",
+        "T-HIS-04-OLD",
+        "T-HIS-05-OLD"
+      ],
+      "expected_count": 5,
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-01",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "跨境保税仓清关异常的滞港费谁来承担",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-01-A",
+        "T-MH-01-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-02",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "大促超卖超200单怎么补偿消费者",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-02-A",
+        "T-MH-02-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-03",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "冷链断温报警后怎么申请保险理赔",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-03-A",
+        "T-MH-03-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-04",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "直播间设错破价后怎么对黄牛号和普通买家止损",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-04-A",
+        "T-MH-04-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-05",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "条码混贴错发的返工费怎么向外包商追责",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-05-A",
+        "T-MH-05-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-06",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "平台抽检甲醛超标冻结库存后怎么申诉解封",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-06-A",
+        "T-MH-06-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-07",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "海外直邮关税预收不足差额低于50元怎么处理",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-07-A",
+        "T-MH-07-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-08",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "分销商乱价二次违规会扣多少保证金",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-08-A",
+        "T-MH-08-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-09",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "ERP库存同步延迟告警后前台库存怎么降级保护",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-09-A",
+        "T-MH-09-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-MH-10",
+      "split": "test",
+      "category": "multi_hop_reasoning",
+      "template_family": "TF-TEST-COMPLIANCE",
+      "query": "定制刺绣拼写错了工厂几小时内加急重做",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [
+        "T-MH-10-A",
+        "T-MH-10-B"
+      ],
+      "forbidden_ids": [],
+      "unanswerable": false
+    },
+    {
+      "id": "Q-OOD-01",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "火星殖民地火箭推进剂加注安全规程",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "out-of-domain"
+    },
+    {
+      "id": "Q-OOD-02",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "量子退相干纠错表面码阈值证明",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "out-of-domain"
+    },
+    {
+      "id": "Q-OOD-03",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "古罗马元老院执政官选举投票制度",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "out-of-domain"
+    },
+    {
+      "id": "Q-OOD-04",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "深海热液喷口管状蠕虫代谢途径",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "out-of-domain"
+    },
+    {
+      "id": "Q-OOD-05",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "zxqvbnm_nonexistent_token_99812",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "out-of-domain"
+    },
+    {
+      "id": "Q-OOD-06",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "型号MZ-999-Ultra蚊帐的含税出厂成本是多少",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "in-domain-missing-sku"
+    },
+    {
+      "id": "Q-OOD-07",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "小红书渠道发往澳门地区的运费账单结算标准",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "in-domain-missing-platform-region"
+    },
+    {
+      "id": "Q-OOD-08",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "2023年双十一拼多多百亿补贴保证金减免细则",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "in-domain-missing-period"
+    },
+    {
+      "id": "Q-OOD-09",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "东北沈阳冷库羽绒服安全库存告警阈值是多少",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "in-domain-missing-warehouse-sku"
+    },
+    {
+      "id": "Q-OOD-10",
+      "split": "test",
+      "category": "unanswerable_ood",
+      "template_family": "TF-TEST-OOD",
+      "query": "型号LX-900Z智能水冷床垫是否支持上门安装",
+      "temporal_mode": "CURRENT",
+      "gold_ids": [],
+      "forbidden_ids": [],
+      "unanswerable": true,
+      "hard_negative_kind": "in-domain-missing-sku"
+    }
+  ],
+  "benchmark_sha256": "0932170c79710e778315ac7ac494bf28653a883a096c171d7230aa2831f14b04"
+}

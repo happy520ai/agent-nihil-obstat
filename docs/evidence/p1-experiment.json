@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-12T02:55:27.880Z",
+  "generatedAt": "2026-12-13T04:23:48.102Z",
   "node": "v24.14.0",
-  "sourceFingerprint": "d646bc0a8e12ad8a6fb0e8a87e3fde1dcda8a5c4dbe9ea114b6520a8738710e6",
-  "sourceFiles": 6064,
+  "sourceFingerprint": "f282ac0f614c3f6221ad7b306e57cd9d3323807661c63b2ebe703767288023a5",
+  "sourceFiles": 6104,
   "scenarios": {
     "coverageGap": {
       "taskId": "P1-COVERAGE",
       "status": "blocked",
       "level": "T0",
-      "evidenceId": "529a44eb-8527-4e7b-b254-1d110a723357",
+      "evidenceId": "55d28e79-5b95-4b15-beab-4671e7608808",
       "sourceFingerprint": "c3189f052ea41856e989a93d9a50912651fdb0db25480bfd396c10b4e901fca7",
       "graphRevision": "6cae1294eb8d5207ba75135580db571d4231b074b27b84a9157050c8944897fe",
       "freshness": {
@@ -74,7 +74,7 @@
       "taskId": "P1-COVERED",
       "status": "done",
       "level": "T1",
-      "evidenceId": "d5612215-9507-443f-b2f5-816bdaf263b7",
+      "evidenceId": "2951e29d-64bc-4c9b-a7dd-3b108d329355",
       "sourceFingerprint": "b8c24e6001cc6d0dd65d0442877243d22e770e22ecdb25870f557f220def27fb",
       "graphRevision": "0f1ccd64d97885ea14f7675324dfdc183564e37a368753fa7817e7a187eb9daa",
       "freshness": {
@@ -140,7 +140,7 @@
       "taskId": "STALE",
       "status": "blocked",
       "level": "none",
-      "evidenceId": "d09f36ef-8f0e-4d4d-8d37-8195bc7d9d4b",
+      "evidenceId": "552d22cf-8d7a-4313-9725-f3eb7398d549",
       "sourceFingerprint": "a75df1205184abcb471e0d81c932c86d0b6ba497a7e1f3089f967df3bcfcf24d",
       "graphRevision": "8535eeab5137b41abb631a476ff56028a50216a3e687478931455773f59e3f54",
       "freshness": {

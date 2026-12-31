@@ -2,7 +2,7 @@ import { closeSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, ren
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { readProcessIdentity, type ProcessIdentity } from './process-identity.ts';
+import { readProcessIdentity, readProcessIdentityAsync, type ProcessIdentity } from './process-identity.ts';
 
 export interface LockOptions { timeoutMs?: number; staleAfterMs?: number }
 export interface LockOwnerDiagnostic {
@@ -88,12 +88,14 @@ function sameSnapshot(left: Snapshot, right: Snapshot): boolean {
 }
 interface Lease { release: () => void }
 // Share acquisition/reclamation semantics; only the wait strategy differs.
-function* acquire(path: string, options: LockOptions): Generator<number, Lease, void> {
+function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIdentity | null): Generator<number, Lease, void> {
   const timeout = options.timeoutMs ?? 10_000;
   const staleAfter = options.staleAfterMs ?? 60_000;
   if (!Number.isFinite(timeout) || timeout < 0 || !Number.isFinite(staleAfter) || staleAfter < 0) throw new RangeError('Lock durations must be finite non-negative numbers');
   mkdirSync(dirname(path), { recursive: true });
-  const ownIdentity = readProcessIdentity(process.pid);
+  // Async callers pass the identity they already resolved without blocking the
+  // event loop; the sync path (and any direct caller) resolves it here.
+  const ownIdentity = knownIdentity === undefined ? readProcessIdentity(process.pid) : knownIdentity;
   const started = Date.now();
   const token = randomUUID();
   const probes = new Map<string, ProcessIdentity | null>();
@@ -182,7 +184,11 @@ export function withFileLockSync<T>(path: string, operation: () => T, options: L
   try { return operation(); } finally { lease.release(); }
 }
 export async function withFileLock<T>(path: string, operation: () => Promise<T>, options: LockOptions = {}): Promise<T> {
-  const acquisition = acquire(path, options);
+  // Resolve this process's OS identity without blocking the event loop; the
+  // worker/async pool keeps running during the ~150ms Windows PowerShell query,
+  // and a warm cache makes repeat acquisitions free.
+  const ownIdentity = await readProcessIdentityAsync(process.pid);
+  const acquisition = acquire(path, options, ownIdentity);
   let step = acquisition.next();
   while (!step.done) {
     await wait(step.value);

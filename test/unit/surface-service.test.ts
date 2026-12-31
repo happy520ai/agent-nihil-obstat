@@ -113,6 +113,27 @@ test('trackTaskUpdate records a hash-backed owned_files claim without changing t
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('trackTaskUpdate can append a corrected declared_files list', async () => {
+  const root = await gitProject();
+  try {
+    await trackTask(root, { id: 'T-DECLARED', files: ['src/typo.ts'], status: 'in_progress' }, 'svc:declared:create');
+    const updated = await trackTaskUpdate(root, {
+      operation: 'update',
+      id: 'T-DECLARED',
+      declared_files: ['src/alpha.ts'],
+    }, 'svc:declared:fix');
+    const task = updated.task as { declaredFiles?: string[]; status: string };
+    assert.deepEqual(task.declaredFiles, ['src/alpha.ts']);
+    assert.equal(task.status, 'in_progress');
+
+    await assert.rejects(trackTaskUpdate(root, { operation: 'update', id: 'T-DECLARED', declared_files: [] }, 'svc:declared:empty'), /declared_files must be a non-empty array/u);
+    await assert.rejects(trackTaskUpdate(root, { operation: 'update', id: 'T-DECLARED', declared_files: [''] }, 'svc:declared:blank'), /declared_files entries must be non-empty paths/u);
+    await assert.rejects(trackTaskUpdate(root, { operation: 'update', id: 'T-DECLARED', declared_files: ['../escape.ts'] }, 'svc:declared:escape'), /project-relative/u);
+    await assert.rejects(trackTaskUpdate(root, { operation: 'update', id: 'T-DECLARED', declared_files: ['src/alpha.ts', 'src/alpha.ts'] }, 'svc:declared:dup'), /must be unique/u);
+    await assert.rejects(trackTaskUpdate(root, { operation: 'update', id: 'T-DECLARED' }, 'svc:declared:none'), /owned_files or declared_files/u);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('verifySurface rejects incomplete requests before touching the ledger', async () => {
   const root = await gitProject();
   try {

@@ -1,0 +1,1501 @@
+{
+  "schema": "ano.post-rag-c0-generalization/1",
+  "run_at": "2026-12-16T13:30:23.977Z",
+  "script_sha256": "44863b63eacde57d65c3000f64f11faeffc1ec7a2461fc29cdc8c1808bc22e25",
+  "model": "bge-m3:latest",
+  "unseen_template_families": {
+    "cards": 29,
+    "queries": 35,
+    "known_platforms": [
+      "亚马逊",
+      "快手",
+      "独立站",
+      "视频号"
+    ],
+    "known_regions": [
+      "东南亚",
+      "北美",
+      "华中",
+      "川渝",
+      "港澳台"
+    ],
+    "overall": {
+      "A": {
+        "recall_at_20": {
+          "mean": 0.8333,
+          "ci95_low": 0.7,
+          "ci95_high": 0.9667,
+          "n": 30
+        },
+        "all_evidence_at_5": {
+          "mean": 0.7333,
+          "ci95_low": 0.5667,
+          "ci95_high": 0.8667,
+          "n": 30
+        },
+        "ndcg_at_5": {
+          "mean": 0.7742,
+          "ci95_low": 0.628,
+          "ci95_high": 0.9075,
+          "n": 30
+        },
+        "mrr": {
+          "mean": 0.8333,
+          "ci95_low": 0.7,
+          "ci95_high": 0.9667,
+          "n": 30
+        },
+        "citation_precision": {
+          "mean": 0.73,
+          "ci95_low": 0.58,
+          "ci95_high": 0.88,
+          "n": 30
+        },
+        "hard_neg_in_top5_rate": {
+          "mean": 0.1364,
+          "ci95_low": 0,
+          "ci95_high": 0.3182,
+          "n": 22
+        },
+        "ood_false_positive_rate": {
+          "mean": 0.2,
+          "ci95_low": 0,
+          "ci95_high": 0.6,
+          "n": 5
+        },
+        "stale_misrecall_rate": {
+          "mean": 0,
+          "ci95_low": 0,
+          "ci95_high": 0,
+          "n": 30
+        },
+        "state_agg_accuracy": {
+          "mean": 1,
+          "ci95_low": 1,
+          "ci95_high": 1,
+          "n": 10
+        },
+        "p50_latency_ms": 0.29,
+        "p95_latency_ms": 0.8
+      },
+      "B": {
+        "recall_at_20": {
+          "mean": 1,
+          "ci95_low": 1,
+          "ci95_high": 1,
+          "n": 30
+        },
+        "all_evidence_at_5": {
+          "mean": 0.9667,
+          "ci95_low": 0.9,
+          "ci95_high": 1,
+          "n": 30
+        },
+        "ndcg_at_5": {
+          "mean": 0.9667,
+          "ci95_low": 0.9,
+          "ci95_high": 1,
+          "n": 30
+        },
+        "mrr": {
+          "mean": 1,
+          "ci95_low": 1,
+          "ci95_high": 1,
+          "n": 30
+        },
+        "citation_precision": {
+          "mean": 0.7261,
+          "ci95_low": 0.6,
+          "ci95_high": 0.8467,
+          "n": 30
+        },
+        "hard_neg_in_top5_rate": {
+          "mean": 0.3182,
+          "ci95_low": 0.1364,
+          "ci95_high": 0.5,
+          "n": 22
+        },
+        "ood_false_positive_rate": {
+          "mean": 0.2,
+          "ci95_low": 0,
+          "ci95_high": 0.6,
+          "n": 5
+        },
+        "stale_misrecall_rate": {
+          "mean": 0,
+          "ci95_low": 0,
+          "ci95_high": 0,
+          "n": 30
+        },
+        "state_agg_accuracy": {
+          "mean": 1,
+          "ci95_low": 1,
+          "ci95_high": 1,
+          "n": 10
+        },
+        "p50_latency_ms": 47.68,
+        "p95_latency_ms": 49.97
+      },
+      "C0": {
+        "recall_at_20": {
+          "mean": 1,
+          "ci95_low": 1,
+          "ci95_high": 1,
+          "n": 30
+        },
+        "all_evidence_at_5": {
+          "mean": 0.9667,
+          "ci95_low": 0.9,
+          "ci95_high": 1,
+          "n": 30
+        },
+        "ndcg_at_5": {
+          "mean": 0.9667,
+          "ci95_low": 0.9,
+          "ci95_high": 1,
+          "n": 30
+        },
+        "mrr": {
+          "mean": 1,
+          "ci95_low": 1,
+          "ci95_high": 1,
+          "n": 30
+        },
+        "citation_precision": {
+          "mean": 0.8911,
+          "ci95_low": 0.7944,
+          "ci95_high": 0.9667,
+          "n": 30
+        },
+        "hard_neg_in_top5_rate": {
+          "mean": 0,
+          "ci95_low": 0,
+          "ci95_high": 0,
+          "n": 22
+        },
+        "ood_false_positive_rate": {
+          "mean": 0,
+          "ci95_low": 0,
+          "ci95_high": 0,
+          "n": 5
+        },
+        "stale_misrecall_rate": {
+          "mean": 0,
+          "ci95_low": 0,
+          "ci95_high": 0,
+          "n": 30
+        },
+        "state_agg_accuracy": {
+          "mean": 1,
+          "ci95_low": 1,
+          "ci95_high": 1,
+          "n": 10
+        },
+        "p50_latency_ms": 47.72,
+        "p95_latency_ms": 50.07
+      }
+    },
+    "paired_deltas_C0_minus_B": {
+      "recall_at_20": {
+        "mean": 0,
+        "ci95_low": 0,
+        "ci95_high": 0,
+        "n": 30
+      },
+      "all_evidence_at_5": {
+        "mean": 0,
+        "ci95_low": 0,
+        "ci95_high": 0,
+        "n": 30
+      },
+      "ndcg_at_5": {
+        "mean": 0,
+        "ci95_low": 0,
+        "ci95_high": 0,
+        "n": 30
+      },
+      "citation_precision": {
+        "mean": 0.165,
+        "ci95_low": 0.0683,
+        "ci95_high": 0.2817,
+        "n": 30
+      },
+      "hard_neg_in_top5": {
+        "mean": -0.3182,
+        "ci95_low": -0.5,
+        "ci95_high": -0.1364,
+        "n": 22
+      },
+      "ood_false_positive": {
+        "mean": -0.2,
+        "ci95_low": -0.6,
+        "ci95_high": 0,
+        "n": 5
+      }
+    },
+    "by_category": {
+      "zero_lexical_synonym": {
+        "A": {
+          "recall_at_20": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 5
+          },
+          "all_evidence_at_5": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 5
+          },
+          "ndcg_at_5": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 5
+          },
+          "mrr": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 5
+          },
+          "citation_precision": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 5
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 5
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 0.26,
+          "p95_latency_ms": 0.59
+        },
+        "B": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "all_evidence_at_5": {
+            "mean": 0.8,
+            "ci95_low": 0.4,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "ndcg_at_5": {
+            "mean": 0.8,
+            "ci95_low": 0.4,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "citation_precision": {
+            "mean": 0.8,
+            "ci95_low": 0.4,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 5
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 48.57,
+          "p95_latency_ms": 51.59
+        },
+        "C0": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "all_evidence_at_5": {
+            "mean": 0.8,
+            "ci95_low": 0.4,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "ndcg_at_5": {
+            "mean": 0.8,
+            "ci95_low": 0.4,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "citation_precision": {
+            "mean": 0.8,
+            "ci95_low": 0.4,
+            "ci95_high": 1,
+            "n": 5
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 5
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 48.61,
+          "p95_latency_ms": 52.33
+        }
+      },
+      "near_template_disambiguation": {
+        "A": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "citation_precision": {
+            "mean": 0.65,
+            "ci95_low": 0.3833,
+            "ci95_high": 0.9167,
+            "n": 6
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0.5,
+            "ci95_low": 0.1667,
+            "ci95_high": 0.8333,
+            "n": 6
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 0.35,
+          "p95_latency_ms": 0.8
+        },
+        "B": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "citation_precision": {
+            "mean": 0.3417,
+            "ci95_low": 0.2,
+            "ci95_high": 0.6083,
+            "n": 6
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0.8333,
+            "ci95_low": 0.5,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 48.38,
+          "p95_latency_ms": 49.97
+        },
+        "C0": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "citation_precision": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 48.44,
+          "p95_latency_ms": 50.07
+        }
+      },
+      "negation_number_unit_model": {
+        "A": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "all_evidence_at_5": {
+            "mean": 0.8333,
+            "ci95_low": 0.5,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ndcg_at_5": {
+            "mean": 0.8333,
+            "ci95_low": 0.5,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "citation_precision": {
+            "mean": 0.8333,
+            "ci95_low": 0.5,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 0.28,
+          "p95_latency_ms": 0.84
+        },
+        "B": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "citation_precision": {
+            "mean": 0.8333,
+            "ci95_low": 0.6667,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0.3333,
+            "ci95_low": 0,
+            "ci95_high": 0.6667,
+            "n": 6
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 47.36,
+          "p95_latency_ms": 49.78
+        },
+        "C0": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "citation_precision": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 47.41,
+          "p95_latency_ms": 49.86
+        }
+      },
+      "historical_as_of": {
+        "A": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "citation_precision": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "state_agg_accuracy": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "p50_latency_ms": 0.31,
+          "p95_latency_ms": 0.4
+        },
+        "B": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "citation_precision": {
+            "mean": 0.7222,
+            "ci95_low": 0.5,
+            "ci95_high": 0.9167,
+            "n": 6
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "state_agg_accuracy": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "p50_latency_ms": 47.52,
+          "p95_latency_ms": 48.57
+        },
+        "C0": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "citation_precision": {
+            "mean": 0.7222,
+            "ci95_low": 0.5,
+            "ci95_high": 0.9167,
+            "n": 6
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 6
+          },
+          "state_agg_accuracy": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 6
+          },
+          "p50_latency_ms": 47.57,
+          "p95_latency_ms": 48.61
+        }
+      },
+      "aggregation_completeness": {
+        "A": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "citation_precision": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 4
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 4
+          },
+          "state_agg_accuracy": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "p50_latency_ms": 0.02,
+          "p95_latency_ms": 0.12
+        },
+        "B": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "citation_precision": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 4
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 4
+          },
+          "state_agg_accuracy": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "p50_latency_ms": 0.03,
+          "p95_latency_ms": 0.1
+        },
+        "C0": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "citation_precision": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 4
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 4
+          },
+          "state_agg_accuracy": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 4
+          },
+          "p50_latency_ms": 0.03,
+          "p95_latency_ms": 0.1
+        }
+      },
+      "multi_hop_reasoning": {
+        "A": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "all_evidence_at_5": {
+            "mean": 0.3333,
+            "ci95_low": 0,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "ndcg_at_5": {
+            "mean": 0.7421,
+            "ci95_low": 0.6131,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "citation_precision": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 3
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 0.27,
+          "p95_latency_ms": 0.45
+        },
+        "B": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "citation_precision": {
+            "mean": 0.8,
+            "ci95_low": 0.4,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 3
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 47.29,
+          "p95_latency_ms": 48.74
+        },
+        "C0": {
+          "recall_at_20": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "all_evidence_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "ndcg_at_5": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "mrr": {
+            "mean": 1,
+            "ci95_low": 1,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "citation_precision": {
+            "mean": 0.8,
+            "ci95_low": 0.4,
+            "ci95_high": 1,
+            "n": 3
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ood_false_positive_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "stale_misrecall_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 3
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 47.32,
+          "p95_latency_ms": 48.77
+        }
+      },
+      "unanswerable_ood": {
+        "A": {
+          "recall_at_20": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "all_evidence_at_5": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ndcg_at_5": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "mrr": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "citation_precision": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ood_false_positive_rate": {
+            "mean": 0.2,
+            "ci95_low": 0,
+            "ci95_high": 0.6,
+            "n": 5
+          },
+          "stale_misrecall_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 0.29,
+          "p95_latency_ms": 0.58
+        },
+        "B": {
+          "recall_at_20": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "all_evidence_at_5": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ndcg_at_5": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "mrr": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "citation_precision": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ood_false_positive_rate": {
+            "mean": 0.2,
+            "ci95_low": 0,
+            "ci95_high": 0.6,
+            "n": 5
+          },
+          "stale_misrecall_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 46.89,
+          "p95_latency_ms": 47.93
+        },
+        "C0": {
+          "recall_at_20": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "all_evidence_at_5": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ndcg_at_5": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "mrr": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "citation_precision": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "hard_neg_in_top5_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "ood_false_positive_rate": {
+            "mean": 0,
+            "ci95_low": 0,
+            "ci95_high": 0,
+            "n": 5
+          },
+          "stale_misrecall_rate": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "state_agg_accuracy": {
+            "mean": null,
+            "ci95_low": null,
+            "ci95_high": null,
+            "n": 0
+          },
+          "p50_latency_ms": 47.04,
+          "p95_latency_ms": 47.96
+        }
+      }
+    }
+  },
+  "real_authorized_db_c0_check": {
+    "read_only_check": {
+      "size_before": 994267136,
+      "size_after": 994267136,
+      "size_unchanged": true,
+      "mtime_unchanged": true
+    },
+    "corpus_rows": 2891,
+    "distinct_model_codes_in_corpus": 63,
+    "real_model_queries": {
+      "tested": 20,
+      "fts_top5_any_gold_rate": 0.95,
+      "c0_top5_any_gold_rate": 1,
+      "fts_mean_citation_precision": 0.7158,
+      "c0_mean_citation_precision": 1,
+      "c0_rejected_non_matching_hits": 46,
+      "c0_false_rejected_gold_hits": 0
+    },
+    "fabricated_model_in_domain_ood": {
+      "tested": 10,
+      "plausible_siblings_tested": 100,
+      "before_c0_false_positive_rate": 1,
+      "after_c0_false_positive_rate": 0
+    },
+    "generic_zh_zero_regression_check": {
+      "queries_tested": 6,
+      "total_fts_hits": 150,
+      "dropped_by_c0": 0
+    }
+  }
+}

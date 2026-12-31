@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { canonicalJson, sha256Hex } from '../core/canonical.ts';
-import type { CapabilityAssetKind, CapabilityAssetStatus } from './asset-contract.ts';
+import { CAPABILITY_ASSET_KINDS, type CapabilityAssetKind, type CapabilityAssetStatus } from './asset-contract.ts';
 
 /**
  * T-238 schemas, error definitions and pure hash-chain verification helpers for
@@ -18,9 +18,12 @@ const version = z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u);
 const text = (max = 4000) => z.string().trim().min(1).max(max);
 const timestamp = z.string().datetime({ offset: true });
 
+/** Shared capability kind source: lifecycle bindings accept every contract kind, including mcp and plugin. */
+const capabilityKindSchema = z.enum(CAPABILITY_ASSET_KINDS);
+
 export const assetBindingSchema = z.object({
   project_id: sha256HexSchema,
-  kind: z.enum(['knowledge', 'skill', 'tool', 'workflow']),
+  kind: capabilityKindSchema,
   id,
   version,
   content_digest: sha256HexSchema,

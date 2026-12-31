@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { canonicalJson } from '../core/canonical.ts';
 import { assertProjectPath } from '../core/paths.ts';
 import {
+  CAPABILITY_ASSET_KINDS,
   capabilityAssetUsability,
   validateCapabilityAsset,
   type CapabilityAsset,
@@ -18,9 +19,17 @@ const digestSchema = z.string().regex(/^[a-f0-9]{64}$/u);
 const idSchema = z.string().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u);
 const timestampSchema = z.string().datetime({ offset: true });
 
+/** Single source of truth for catalog kinds; keeps the entry schema in sync with the contract union. */
+const capabilityKindSchema = z.enum(CAPABILITY_ASSET_KINDS);
+
+/** Runtime narrowing: only contract kinds are catalog-indexable; anything else fails closed. */
+export function isCapabilityAssetKind(value: string): value is CapabilityAssetKind {
+  return (CAPABILITY_ASSET_KINDS as readonly string[]).includes(value);
+}
+
 export const capabilityAssetCatalogEntrySchema = z.object({
   id: idSchema,
-  kind: z.enum(['knowledge', 'skill', 'tool', 'workflow']),
+  kind: capabilityKindSchema,
   version: z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u),
   content_digest: digestSchema,
   owner_or_source: z.object({ owner: z.string().min(1), source_ref: z.string().min(1) }).strict(),
@@ -87,6 +96,9 @@ function projectId(root: string): string {
 }
 
 function metadata(asset: CapabilityAsset, assetPath: string): CapabilityAssetCatalogEntry {
+  if (!isCapabilityAssetKind(asset.kind)) {
+    throw new CapabilityAssetCatalogError('CATALOG_INVALID', `unsupported asset kind ${asset.kind}`);
+  }
   return {
     id: asset.id,
     kind: asset.kind,

@@ -1,37 +1,37 @@
 {
-  "generatedAt": "2026-11-19T05:45:26.815Z",
+  "generatedAt": "2026-12-13T04:23:33.792Z",
   "node": "v24.14.0",
   "platform": "win32 x64",
   "command": "node scripts/bench-concurrency.ts --workers 20 --unique 3 --shared 2",
   "workers": 20,
   "uniquePerWorker": 3,
   "sharedTasks": 2,
-  "elapsedMs": 6956,
-  "root": "D:\\Temp\\ano-p2-concurrency-8KgnlX",
+  "elapsedMs": 10164,
+  "root": "D:\\Temp\\ano-p2-concurrency-AZA4aI",
   "segments": 20,
-  "bytes": 110972,
+  "bytes": 131968,
   "events": 184,
   "segmentSha256": {
-    "2026-11-19T05-45-20-301Z-BENCH-W5.jsonl": "a0022d3886640d04ba5392a9eac2c20efb8be8bbb2d1ea14d2dc39d9a0cd180f",
-    "2026-11-19T05-45-20-304Z-BENCH-W1.jsonl": "1bd2c84e5a6bfbca834ebb31749796609168131e5bc170aa78de9561f4d96818",
-    "2026-11-19T05-45-20-313Z-BENCH-W2.jsonl": "53cc525ae4332b3f4c9bec9efd4ff6e5ebad5733f37147d9442d3cadce232f1b",
-    "2026-11-19T05-45-20-316Z-BENCH-W10.jsonl": "d464a4af389a100fad23f097858d32f8dd45fee63c133841982d385ad2bc69e4",
-    "2026-11-19T05-45-20-337Z-BENCH-W0.jsonl": "70cd13ffb8664ef0ba5330ec75a15754dc6370cfc4ffed8434067d46676262bb",
-    "2026-11-19T05-45-20-358Z-BENCH-W3.jsonl": "6a2a24cb3df29abb71b908dd47589f7e3c45bbc1d2840a2b251c5cb953f534f8",
-    "2026-11-19T05-45-20-368Z-BENCH-W4.jsonl": "8d461fc25c7d282ebc24bc40ebe2dd408a1b96316d4e3284f0a6455c1a761213",
-    "2026-11-19T05-45-20-376Z-BENCH-W11.jsonl": "1126db2716898ca199fa7cb494e741acfb7941c9e07d4e5cb363951eaafd210a",
-    "2026-11-19T05-45-20-408Z-BENCH-W8.jsonl": "4bb46d5311e8bd0c9116f012d3a2942be5ea5ef9b23e1e12071179b9c5068dec",
-    "2026-11-19T05-45-20-410Z-BENCH-W7.jsonl": "de43cb66c3c5d9102b874c30ed7e51feedae6e61f5a8f4628316f0e296b912bb",
-    "2026-11-19T05-45-20-420Z-BENCH-W9.jsonl": "b375b6bb7284c70674ddeefb63fa9d22f6183a06a44e37436f7c285838788a21",
-    "2026-11-19T05-45-20-432Z-BENCH-W6.jsonl": "d4e3d1200fa92e85ff303cb1919c7586f6eae19e1d39a06ba14f37364c5266e1",
-    "2026-11-19T05-45-20-442Z-BENCH-W12.jsonl": "6d88fd30668a62a2277975e05c4500906e61a993c5b3aad86ff14205f8bca84a",
-    "2026-11-19T05-45-20-464Z-BENCH-W13.jsonl": "1aa801ca55bc3e4d8d09335d4853980ca875ed5a5843e16a40cc13f199000299",
-    "2026-11-19T05-45-20-470Z-BENCH-W14.jsonl": "0f9beb7fe004ef0c95eaee10b75c18ef4acf1c59f33e31deb8701a58efa16f64",
-    "2026-11-19T05-45-20-478Z-BENCH-W15.jsonl": "b587262989810ea562e0238a4500ba3a1ca8de0fc81312d08a186effdbd50ba7",
-    "2026-11-19T05-45-20-496Z-BENCH-W16.jsonl": "d6aba6806750020e2658358b707c015466b3256b0532db3925f25edf8e90f16b",
-    "2026-11-19T05-45-20-516Z-BENCH-W18.jsonl": "21f4b6bc8a13cb9ecfa75c62f480e754bdf54c5d60344e7d4f7e0f525b97a99b",
-    "2026-11-19T05-45-20-523Z-BENCH-W19.jsonl": "7885837f0eb31ee40f52e599d640277dba7dac2633c83aef8bea72e71dd63449",
-    "2026-11-19T05-45-20-545Z-BENCH-W17.jsonl": "b407e2df448ff87190a7019b162b0cb1c8d15f10fcdd201cb58b99b61817a71f"
+    "2026-12-13T04-23-24-081Z-BENCH-W4.jsonl": "fc05d84f6f9254f030b4ddf5d3566272579bbb8c48c6355f09860f1207303a34",
+    "2026-12-13T04-23-24-102Z-BENCH-W1.jsonl": "7ea618077c62453d598292d25b66914767a5e268fe7c0828e02dd02b7e3e700b",
+    "2026-12-13T04-23-24-103Z-BENCH-W3.jsonl": "1771c462e28154ba1605066eb5c7521d677581fe413f6db68dfc35288e6e7e11",
+    "2026-12-13T04-23-24-108Z-BENCH-W5.jsonl": "2ed8bcff5856ae843bdbf4d893877e0f8a65d17a2882b0a9c5f5d01b82d66e82",
+    "2026-12-13T04-23-24-134Z-BENCH-W0.jsonl": "322d05e53b091f6a3da54ca73c97572bbac1050be257caaaa52e1b5c99e7cc01",
+    "2026-12-13T04-23-24-141Z-BENCH-W8.jsonl": "9a8697e4a341022e6490efa678e26c7874266d9bc1741474d1d740dd7a2d233f",
+    "2026-12-13T04-23-24-208Z-BENCH-W2.jsonl": "2e8375cbfea88c27b94813a93cb9edc1f01d6c6b0c25fdc9e27df9beb8bf7071",
+    "2026-12-13T04-23-24-219Z-BENCH-W6.jsonl": "8d78fb7e1d2a5352c65a69fb53229f2903bdc35f1aecac55ff0c53eb3d629d25",
+    "2026-12-13T04-23-24-242Z-BENCH-W7.jsonl": "442386d3fe1fdb6b4cfebdf42bf05dd3ac4639c2e0d03b2d81b80ba8e13bd5b4",
+    "2026-12-13T04-23-24-254Z-BENCH-W16.jsonl": "434c1a17f4e923084a603c6e361040f906a0a9a5efdf6031e30407018adc118e",
+    "2026-12-13T04-23-24-259Z-BENCH-W12.jsonl": "ecd5183f6deb18db25de3c3b773cdfcb2d5a178f5dc3625d9ee6de0df30080ca",
+    "2026-12-13T04-23-24-261Z-BENCH-W10.jsonl": "b2620aa7531581e3bfd65cffeede9539eed7ded56e586d244b6cdf222182eeec",
+    "2026-12-13T04-23-24-267Z-BENCH-W14.jsonl": "e7e1fe3dca17e85067d062dd253b98728f9115d1874116c02ce932778a02a12a",
+    "2026-12-13T04-23-24-269Z-BENCH-W9.jsonl": "8c2d7fffa136a397a4f2cd8a95a6542b4d3b6fa3687b4079f4ac8acf17734509",
+    "2026-12-13T04-23-24-271Z-BENCH-W13.jsonl": "239da2b9e4feeee1129edd050f43f1a1b69cf4a71248237ee3f2f0ccfabdef0b",
+    "2026-12-13T04-23-24-297Z-BENCH-W11.jsonl": "b91fcbcb8a68bbc341c00269bd59a007862cab75f64e1c6e3bb7762838709cd6",
+    "2026-12-13T04-23-24-321Z-BENCH-W19.jsonl": "04374ab0d3b7d1265d02997efbb4c5e6a5b1462e7ef03d5f42058ac870369eb3",
+    "2026-12-13T04-23-24-327Z-BENCH-W15.jsonl": "15be4ae3f22a703dbd3465e0c2048dd87e9d47a83a87535e27863740630eebd7",
+    "2026-12-13T04-23-24-388Z-BENCH-W17.jsonl": "a070feeb5a21213d450099ed32f9b1a6c22dd4acbda6465c000278673a25424d",
+    "2026-12-13T04-23-24-592Z-BENCH-W18.jsonl": "c325faa7f4b314a60224edd196a573ed29f3b17fc19cc66e7caf9052480a1185"
   },
   "kinds": {
     "segment.started": 20,
@@ -57,7 +57,7 @@
     "evidence": 60,
     "runLeases": 21,
     "sharedLeaseStatus": "active",
-    "sharedLeaseOwner": "bench-worker-18"
+    "sharedLeaseOwner": "bench-worker-1"
   },
   "workersReported": [
     {
@@ -90,8 +90,8 @@
       "worker": 1,
       "shared": {
         "attempts": 4,
-        "created": 0,
-        "duplicate": 4,
+        "created": 2,
+        "duplicate": 2,
         "conflicts": 0
       },
       "unique": {
@@ -106,9 +106,9 @@
       },
       "leases": {
         "uniqueAcquired": true,
-        "sharedOwned": false,
-        "heartbeats": 1,
-        "contended": 1
+        "sharedOwned": true,
+        "heartbeats": 2,
+        "contended": 0
       },
       "errors": []
     },
@@ -168,8 +168,8 @@
       "worker": 4,
       "shared": {
         "attempts": 4,
-        "created": 2,
-        "duplicate": 2,
+        "created": 0,
+        "duplicate": 4,
         "conflicts": 0
       },
       "unique": {
@@ -548,9 +548,9 @@
       },
       "leases": {
         "uniqueAcquired": true,
-        "sharedOwned": true,
-        "heartbeats": 2,
-        "contended": 0
+        "sharedOwned": false,
+        "heartbeats": 1,
+        "contended": 1
       },
       "errors": []
     },

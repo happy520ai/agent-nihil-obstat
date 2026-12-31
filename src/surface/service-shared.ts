@@ -98,7 +98,12 @@ async function hasPackageJsonWithin(root: string, maxDepth: number): Promise<boo
  * project has no `.pm` (native-only surfaces such as track/brief), the resolver
  * falls back to a Git root with a Node package or a regular top-level go.mod.
  */
-export async function existingProjectRoot(path: string): Promise<string> {
+export interface ExistingProjectContext {
+  readonly root: string;
+  readonly scan: ResolvedProjectScan;
+}
+
+export async function existingProjectContext(path: string): Promise<ExistingProjectContext> {
   const root = resolve(path);
   try { await readdir(root); }
   catch (error) {
@@ -107,18 +112,26 @@ export async function existingProjectRoot(path: string): Promise<string> {
   }
   try {
     const scan = await resolveProjectScan({ startRoot: root });
-    return scan.pmRoot;
+    return { root: scan.pmRoot, scan };
   } catch (error) {
     if (error instanceof ProjectScanError && (error.code === 'PM_ROOT_WITHOUT_PM' || error.code === 'NO_NODE_PACKAGE')) {
       const gitRoot = await findGitRootUpward(root);
       if (gitRoot === null) throw new Error(`A Git work tree is required at ${root}`);
-      if (await hasRootGoModule(gitRoot)) return gitRoot;
+      if (await hasRootGoModule(gitRoot)) {
+        const scan = await resolveProjectScan({ startRoot: gitRoot, allowMissingPmRoot: true });
+        return { root: gitRoot, scan };
+      }
       if (error.code === 'NO_NODE_PACKAGE') throw error;
       if (!await hasPackageJsonWithin(gitRoot, 3)) throw new Error(`No package.json at ${gitRoot}`);
-      return gitRoot;
+      const scan = await resolveProjectScan({ startRoot: gitRoot, allowMissingPmRoot: true });
+      return { root: gitRoot, scan };
     }
     throw error;
   }
+}
+
+export async function existingProjectRoot(path: string): Promise<string> {
+  return (await existingProjectContext(path)).root;
 }
 
 export interface BriefSurfaceInput {
@@ -227,6 +240,17 @@ export async function readConnectionStatus(root: string): Promise<ConnectionStat
   try {
     const { connectionStatus } = await loadConnect();
     return await connectionStatus(root);
+  } catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+}
+
+/** Brief needs the current verified projection only; history stays on connectionStatus. */
+export async function readConnectionBriefStatus(
+  root: string,
+  phaseTrace?: (event: { readonly phase: string; readonly startedMs: number; readonly endedMs: number }) => void,
+): Promise<ConnectionStatus | { error: string }> {
+  try {
+    const { connectionBriefStatus } = await loadConnect();
+    return await connectionBriefStatus(root, phaseTrace === undefined ? {} : { phaseTrace });
   } catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
 }
 

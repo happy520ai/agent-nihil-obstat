@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
 import {
   closeSync,
   existsSync,
@@ -9,6 +11,7 @@ import {
   readFileSync,
   readSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeSync,
 } from 'node:fs';
@@ -221,6 +224,215 @@ export function verifyCheckpointAgainstDisk(
   }
   return true;
 }
+
+/**
+ * T-271: same full-byte verification as verifyCheckpointAgainstDisk, but the
+ * per-segment SHA-256 work runs on a worker pool so a ~1GB checkpoint ledger
+ * opens in parallel instead of one serial pass. Every segment file is still
+ * read and hashed to completion; only the scheduling changes. Any worker
+ * failure falls back to serial hashing of the files that worker had not yet
+ * returned, so an infrastructure error can never be mistaken for tampering.
+ */
+export async function verifyCheckpointAgainstDiskAsync(
+  ledgerDir: string,
+  checkpoint: LedgerCheckpoint,
+  db?: DatabaseSync,
+): Promise<boolean> {
+  const liveNames = listSegmentFiles(ledgerDir);
+  const archivedNames = listArchivedSegmentNames(ledgerDir);
+  const diskByName = new Map<string, { path: string; archived: boolean }>();
+  for (const name of liveNames) diskByName.set(name, { path: join(ledgerDir, name), archived: false });
+  for (const name of archivedNames) {
+    if (diskByName.has(name)) return false;
+    diskByName.set(name, { path: join(ledgerDir, ARCHIVE_DIR_NAME, `${name}.gz`), archived: true });
+  }
+  if (diskByName.size !== checkpoint.segments.length) return false;
+
+  const expected = new Map<string, string>();
+  const paths: string[] = [];
+  for (const entry of checkpoint.segments) {
+    const target = diskByName.get(entry.name);
+    const hash = target && target.archived === entry.archived ? (entry.archived ? entry.archiveSha256 : entry.fileSha256) : undefined;
+    if (!target || !hash) return false;
+    expected.set(entry.name, hash);
+    paths.push(target.path);
+  }
+
+  const hashes = await hashSegmentFiles(paths);
+  for (let index = 0; index < paths.length; index += 1) {
+    if (hashes.get(index) !== expected.get(checkpoint.segments[index]!.name)) return false;
+  }
+  if (db) {
+    try {
+      const row = db.prepare("SELECT value FROM view_meta WHERE key = 'digest'").get() as { value?: string } | undefined;
+      if (!row || row.value !== checkpoint.viewDigest) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Worker source: hashes each assigned file to completion and posts the map. */
+const HASH_WORKER_SOURCE = `
+const { parentPort, workerData } = require('node:worker_threads');
+const { createHash } = require('node:crypto');
+const { openSync, readSync, closeSync } = require('node:fs');
+const paths = workerData.paths;
+const hashes = new Map();
+const chunk = Buffer.allocUnsafe(1 << 20);
+for (let index = 0; index < paths.length; index += 1) {
+  const hash = createHash('sha256');
+  const fd = openSync(paths[index], 'r');
+  try {
+    let length;
+    while ((length = readSync(fd, chunk, 0, chunk.length, null)) !== 0) hash.update(chunk.subarray(0, length));
+  } finally { closeSync(fd); }
+  hashes.set(index, hash.digest('hex'));
+}
+parentPort.postMessage(hashes);
+`;
+
+export interface HashWorkerLike {
+  once(event: 'message', listener: (message: Map<number, string>) => void): this;
+  once(event: 'error', listener: (error: Error) => void): this;
+  once(event: 'exit', listener: (code: number) => void): this;
+  terminate(): Promise<number>;
+}
+
+export interface HashSegmentFilesOptions {
+  /** Internal fault-injection seam for deterministic worker lifecycle tests. */
+  readonly workerFactory?: (source: string, options: { eval: true; execArgv: string[]; workerData: { paths: string[] } }) => HashWorkerLike;
+  readonly timeoutMs?: number;
+}
+
+const HASH_WORKER_TIMEOUT_MS = 120_000;
+
+function hashWorkerAssignment(
+  source: string,
+  workerOptions: { eval: true; execArgv: string[]; workerData: { paths: string[] } },
+  createWorker: NonNullable<HashSegmentFilesOptions['workerFactory']>,
+  timeoutMs: number,
+): Promise<Map<number, string> | undefined> {
+  return new Promise((resolve, reject) => {
+    let worker: HashWorkerLike;
+    try { worker = createWorker(source, workerOptions); }
+    catch { resolve(undefined); return; }
+    let settled = false;
+    const finish = (value: Map<number, string> | undefined, error?: Error, alreadyExited = false): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      void (async () => {
+        if (!alreadyExited) {
+          try { await worker.terminate(); }
+          catch { /* settlement remains fail-closed below */ }
+        }
+        if (error !== undefined) reject(error);
+        else resolve(value);
+      })();
+    };
+    const timer = setTimeout(() => {
+      finish(undefined, new LedgerIntegrityError(`Ledger hash worker exceeded ${timeoutMs}ms deadline`));
+    }, timeoutMs);
+    worker.once('message', (message) => finish(message));
+    worker.once('error', () => finish(undefined, new LedgerIntegrityError('Ledger hash worker failed')));
+    worker.once('exit', (code) => {
+      if (code !== 0) finish(undefined, undefined, true);
+      else finish(undefined, new LedgerIntegrityError('Ledger hash worker exited without a result'), true);
+    });
+  });
+}
+
+/**
+ * Hash every file with a bounded worker pool. Returns index -> sha256 for all
+ * files at the same positions. Worker startup is ~30ms, so tiny file sets stay
+ * on the calling thread. Infrastructure errors re-hash missing assignments;
+ * timeout or an exit without a result fails closed within a bounded deadline.
+ */
+export async function hashSegmentFiles(paths: readonly string[], options: HashSegmentFilesOptions = {}): Promise<Map<number, string>> {
+  if (paths.length === 0) return new Map();
+  if (paths.length < PARALLEL_HASH_MIN_FILES) return hashPathsSerial(paths);
+  const workerCount = Math.min(PARALLEL_HASH_MAX_WORKERS, availableParallelism(), paths.length);
+  // Largest-first placement bounds the tail when segment sizes are uneven.
+  // Sizes affect scheduling only; every assigned file is still fully hashed.
+  const assignments = Array.from({ length: workerCount }, () => ({ bytes: 0, indexes: [] as number[] }));
+  const sized = paths.map((path, index) => ({ index, bytes: statSync(path).size }))
+    .sort((a, b) => b.bytes - a.bytes || a.index - b.index);
+  for (const file of sized) {
+    let target = assignments[0]!;
+    for (const assignment of assignments) {
+      if (assignment.bytes < target.bytes
+        || (assignment.bytes === target.bytes && assignment.indexes.length < target.indexes.length)) target = assignment;
+    }
+    target.indexes.push(file.index);
+    target.bytes += file.bytes;
+  }
+  const results = new Map<number, string>();
+  const timeoutMs = options.timeoutMs ?? HASH_WORKER_TIMEOUT_MS;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new RangeError('Hash worker timeout must be a positive integer');
+  const createWorker = options.workerFactory
+    ?? ((source, workerOptions) => new Worker(source, { ...workerOptions }) as unknown as HashWorkerLike);
+  const pending: Array<Promise<Map<number, string> | undefined>> = [];
+  // The worker source is CommonJS even when the caller is an ESM --eval.
+  const execArgv = process.execArgv.filter((arg, index, args) => arg !== '--input-type'
+    && !arg.startsWith('--input-type=') && args[index - 1] !== '--input-type');
+  for (const assignment of assignments) {
+    pending.push(hashWorkerAssignment(HASH_WORKER_SOURCE, {
+      eval: true,
+      execArgv,
+      workerData: { paths: assignment.indexes.map((index) => paths[index]!) },
+    }, createWorker, timeoutMs));
+  }
+
+  const settled = await Promise.allSettled(pending);
+  let timedOut = false;
+  for (let workerIndex = 0; workerIndex < assignments.length; workerIndex += 1) {
+    const assignment = assignments[workerIndex]!;
+    const result = settled[workerIndex];
+    if (result?.status !== 'fulfilled' || result.value === undefined) {
+      const reason = result?.status === 'rejected' ? result.reason : undefined;
+      if (reason instanceof LedgerIntegrityError && /exceeded \d+ms deadline/u.test(reason.message)) timedOut = true;
+      continue;
+    }
+    const map = result.value;
+    if (!(map instanceof Map) || map.size !== assignment.indexes.length) continue;
+    let valid = true;
+    for (let offset = 0; offset < assignment.indexes.length; offset += 1) {
+      const hash = map.get(offset);
+      if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/u.test(hash)) { valid = false; break; }
+    }
+    if (!valid) continue;
+    for (let offset = 0; offset < assignment.indexes.length; offset += 1) {
+      results.set(assignment.indexes[offset]!, map.get(offset)!);
+    }
+  }
+  if (timedOut) throw new LedgerIntegrityError('Ledger hash worker deadline exceeded; refusing an unbounded fallback');
+  if (results.size !== paths.length) {
+    // Worker infrastructure failure, not tampering: hash only indexes without
+    // a complete, validated result. Full-byte verification still happens.
+    const missing: Array<{ index: number; path: string }> = [];
+    for (let index = 0; index < paths.length; index += 1) {
+      if (!results.has(index)) missing.push({ index, path: paths[index]! });
+    }
+    const serial = hashPathsSerial(missing.map((entry) => entry.path));
+    missing.forEach((entry, offset) => results.set(entry.index, serial.get(offset)!));
+  }
+  const ordered = new Map<number, string>();
+  for (let index = 0; index < paths.length; index += 1) ordered.set(index, results.get(index)!);
+  return ordered;
+}
+
+function hashPathsSerial(paths: readonly string[]): Map<number, string> {
+  const hashes = new Map<number, string>();
+  for (let index = 0; index < paths.length; index += 1) hashes.set(index, streamFileSha256(paths[index]!));
+  return hashes;
+}
+
+/** Below this segment count the pool's startup cost outweighs its benefit. */
+const PARALLEL_HASH_MIN_FILES = 32;
+/** Cap worker threads: 20 CPUs read ~4.2GB/s whether 8 or 16 threads do it. */
+const PARALLEL_HASH_MAX_WORKERS = 8;
 
 export function readArchivedSegmentBytes(archivePath: string): { bytes: Buffer; fileSha256: string; archiveSha256: string } {
   const gzBytes = readFileSync(archivePath);

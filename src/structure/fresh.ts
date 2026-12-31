@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Dirent, Stats } from 'node:fs';
 import { lstat, readdir, readFile as readFileFromDisk } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { createScanBudget, scanBudgetExhausted, type ResolvedProjectScan, type ScanBudget, type ScanStatus } from '../core/project-scan.ts';
@@ -77,27 +78,54 @@ function isSupported(path: string, extensions: readonly string[]): boolean {
   return extensions.some((extension) => path.endsWith(extension));
 }
 
-/** Rebase a scan-root-relative POSIX path onto the graph base root. */
-function rebasePath(baseRoot: string, sourceRoot: string, path: string): string {
-  const absolute = join(sourceRoot, ...path.split('/'));
-  return relative(baseRoot, absolute).split(sep).join('/');
-}
+type MetadataTask =
+  | { readonly kind: 'directory'; readonly absolute: string; readonly relative: string }
+  | { readonly kind: 'file'; readonly absolute: string; readonly relative: string };
+
+/** One global in-flight bound for directory reads and file stats across all roots. */
+const SOURCE_METADATA_CONCURRENCY = 16;
 
 /**
  * Metadata-only walk (readdir + lstat, never a content read). It exists so a
  * valid graph cache can be recognised without re-hashing the whole tree.
+ *
+ * Directory descent and file stats share one FIFO queue consumed by a fixed
+ * global worker pool, so no root, directory level or stat batch owns a private
+ * barrier or concurrency budget. Results are keyed by path and completion
+ * order never changes the path set or metadata values.
  */
 export async function collectSourceMetadata(
   baseRoot: string,
   sourceRoots: readonly string[],
   excludes: (path: string, isDirectory?: boolean) => boolean,
+  deps: {
+    readdir?: (directory: string, options: { withFileTypes: true }) => Promise<Dirent[]>;
+    lstat?: (path: string) => Promise<Stats>;
+  } = {},
 ): Promise<SourceMetadataMap> {
   const out: SourceMetadataMap = new Map();
-  for (const sourceRoot of sourceRoots) await walk(sourceRoot, '');
-  async function walk(directory: string, relativeDirectory: string): Promise<void> {
-    let entries;
+  const readDirectory = deps.readdir ?? ((directory: string) => readdir(directory, { withFileTypes: true }));
+  const statPath = deps.lstat ?? ((path: string) => lstat(path));
+  const queue: MetadataTask[] = [];
+  const waiters: Array<() => void> = [];
+  let head = 0;
+  let active = 0;
+  let failed = false;
+  let failure: unknown;
+
+  const wake = (): void => {
+    const pending = waiters.splice(0);
+    for (const resume of pending) resume();
+  };
+  const enqueue = (task: MetadataTask): void => {
+    queue.push(task);
+    wake();
+  };
+
+  const processDirectory = async (directory: string, relativeDirectory: string): Promise<void> => {
+    let entries: Dirent[];
     try {
-      entries = await readdir(directory, { withFileTypes: true });
+      entries = await readDirectory(directory, { withFileTypes: true });
     } catch {
       return;
     }
@@ -112,24 +140,73 @@ export async function collectSourceMetadata(
       if (entry.isFile() && isPythonBytecode(relativePath)) continue;
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
-        await walk(absolute, relativePath);
+        enqueue({ kind: 'directory', absolute, relative: relativePath });
         continue;
       }
       if (!entry.isFile()) continue;
+      enqueue({ kind: 'file', absolute, relative: relative(baseRoot, absolute).split(sep).join('/') });
+    }
+  };
+
+  const processFile = async (absolute: string, relativePath: string): Promise<void> => {
+    try {
+      const stats = await statPath(absolute);
+      out.set(relativePath, {
+        size: stats.size,
+        mtimeMs: stats.mtimeMs,
+        ino: String(stats.ino),
+        ctimeMs: stats.ctimeMs,
+        hash: '',
+      });
+    } catch {
+      // A vanished or unreadable entry stays absent from the map; comparisons
+      // against the persisted manifest then fail closed (cache miss/rebuild).
+    }
+  };
+
+  const takeTask = async (): Promise<MetadataTask | undefined> => {
+    for (;;) {
+      if (failed) return undefined;
+      if (head < queue.length) {
+        const task = queue[head]!;
+        head += 1;
+        active += 1;
+        return task;
+      }
+      // Queued work is empty, but an in-flight directory task may still enqueue
+      // children. Wait until it either does so or the pool drains.
+      if (active === 0) return undefined;
+      await new Promise<void>((resolve) => { waiters.push(resolve); });
+    }
+  };
+
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const task = await takeTask();
+      if (task === undefined) return;
       try {
-        const stats = await lstat(absolute);
-        out.set(relative(baseRoot, absolute).split(sep).join('/'), {
-          size: stats.size,
-          mtimeMs: stats.mtimeMs,
-          ino: String(stats.ino),
-          ctimeMs: stats.ctimeMs,
-          hash: '',
-        });
-      } catch {
-        // A vanished entry is a cache miss; never a reason to throw.
+        if (task.kind === 'directory') await processDirectory(task.absolute, task.relative);
+        else await processFile(task.absolute, task.relative);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          failure = error;
+        }
+        wake();
+      } finally {
+        active -= 1;
+        wake();
       }
     }
-  }
+  };
+
+  if (sourceRoots.length === 0) return out;
+  for (const sourceRoot of sourceRoots) enqueue({ kind: 'directory', absolute: sourceRoot, relative: '' });
+  // Spawn the full pool even when the initial queue holds only one root; the
+  // first directory read fans out into directory/stat tasks that all workers
+  // share. Workers stop only when the queue is empty and nothing is in flight.
+  await Promise.all(Array.from({ length: SOURCE_METADATA_CONCURRENCY }, () => worker()));
+  if (failed) throw failure;
   return out;
 }
 
@@ -184,6 +261,57 @@ export async function recheckManifestContent(
 }
 
 /**
+ * Strict content-parity check used when the persisted manifest metadata cannot
+ * vouch for a snapshot (e.g. it was written under a different scan-root set).
+ * The snapshot is fresh only when a complete healthy scan yields the same full
+ * sourceFingerprint and exactly the same supported-file digest set as the
+ * snapshot; degraded/empty scans, degraded snapshot caveats, any config-only
+ * fingerprint change, any path or digest difference is a mismatch, and an
+ * unreadable source is never silently accepted.
+ */
+export async function snapshotMatchesContent(
+  baseRoot: string,
+  snapshot: GraphSnapshot,
+  options: {
+    scan?: ResolvedProjectScan;
+    sourceRoots?: string[];
+    excludes?: (path: string, isDirectory?: boolean) => boolean;
+    budgets?: ScanBudget;
+    enablePythonStructure?: boolean;
+    readFile?: (absolutePath: string) => Promise<string>;
+  } = {},
+): Promise<boolean> {
+  const scan = options.scan;
+  const sourceRoots = options.sourceRoots ?? (scan !== undefined ? scan.sourceRoots : [baseRoot]);
+  const excludes = options.excludes ?? scan?.excludes ?? defaultScanExclude;
+  const supportedExtensions = supportedStructureExtensions(options.enablePythonStructure);
+  // A snapshot that already carries degraded caveats can never be laundered
+  // into a fresh verdict by a content fallback.
+  if (snapshot.caveats.degradedReasons.length > 0) return false;
+  const budget = options.budgets ?? createScanBudget();
+  const current = await fingerprintSourceRoots(baseRoot, sourceRoots, {
+    ...(scan !== undefined ? { scan } : {}),
+    budgets: budget,
+    excludes,
+  });
+  // Fail closed on timeout/degraded/empty scans; only a complete healthy walk
+  // can prove parity.
+  if (current.status !== 'ok' || current.degraded.length > 0 || current.files.length === 0) return false;
+  // The full tree digest covers every scanned file (package.json, tsconfig,
+  // docs, etc.), not just structure-supported sources. A config-only change
+  // changes this digest even when no snapshot.files entry moved.
+  if (snapshot.sourceFingerprint.length === 0 || current.hash !== snapshot.sourceFingerprint) return false;
+  const expected = new Map<string, string>();
+  for (const [path, file] of Object.entries(snapshot.files)) expected.set(path, file.hash);
+  if (expected.size === 0) return false;
+  const actual = new Map<string, string>();
+  for (const file of current.files) if (isSupported(file.path, supportedExtensions)) actual.set(file.path, file.hash);
+  if (actual.size !== expected.size) return false;
+  for (const [path, hash] of expected) if (actual.get(path) !== hash) return false;
+  return true;
+}
+
+/**
  * Recompute the current source hashes and compare them with the snapshot manifest.
  * Any unreadable path degrades freshness; a readable content mismatch is stale.
  * Without followed links, a valid persisted manifest short-circuits the walk:
@@ -210,20 +338,45 @@ export async function checkGraphFreshness(root: string, snapshot: GraphSnapshot,
     && options.manifestBuiltAt > 0
     && options.scanKey !== undefined
     && options.scanKey === options.storedScanKey
+    && snapshot.caveats.degradedReasons.length === 0
   ) {
     const current = await collectSourceMetadata(baseRoot, sourceRoots, excludes);
-    if (
-      metadataMatches(current, options.manifest)
-      && await recheckManifestContent(baseRoot, current, options.manifest, options.manifestBuiltAt, options.readFile)
-    ) {
-      return {
-        freshness: { status: 'fresh', stale: 0 },
-        changed: [],
-        added: [],
-        removed: [],
-        degradedReasons: [],
-        cache: 'hit',
-      };
+    if (metadataMatches(current, options.manifest)) {
+      if (await recheckManifestContent(baseRoot, current, options.manifest, options.manifestBuiltAt, options.readFile)) {
+        return {
+          freshness: { status: 'fresh', stale: 0 },
+          changed: [],
+          added: [],
+          removed: [],
+          degradedReasons: [],
+          cache: 'hit',
+        };
+      }
+    } else {
+      // Content-hash parity fallback: a manifest whose metadata rows are
+      // incomplete (e.g. written before a scan-root/exclusion change while
+      // the snapshot itself is still current) must not report stale without
+      // comparing content. Re-walk with the same excludes, require the full
+      // sourceFingerprint and every supported file digest to match the
+      // snapshot; any drift still reports stale, an unreadable path degrades.
+      const parity = await snapshotMatchesContent(baseRoot, snapshot, {
+        ...(scan !== undefined ? { scan } : {}),
+        sourceRoots,
+        excludes,
+        ...(options.budgets !== undefined ? { budgets: options.budgets } : {}),
+        ...(options.enablePythonStructure !== undefined ? { enablePythonStructure: options.enablePythonStructure } : {}),
+      });
+      if (parity) {
+        return {
+          freshness: { status: 'fresh', stale: 0 },
+          changed: [],
+          added: [],
+          removed: [],
+          degradedReasons: [],
+          // Proving parity re-hashed the full tree; this is not a metadata hit.
+          cache: 'miss',
+        };
+      }
     }
   }
 

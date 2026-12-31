@@ -58,6 +58,27 @@ test('resource-only dashboard exposes UI and JSON resources but zero tools', asy
   assert.equal(snapshot.tasks.length, 2);
 });
 
+test('MCP App resource loads the installed bundle when no test script is supplied', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'ano-dashboard-installed-'));
+  await mkdir(join(root, '.pm'), { recursive: true });
+  await writeFile(join(root, '.pm', 'tasks.json'), JSON.stringify({ seq: 0, tasks: [] }));
+  await writeFile(join(root, '.pm', 'sessions.json'), JSON.stringify({ seq: 0, sessions: [] }));
+  await writeFile(join(root, '.pm', 'roadmap.json'), JSON.stringify({ seq: 0, milestones: [] }));
+  await writeFile(join(root, '.pm', 'changelog.md'), '# test fixture\\n');
+  const server = createDashboardResourceServer({ root });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'dashboard-installed-test', version: '1.0.0' });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const html = textContent(await client.readResource({ uri: DASHBOARD_APP_URI }));
+    assert.match(html, /data-dashboard-mode="mcp-app"/u);
+  } finally {
+    await client.close();
+    await server.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('MCP App resource treats HTTP and SSE names in task text as data', async (t) => {
   const { client } = await fixture(t, { taskTitle: 'Fix fetch( error handling and new EventSource(' });
   const html = textContent(await client.readResource({ uri: DASHBOARD_APP_URI }));

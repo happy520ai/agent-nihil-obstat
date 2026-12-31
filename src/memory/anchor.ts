@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 interface AnchorGraphSnapshot {
@@ -49,6 +49,8 @@ export interface AnchorSource {
   readonly currentGraphRevision?: string;
   /** Optional file SHA-256 reader; falls back to `sha256(readFile(file))`. */
   fileSha256?(file: string): string | undefined;
+  /** Optional metadata-only existence check, avoiding reads when no hash proof is needed. */
+  fileExists?(file: string): boolean;
 }
 
 /** Graph freshness projected onto the symbol table. */
@@ -97,18 +99,28 @@ export function resolveAnchor(anchor: MemoryAnchor, source: AnchorSource): Ancho
     if (symbol) return { status: 'relocated', level: 2, file: symbol.file, symbol, anchor, reason: 'renamed-symbol-id' };
   }
 
-  const content = source.readFile(anchor.file);
-  if (content === undefined) return { status: 'stale', level: 0, file: null, anchor, reason: 'file-missing' };
+  const hasContentEvidence = anchor.contentFragmentHash !== undefined;
+  let content: string | undefined;
+  if (hasContentEvidence) {
+    content = source.readFile(anchor.file);
+    if (content === undefined) return { status: 'stale', level: 0, file: null, anchor, reason: 'file-missing' };
 
-  // Content evidence is read from the current file, so it stays trustworthy
-  // even when the symbol table is stale.
-  if (anchor.contentFragment && anchor.contentFragmentHash) {
-    if (sha256(anchor.contentFragment) === anchor.contentFragmentHash && content.includes(anchor.contentFragment)) {
-      return { status: 'relocated', level: 3, file: anchor.file, anchor, reason: 'fragment-match' };
+    // Content evidence is read from the current file, so it stays trustworthy
+    // even when the symbol table is stale.
+    if (anchor.contentFragment && anchor.contentFragmentHash) {
+      if (sha256(anchor.contentFragment) === anchor.contentFragmentHash && content.includes(anchor.contentFragment)) {
+        return { status: 'relocated', level: 3, file: anchor.file, anchor, reason: 'fragment-match' };
+      }
     }
-  }
-  if (anchor.contentFragmentHash && sha256(content) === anchor.contentFragmentHash) {
-    return { status: 'relocated', level: 3, file: anchor.file, anchor, reason: 'file-hash-match' };
+    if (sha256(content) === anchor.contentFragmentHash) {
+      return { status: 'relocated', level: 3, file: anchor.file, anchor, reason: 'file-hash-match' };
+    }
+  } else {
+    // When there is no content-bound evidence, only existence matters. In
+    // particular, do not read/hash a large or binary file just to distinguish
+    // a missing path from an insufficient or stale anchor.
+    const exists = source.fileExists?.(anchor.file) ?? source.readFile(anchor.file) !== undefined;
+    if (!exists) return { status: 'stale', level: 0, file: null, anchor, reason: 'file-missing' };
   }
 
   if (!symbolTableFresh && (anchor.symbolId || anchor.qualifiedName)) {
@@ -145,11 +157,48 @@ export function anchorSourceFromGraph(
 export function anchorSourceFromFileSystem(root: string, symbols: readonly AnchorSymbol[] = [], symbolFreshness?: AnchorSymbolFreshness): AnchorSource {
   const byId = new Map(symbols.map((symbol) => [symbol.id, symbol]));
   const byNameAndFile = new Map(symbols.map((symbol) => [`${symbol.file}\0${symbol.qualifiedName}`, symbol]));
+  return anchorSourceWithLookup(
+    root,
+    {
+      findSymbolById: (id) => byId.get(id),
+      findSymbolByQualifiedName: (qualifiedName, file) => byNameAndFile.get(`${file}\0${qualifiedName}`),
+    },
+    symbolFreshness,
+  );
+}
+
+/**
+ * Anchor source backed by a point-lookup adapter (e.g. GraphStore's SQL lookup)
+ * instead of a materialized symbol array. Same file-system read semantics as
+ * `anchorSourceFromFileSystem`.
+ */
+export function anchorSourceFromLookup(
+  root: string,
+  lookup: {
+    findSymbolById(id: string): AnchorSymbol | undefined;
+    findSymbolByQualifiedName(qualifiedName: string, file: string): AnchorSymbol | undefined;
+  },
+  symbolFreshness?: AnchorSymbolFreshness,
+): AnchorSource {
+  return anchorSourceWithLookup(root, lookup, symbolFreshness);
+}
+
+function anchorSourceWithLookup(
+  root: string,
+  lookup: {
+    findSymbolById(id: string): AnchorSymbol | undefined;
+    findSymbolByQualifiedName(qualifiedName: string, file: string): AnchorSymbol | undefined;
+  },
+  symbolFreshness?: AnchorSymbolFreshness,
+): AnchorSource {
   return {
-    findSymbolById: (id) => byId.get(id),
-    findSymbolByQualifiedName: (qualifiedName, file) => byNameAndFile.get(`${file}\0${qualifiedName}`),
+    findSymbolById: (id) => lookup.findSymbolById(id),
+    findSymbolByQualifiedName: (qualifiedName, file) => lookup.findSymbolByQualifiedName(qualifiedName, file),
     readFile: (file) => {
       try { return readFileSync(join(root, file), 'utf8'); } catch { return undefined; }
+    },
+    fileExists: (file) => {
+      try { return statSync(join(root, file)).isFile(); } catch { return false; }
     },
     ...(symbolFreshness === undefined ? {} : { symbolFreshness }),
   };

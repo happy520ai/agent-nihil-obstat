@@ -388,6 +388,7 @@ test('every projection state respects the Gate boundary and uncommitted entries 
   const conflicted = mixed.states.find((state) => state.status === 'conflicted');
   assert.ok(conflicted);
   assert.equal(conflicted.evidence_id, null);
+  assert.equal(log.conflictCount, 1);
 });
 
 test('module vocabulary re-exports stay assertion-friendly', { timeout: 60_000 }, () => {
