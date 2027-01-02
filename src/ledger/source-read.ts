@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { syncDirectories, writeFileAtomically } from '../core/durable.ts';
 import { withFileLockSync } from '../core/lock.ts';
 import { canonicalJson, hashEvent, type LedgerEvent } from './event.ts';
 
@@ -183,22 +184,38 @@ function readExistingCursorKey(keyPath: string): Buffer | null {
   return stored;
 }
 
+/** Cursor keys whose directory chain has been synced in this process. */
+const durableCursorKeyPaths = new Set<string>();
+
 export function ledgerSourceCursorKey(root: string): Buffer {
-  const directory = join(resolve(root), '.ano', 'cache');
+  const resolvedRoot = resolve(root);
+  const directory = join(resolvedRoot, '.ano', 'cache');
   const keyPath = join(directory, '.source-read.cursor-key');
-  // Fast path: once created atomically, the cursor key is immutable, so avoid
-  // taking the cross-process lock on every read.
+  // Fast path: once created atomically and directory-synced, the cursor key is
+  // immutable, so avoid taking the cross-process lock on every read.
   const cached = readExistingCursorKey(keyPath);
-  if (cached !== null) return cached;
+  if (cached !== null) {
+    if (!durableCursorKeyPaths.has(keyPath)) {
+      syncDirectories(directory, resolvedRoot);
+      durableCursorKeyPaths.add(keyPath);
+    }
+    return cached;
+  }
+  durableCursorKeyPaths.delete(keyPath);
   mkdirSync(directory, { recursive: true });
   return withFileLockSync(join(directory, '.source-read.cursor-key.lock'), () => {
     const inside = readExistingCursorKey(keyPath);
-    if (inside !== null) return inside;
+    if (inside !== null) {
+      if (!durableCursorKeyPaths.has(keyPath)) {
+        syncDirectories(directory, resolvedRoot);
+        durableCursorKeyPaths.add(keyPath);
+      }
+      return inside;
+    }
     const key = randomBytes(32);
-    const temporary = `${keyPath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
-    const fd = openSync(temporary, 'wx', 0o600);
-    try { writeFileSync(fd, key); fsyncSync(fd); } finally { closeSync(fd); }
-    renameSync(temporary, keyPath);
+    writeFileAtomically(keyPath, key, { mode: 0o600 });
+    syncDirectories(directory, resolvedRoot);
+    durableCursorKeyPaths.add(keyPath);
     return readExistingCursorKey(keyPath)!;
   });
 }
