@@ -89,7 +89,7 @@ Usage:
   ano note revise --fact-key <key> --kind <decision|pitfall|memory> --text <text> --supersedes <json> --reason <text> --effective-from <iso|null> --effective-to <iso|null> [--file <path>] [--symbol <id>] [--qualified-name <name>]
   ano note relate --edge <depends_on|explains|related_to> --from-ref <id> --to-ref <id> [--reason <text>]
   ano audit <drift|security|license|governance|deps> [--online --confirm] [--root <path>]
-  ano doctor [--root <path>]
+  ano doctor [--root <path>] [--home <path>]
   ano doctor clients [--json] [--plan] [--all] [--root <path>] [--home <path>] [--env KEY=VALUE] [--probe-path <dir>] [--timeout-ms <ms>]
   ano doctor client <id> [--json] [--root <path>] [--home <path>] [--env KEY=VALUE] [--probe-path <dir>] [--timeout-ms <ms>]
   ano clients plan [--json] [--root <path>] [--home <path>] [--env KEY=VALUE] [--probe-path <dir>] [--timeout-ms <ms>]
@@ -1322,7 +1322,15 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       return { code: 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
     }
   }
-  if (ownArgs[0] === 'doctor') return json(await doctor(root, { invokedPath: context.invokedPath ?? process.argv[1] }));
+  if (ownArgs[0] === 'doctor') {
+    const unknown = unknownFlag(ownArgs, ['--root', '--home']);
+    if (unknown) return { code: 2, output: `doctor does not accept ${unknown}\n` };
+    const homeRaw = value(ownArgs, '--home');
+    return json(await doctor(root, {
+      invokedPath: context.invokedPath ?? process.argv[1],
+      ...(homeRaw === undefined ? {} : { home: resolve(homeRaw) }),
+    }));
+  }
   if (ownArgs[0] === 'rebuild') {
     if (ownArgs[1] !== 'graph') return { code: 2, output: 'rebuild currently supports only: rebuild graph\n' };
     return json(await rebuildGraph(root));
