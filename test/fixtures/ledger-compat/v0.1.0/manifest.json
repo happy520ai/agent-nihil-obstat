@@ -5,46 +5,46 @@
   "eventCount": 6,
   "eventHashes": [
     {
-      "id": "01KDKZM5YGRWHG03HXZ3BVKA5E",
+      "id": "01KDY022YG2W2457PZQFV90NVP",
       "kind": "segment.started",
-      "hash": "380536499c54a38bab36dec1d82c234de4e2b3f5b18cf437de512cf6dd3da4c7"
+      "hash": "36ab5e1801538d7520ad8c80857f25dada295162571d2e25edb15815a710ef27"
     },
     {
-      "id": "01KDKZM5YGBDBWQTZYE77X14CY",
+      "id": "01KDY022YG5EKV0QYV8WD5QV56",
       "kind": "task.created",
-      "hash": "c788699b82631fad60691fe746e24f5871266b25efaaf1e0b0dd958ad2b78bef"
+      "hash": "f9e8cf67ebe791165c13739da9aa773e9201961a640805e623e23969b984a4be"
     },
     {
-      "id": "01KDKZM7X0JGX7YDHYZ6SV1HS4",
+      "id": "01KDY024X09QS4EBENGMSCK530",
       "kind": "task.updated",
-      "hash": "20f2d51c340f09335c2229c24669f310ecbab1a01729999c757f5e3964759d7b"
+      "hash": "9c8741dbc3f3f8ff1a58d0355db13d6db7525bc7abf0a7fc3c5c5c6b728b1d12"
     },
     {
-      "id": "01KDKZM9VGHQHNFF6HVHBTHFKW",
+      "id": "01KDY026VG9T3D66R901FVGRMC",
       "kind": "note.recorded",
-      "hash": "52e2cd38ee627cae5a78a8a575b9d8ba46d84998c2c525cd1df3c382620c4ce4"
+      "hash": "0c0e1abb98ad9fb23ecff2a16c313e669f1e19835af1e49c685226634e63121c"
     },
     {
-      "id": "01KDKZMEQR7858X48VYRV81FSK",
+      "id": "01KDY02ARG9DC66YQYMWXVDE0T",
       "kind": "segment.started",
-      "hash": "d2edd781b769694cfa899c812996d96c3f2e202632545a66432de6f27e421511"
+      "hash": "f10e37879baa0c1605cb78bf27ff0ece662456199b558c5db18fcf7158c1a970"
     },
     {
-      "id": "01KDKZMEQRWDXQCVE1W9EQGTHQ",
+      "id": "01KDY02ARGTDPBAY2SD7439GPY",
       "kind": "task.created",
-      "hash": "6616f9b10ff5b25e9a5d722d52fa42affcf98eda5055f096a9bf4a13aed2c316"
+      "hash": "f8c59ee3cc6d4aaac99f656721e3a5fe4440822392ec67d6cae162142c0a7f71"
     }
   ],
   "segments": [
     {
-      "name": "2025-12-29T02-40-01-000Z-v0.1.0-s1.jsonl",
-      "bytes": 2213,
-      "sha256": "e8d59e6a123ccfe824240cf3d719c64929089969c7ab898f357569c4bd3ee2d3"
+      "name": "2026-01-02T00-00-01-000Z-fixture-v0.1.0-s1.jsonl",
+      "bytes": 2203,
+      "sha256": "7a9f2aeaaa9a9c699bec8fac2ac47cbba6012e21393babcf0962f5b5e0061c30"
     },
     {
-      "name": "2025-12-29T02-40-09-000Z-v0.1.0-s2.jsonl",
-      "bytes": 1061,
-      "sha256": "563bcacc6d9eb3a01ca280e5c224ef145fe2401b944de3f000639854049cf13a"
+      "name": "2026-01-02T00-00-07-000Z-fixture-v0.1.0-s2.jsonl",
+      "bytes": 1111,
+      "sha256": "992bc783fa0205033be5152e36549b4a661cf20b1ca7114d7fe201448239081b"
     }
   ]
 }

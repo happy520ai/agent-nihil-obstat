@@ -35,10 +35,6 @@ function sha256File(filePath: string): string {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex');
 }
 
-function npmExec(): string {
-  return process.platform === 'win32' ? 'npm.cmd' : 'npm';
-}
-
 function downloadTarball(url: string, destination: string): void {
   execFileSync('curl', ['-fsSL', '-o', destination, url], { stdio: 'inherit' });
 }
@@ -47,7 +43,7 @@ interface ReleaseApi {
   Ledger: {
     open(root: string, options: { sessionId: string; clock: () => number }): Promise<{
       createTask(id: string, files: string[], title?: string, idemKey?: string): Promise<unknown>;
-      updateTask(id: string, status: string, idemKey?: string): Promise<unknown>;
+      updateTask(id: string, patch: { status?: string; title?: string; files?: string[] }, idemKey?: string): Promise<unknown>;
       append(event: Record<string, unknown>, idemKey?: string): Promise<unknown>;
       segmentPath: string;
       close(): void;
@@ -77,10 +73,17 @@ async function generateFixture(
   const installDir = join(workDir, `inst-${release.version}`);
   mkdirSync(installDir, { recursive: true });
   writeFileSync(join(installDir, 'package.json'), '{"name":"compat-fixture-gen","private":true}\n');
-  execFileSync(npmExec(), ['install', '--no-audit', '--no-fund', '--ignore-scripts', tarballPath], {
-    cwd: installDir,
-    stdio: 'inherit',
-  });
+  if (process.platform === 'win32') {
+    execFileSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', 'npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts', tarballPath], {
+      cwd: installDir,
+      stdio: 'inherit',
+    });
+  } else {
+    execFileSync('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', tarballPath], {
+      cwd: installDir,
+      stdio: 'inherit',
+    });
+  }
 
   const pkgDist = join(installDir, 'node_modules', 'agent-nihil-obstat', 'dist');
   const api = (await import(pathToFileURL(join(pkgDist, 'index.js')).href)) as ReleaseApi;
@@ -94,7 +97,7 @@ async function generateFixture(
 
   const s1 = await api.Ledger.open(sampleRoot, { sessionId: `fixture-${release.version}-s1`, clock: tick });
   await s1.createTask(`T-${release.version}-1`, ['src/a.ts'], `Task from ${release.version}`);
-  await s1.updateTask(`T-${release.version}-1`, 'in_progress');
+  await s1.updateTask(`T-${release.version}-1`, { status: 'in_progress' });
   await s1.append({
     kind: 'note.recorded',
     payload: {
