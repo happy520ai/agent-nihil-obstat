@@ -20,7 +20,7 @@ import { assertLedgerFormatCompatible, ensureLedgerFormatWritten } from './forma
 import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './payloads.ts';
 import { encodeBatch, encodeEvents } from './segment.ts';
 import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, truncateSegmentFile } from './append.ts';
-import { replayLedger, replaySnapshotMatches, prepareReplaySnapshot, type ReplayResult, type ReplaySnapshot } from './replay.ts';
+import { formatFileHash, replayLedger, replaySnapshotMatches, prepareReplaySnapshot, type ReplayResult, type ReplaySnapshot } from './replay.ts';
 import {
   ARCHIVE_DIR_NAME,
   CHECKPOINT_FILENAME,
@@ -696,7 +696,7 @@ export class Ledger {
 
   /** The snapshot this instance just validated inside the lock scope. */
   #snapshotUnlocked(): ReplaySnapshot {
-    return { replay: this.#replay, fileHashes: this.#fileHashes };
+    return { replay: this.#replay, fileHashes: this.#fileHashes, formatHash: formatFileHash(this.ledgerDir) };
   }
 
   async archiveColdSegments(segmentNames: readonly string[]): Promise<{
@@ -755,6 +755,10 @@ export class Ledger {
         const result = await withFileLock(
           this.#lockPath,
           async () => withFileLock(this.#viewsLock, async () => {
+            // Re-verify format.json under the writer lock so an intervening
+            // upgrade by a newer ANO version can never be bypassed by a stale
+            // unlocked prepareReplaySnapshot or cached #formatWritten flag.
+            assertLedgerFormatCompatible(this.ledgerDir);
             if (!replaySnapshotMatches(this.ledgerDir, prepared)) { changed = true; return undefined; }
             started = true;
             replayCache = { directory: this.ledgerDir, snapshot: prepared, views: preparedViews, verified: true };
@@ -988,9 +992,9 @@ export class Ledger {
       // Bind the newly applied rows to the same prefix proof in this transaction.
       // The next verified replay can then apply only its strict suffix.
       recordViewAppend(db, (header ? [header, event] : [event]).map((addition) => ({ event: addition, segment: this.#segmentName })));
-      // Persist format.json before appending segment bytes so a format-write
-      // failure leaves zero segment bytes to roll back, and a crash never
-      // leaves a newly-formatted segment ahead of format.json.
+      // Always re-verify format compatibility under the writer lock before
+      // appending segment bytes (never skipped by #formatWritten).
+      assertLedgerFormatCompatible(this.ledgerDir);
       if (!this.#formatWritten) {
         ensureLedgerFormatWritten(this.ledgerDir);
         this.#formatWritten = true;

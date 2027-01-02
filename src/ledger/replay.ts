@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { closeSync, openSync, readSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareHlc } from '../core/hlc.ts';
-import { eventChain, hashEvent, LedgerIntegrityError, LedgerNewerVersionError, type LedgerEvent, type ViewReplayEntry } from './event.ts';
+import { LEDGER_FORMAT_FILENAME, eventChain, hashEvent, LedgerIntegrityError, LedgerNewerVersionError, type LedgerEvent, type ViewReplayEntry } from './event.ts';
 import { DEFAULT_SEGMENT_STREAM_CHUNK_BYTES, listSegmentFiles, scanSegment, scanSegmentFile, truncateSegmentFile } from './append.ts';
 import { ARCHIVE_DIR_NAME, listArchivedSegmentNames, readArchivedSegmentBytes } from './checkpoint.ts';
 import { assertLedgerFormatCompatible } from './format.ts';
@@ -46,6 +46,7 @@ export interface ReplayOptions {
 export interface ReplaySnapshot {
   replay: ReplayResult;
   fileHashes: ReadonlyMap<string, string>;
+  formatHash: string | null;
 }
 
 function fileHash(path: string): string {
@@ -59,8 +60,23 @@ function fileHash(path: string): string {
   } finally { closeSync(fd); }
 }
 
+export function formatFileHash(directory: string): string | null {
+  const formatPath = join(directory, LEDGER_FORMAT_FILENAME);
+  try {
+    const st = lstatSync(formatPath);
+    if (st.isSymbolicLink() || !st.isFile()) {
+      throw new LedgerIntegrityError(`Ledger format descriptor must be a regular file: ${formatPath}`);
+    }
+    return fileHash(formatPath);
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 /** Recheck actual bytes while holding the writer lock; size/mtime are not integrity proofs. */
 export function replaySnapshotMatches(directory: string, snapshot: ReplaySnapshot): boolean {
+  if (formatFileHash(directory) !== snapshot.formatHash) return false;
   const liveNames = listSegmentFiles(directory);
   const archivedNames = listArchivedSegmentNames(directory);
   const liveSet = new Set(liveNames);
@@ -147,6 +163,7 @@ export function replayLedger(directory: string, options: ReplayOptions = {}): Re
 /** Parse outside the shared lock, then validate this snapshot before installing its views. */
 export function prepareReplaySnapshot(directory: string, options: ReplayOptions = {}): ReplaySnapshot {
   assertLedgerFormatCompatible(directory);
+  const currentFormatHash = formatFileHash(directory);
   const names = listSegmentFiles(directory);
   const liveSet = new Set(names);
   const archivedNames = listArchivedSegmentNames(directory);
@@ -255,7 +272,7 @@ export function prepareReplaySnapshot(directory: string, options: ReplayOptions 
   // All segment objects are reused only after their full byte hashes match.
   // The global ordering and raw-event index are then identical as well.
   const prior = options.previous;
-  if (prior && options.truncateOwn !== true && prior.replay.observedIssues.length === 0
+  if (prior && prior.formatHash === currentFormatHash && options.truncateOwn !== true && prior.replay.observedIssues.length === 0
     && segments.length === prior.replay.segments.length
     && segments.every((segment, index) => segment === prior.replay.segments[index])) return prior;
 
@@ -314,5 +331,6 @@ export function prepareReplaySnapshot(directory: string, options: ReplayOptions 
       rawEventsById,
     },
     fileHashes,
+    formatHash: currentFormatHash,
   };
 }

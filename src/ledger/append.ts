@@ -112,7 +112,8 @@ export function createSegmentScanner(
     const event = ledgerEventSchema.safeParse(value);
     if (active) {
       if (event.success) {
-        assertSegmentHeaderVersionCompatible(event.data);
+        // Defer segment.started version checks until batch.end verifies count
+        // and checksum, matching unknown-event-kind handling (I2).
         const lineCopy = Buffer.from(rawLineBytes);
         active.events.push(event.data);
         active.rawEventLines.push(lineCopy);
@@ -141,6 +142,9 @@ export function createSegmentScanner(
       }
       const checksum = active.checksum.digest('hex');
       if (checksum !== end.data.checksum) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: checksum mismatch`);
+      for (const batchEvent of active.events) {
+        assertSegmentHeaderVersionCompatible(batchEvent);
+      }
       if (active.unknownKind !== undefined) {
         throw new LedgerNewerVersionError(
           `Ledger contains unsupported event kind "${active.unknownKind}" written by a newer version of ANO `

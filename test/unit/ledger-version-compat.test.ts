@@ -409,3 +409,85 @@ test('ensureLedgerFormatWritten preserves additive higher format_version, retrie
     Object.defineProperty(process, 'platform', origPlatform);
   }
 });
+
+test('B1: concurrent upgrade of format.json between unlocked prepare and lock acquisition blocks stale writer from appending', async (t) => {
+  const root = tempRoot(t, 'ano-compat-b1-interleave-');
+  const ledgerDir = join(root, '.ano', 'ledger');
+  const formatPath = join(ledgerDir, 'format.json');
+
+  // Open writer A and write one task so A.#formatWritten becomes true.
+  const writerA = await Ledger.open(root, { sessionId: 'writer-a' });
+  try {
+    await writerA.createTask('T-BEFORE', ['src/a.ts'], 'Before upgrade');
+    const segPath = writerA.segmentPath;
+    const sizeBefore = readFileSync(segPath).length;
+
+    // Interleave: hold .views.lock (modeling newer writer B), upgrade format.json
+    // AFTER writerA has already prepared its unlocked snapshot and is waiting on
+    // .views.lock!
+    const { withFileLock } = await import('../../src/core/lock.ts');
+    const viewsLock = join(root, '.ano', 'cache', '.views.lock');
+    let upgradedWhileLocked = false;
+    const bUpgrade = withFileLock(viewsLock, async () => {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 60));
+      writeFileSync(
+        formatPath,
+        `${JSON.stringify({ format_version: 2, min_reader_version: 2, event_schema_version: LEDGER_EVENT_SCHEMA_VERSION + 1 })}\n`,
+        'utf8',
+      );
+      upgradedWhileLocked = true;
+    }, { timeoutMs: 5_000 });
+
+    // Start writerA slightly after B holds .views.lock so writerA finishes
+    // unlocked prepareReplaySnapshot (seeing v1 format.json) and blocks on .views.lock.
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 15));
+    const aAppend = writerA.createTask('T-STALE', ['src/stale.ts'], 'Must be refused');
+
+    await bUpgrade;
+    assert.equal(upgradedWhileLocked, true);
+    await assert.rejects(aAppend, isNewerVersionError);
+    assert.equal(readFileSync(segPath).length, sizeBefore, 'stale writer must write zero bytes after format upgrade');
+  } finally {
+    writerA.close();
+  }
+});
+
+test('I2: batched segment.started defers version check until after batch count and checksum verification', () => {
+  const futureHeader = {
+    id: '01KF0000000000000000000001',
+    hlc: { physical: 1767312000000, logical: 0, actor: 'future' },
+    actor: 'future',
+    kind: 'segment.started',
+    payload: {
+      session_id: 'future-batch',
+      started_at: '2027-01-02T00:00:00.000Z',
+      actor: 'future',
+      observed: {},
+      ledger_format_version: 2,
+      min_reader_version: 2,
+      event_schema_version: 4,
+    },
+    prev_hash: genesisHash,
+  };
+
+  // 1. Unterminated partial tail at EOF containing a future segment.started -> ignored as uncommitted tail!
+  const partialBatch = Buffer.from(
+    `${JSON.stringify({ record: 'batch.begin', batch_id: '01KF0000000000000000000090', event_count: 1 })}\n${JSON.stringify(futureHeader)}\n`,
+    'utf8',
+  );
+  const partialScanned = scanSegment(partialBatch);
+  assert.equal(partialScanned.ignoredTail, true);
+  assert.equal(partialScanned.events.length, 0);
+
+  // 2. Tampered batch with bad checksum containing a future segment.started -> LedgerIntegrityError!
+  assert.throws(
+    () => scanSegment(makeBatchBytes('01KF0000000000000000000091', [futureHeader], true)),
+    LedgerIntegrityError,
+  );
+
+  // 3. Valid committed batch with good checksum containing a future segment.started -> LEDGER_NEWER_VERSION!
+  assert.throws(
+    () => scanSegment(makeBatchBytes('01KF0000000000000000000092', [futureHeader], false)),
+    isNewerVersionError,
+  );
+});
