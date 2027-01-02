@@ -279,7 +279,7 @@ export const pmMcpAdapter: SourceAdapter = {
     if (derivedExcluded.length > 0) {
       warnings.push(
         `Excluded ${derivedExcluded.length} rebuildable derived search cache file(s) (${derivedExcluded.map((entry) => entry.path).join(', ')}); ` +
-          'cache is not part of the digest and is not a byte-for-byte backup. Authoritative JSON and history files are fully retained.',
+          'cache is not part of the digest and is not a byte-for-byte backup. Non-sensitive authoritative JSON and history files permitted by policy are retained.',
       );
     }
     if (sensitiveExcluded.length > 0) {

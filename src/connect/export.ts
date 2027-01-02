@@ -86,7 +86,7 @@ export async function exportConnection(root: string, now: () => string): Promise
       'ANO does not automatically write exported data back to pm-mcp.',
       'Imported tasks are read-only and carry verification "unverified".',
       'This is not a byte-for-byte backup of .pm: rebuildable derived search cache files (.pm/index.db, .pm/index.db-wal, .pm/index.db-shm) are excluded.',
-      'Sensitive credential, token, secret, and private key files are excluded from snapshots and exports (never read, hashed, or serialized).',
+      'Sensitive credential, token, secret, and private key files are excluded from new snapshots (never read or stored), and any sensitive files present in legacy snapshots are stripped from exported file and record payloads.',
       'Binary blobs are exported for reconstruction but are not text-searchable.',
     ],
     notice: CONNECT_NOTICE,

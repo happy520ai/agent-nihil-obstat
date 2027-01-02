@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import {
+import fs, {
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,9 +11,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { mergeFindings, readFindingStore } from '../../src/audit/findings.ts';
 import { pmMcpAdapter, DEFAULT_SCAN_LIMITS } from '../../src/connect/adapter.ts';
 import { backupDir, backupProject, restoreProject, sensitiveReason, setPrivateModeIfPosix, verifyBackup } from '../../src/connect/backup.ts';
@@ -303,19 +306,104 @@ test('T7-G1 & T7-G2: sensitive files with extensions (tokens.json, secrets.yaml,
   assert.equal(JSON.stringify(legacyExported).includes(leakedBuf.toString('base64')), false);
 });
 
-test('I3: core/paths supports normal .ano paths, concurrent directory creation, and ancestor symlinks above workspace root', async (t) => {
+test('I3: core/paths supports normal .ano paths, real concurrent EEXIST creation, and ancestor symlinks above workspace root', async (t) => {
   const container = tempRoot(t, 'ano-paths-i3-');
 
-  // 1. Concurrent creation of fresh `.ano/cache/nested` tree must not fail on EEXIST race.
+  // 1a. Deterministic fault-injection proving the `EEXIST` re-lstat branch in
+  //     `ensureSafeDirectoryBelow` executes on both a benign concurrent mkdir
+  //     AND a malicious TOCTOU symlink planted between lstat and mkdir!
+  const fiRoot = join(container, 'fi-eexist-proj');
+  mkdirSync(fiRoot, { recursive: true });
+  const fiTarget = join(fiRoot, '.ano', 'cache');
+  const origMkdirSync = fs.mkdirSync;
+  let eexistInjected = 0;
+  try {
+    fs.mkdirSync = ((p: fs.PathLike, opts?: fs.MakeDirectoryOptions | fs.Mode | null) => {
+      if (String(p).endsWith('.ano') && eexistInjected === 0) {
+        eexistInjected += 1;
+        // Simulate a peer creating `.ano` right before our mkdirSync runs.
+        origMkdirSync(p, opts);
+        throw Object.assign(new Error(`EEXIST: file already exists, mkdir '${String(p)}'`), { code: 'EEXIST' });
+      }
+      return origMkdirSync(p, opts);
+    }) as typeof fs.mkdirSync;
+    syncBuiltinESMExports();
+
+    ensureSafeDirectoryBelow(fiRoot, fiTarget);
+    assert.equal(eexistInjected, 1, 'deterministic EEXIST branch must have been exercised');
+    assert.equal(existsSync(fiTarget), true);
+  } finally {
+    fs.mkdirSync = origMkdirSync;
+    syncBuiltinESMExports();
+  }
+
+  // Malicious race: peer plants a symlink at `.ano` right before our mkdirSync throws EEXIST -> re-lstat MUST reject!
+  const evilRaceRoot = join(container, 'fi-eexist-symlink');
+  const evilRaceOut = join(container, 'fi-eexist-outside');
+  mkdirSync(evilRaceRoot, { recursive: true });
+  mkdirSync(evilRaceOut, { recursive: true });
+  let evilInjected = 0;
+  try {
+    fs.mkdirSync = ((p: fs.PathLike, opts?: fs.MakeDirectoryOptions | fs.Mode | null) => {
+      if (String(p).endsWith('.ano') && evilInjected === 0) {
+        evilInjected += 1;
+        makeDirLink(evilRaceOut, String(p));
+        throw Object.assign(new Error(`EEXIST: file already exists, mkdir '${String(p)}'`), { code: 'EEXIST' });
+      }
+      return origMkdirSync(p, opts);
+    }) as typeof fs.mkdirSync;
+    syncBuiltinESMExports();
+
+    assert.throws(
+      () => ensureSafeDirectoryBelow(evilRaceRoot, join(evilRaceRoot, '.ano', 'cache')),
+      /symlink|link|junction/iu,
+    );
+    assert.equal(evilInjected, 1);
+    assert.deepEqual(readdirSync(evilRaceOut), []);
+  } finally {
+    fs.mkdirSync = origMkdirSync;
+    syncBuiltinESMExports();
+  }
+
+  // 1b. Real multi-thread concurrent creation across 6 OS worker_threads released
+  //     simultaneously via a SharedArrayBuffer barrier into a brand-new `.ano/cache/nested/deep`.
   const raceRoot = join(container, 'race-proj');
   mkdirSync(raceRoot, { recursive: true });
   const targetDir = join(raceRoot, '.ano', 'cache', 'nested', 'deep');
-  await Promise.all(
-    Array.from({ length: 8 }, async () => {
-      ensureSafeDirectoryBelow(raceRoot, targetDir);
-      assertNoSymlinkBelow(raceRoot, join(targetDir, 'file.db'));
-    }),
+  const pathsModuleUrl = pathToFileURL(join(process.cwd(), 'src', 'core', 'paths.ts')).href;
+  const barrier = new Int32Array(new SharedArrayBuffer(8));
+  const workerCount = 6;
+  const workerCode = `
+    import { workerData, parentPort } from 'node:worker_threads';
+    const { pathsModuleUrl, raceRoot, targetDir, barrier, workerCount } = workerData;
+    const { ensureSafeDirectoryBelow, assertNoSymlinkBelow } = await import(pathsModuleUrl);
+    const view = new Int32Array(barrier);
+    if (Atomics.add(view, 0, 1) + 1 === workerCount) {
+      Atomics.store(view, 1, 1);
+      Atomics.notify(view, 1);
+    } else {
+      Atomics.wait(view, 1, 0, 5000);
+    }
+    ensureSafeDirectoryBelow(raceRoot, targetDir);
+    assertNoSymlinkBelow(raceRoot, targetDir + '/file.db');
+    parentPort.postMessage('ok');
+  `;
+  const workerResults = await Promise.all(
+    Array.from({ length: workerCount }, () => new Promise<string>((resolveWorker, rejectWorker) => {
+      const worker = new Worker(workerCode, {
+        eval: true,
+        workerData: { pathsModuleUrl, raceRoot, targetDir, barrier: barrier.buffer, workerCount },
+      });
+      let msg = '';
+      worker.on('message', (m) => { msg = String(m); });
+      worker.once('error', rejectWorker);
+      worker.once('exit', (code) => {
+        if (code === 0) resolveWorker(msg);
+        else rejectWorker(new Error(`worker exited ${code}`));
+      });
+    })),
   );
+  assert.deepEqual(workerResults, Array.from({ length: workerCount }, () => 'ok'));
   assert.equal(existsSync(targetDir), true);
 
   // 2. Normal (non-symlink) workspace works cleanly across Ledger, GraphStore, lock, and findings.
@@ -334,7 +422,9 @@ test('I3: core/paths supports normal .ano paths, concurrent directory creation, 
   const realWorkspace = join(realBase, 'workspace');
   mkdirSync(realWorkspace, { recursive: true });
   const aliasBase = join(container, 'var-alias');
-  if (makeDirLink(realBase, aliasBase)) {
+  if (!makeDirLink(realBase, aliasBase)) {
+    t.diagnostic(`Skipped ancestor-symlink assertion on ${process.platform}: host environment refused directory symlink/junction creation at ${aliasBase}`);
+  } else {
     const aliasedWorkspace = join(aliasBase, 'workspace');
     const aliasLedger = await Ledger.open(aliasedWorkspace, { sessionId: 'alias-ok' });
     try { await aliasLedger.createTask('T-ALIAS', ['src/a.ts']); } finally { aliasLedger.close(); }
