@@ -10,13 +10,13 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   unlinkSync,
   writeSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { withFileLock } from '../core/lock.ts';
+import { isSecretPath } from '../core/project-scan.ts';
 import { ulid } from '../core/ulid.ts';
 import { listSegmentFiles, scanSegment, scanSegmentFile } from './append.ts';
 import {
@@ -27,23 +27,45 @@ import {
   readVerifiedCheckpoint,
   verifyCheckpointAgainstDisk,
 } from './checkpoint.ts';
-import { canonicalJson, eventChain, hashEvent, LedgerIntegrityError, type LedgerEvent } from './event.ts';
+import {
+  canonicalJson,
+  eventChain,
+  hashEvent,
+  LEDGER_FORMAT_FILENAME,
+  LedgerIntegrityError,
+  LedgerNewerVersionError,
+  type LedgerEvent,
+} from './event.ts';
+import { assertLedgerFormatCompatible } from './format.ts';
 import { replayLedger } from './replay.ts';
 import { viewDigest } from './views.ts';
 
 export const BACKUP_DIR_NAME = 'backups';
 export const QUARANTINE_DIR_NAME = 'quarantine';
+export const RESTORE_TX_FILENAME = 'restore-transaction.json';
 export const BACKUP_MANIFEST_SCHEMA = 'ano.ledger-backup.v1' as const;
+export const RESTORE_TX_SCHEMA = 'ano.restore-tx.v1' as const;
 export const DOCTOR_LEDGER_SCHEMA = 'ano.doctor-ledger.v1' as const;
 
 const sha256Regex = /^[a-f0-9]{64}$/u;
 const backupIdRegex = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-const liveSegmentRelRegex = /^[A-Za-z0-9._-]+\.jsonl$/u;
-const archiveSegmentRelRegex = /^archive\/[A-Za-z0-9._-]+\.jsonl\.gz$/u;
+// Segment names produced by `segmentFileName` / `sanitizeSessionId` may contain
+// consecutive dots inside the single filename (e.g. `2027-...-session..2.jsonl`),
+// while never being `.` or `..` or containing path separators.
+const liveSegmentNameRegex = /^[A-Za-z0-9][A-Za-z0-9._-]*\.jsonl$/u;
+const archiveSegmentNameRegex = /^[A-Za-z0-9][A-Za-z0-9._-]*\.jsonl\.gz$/u;
 
 export function isAllowedBackupRelPath(relPath: string): boolean {
-  if (!relPath || relPath.includes('\\') || relPath.includes('..') || isAbsolute(relPath)) return false;
-  return relPath === 'format.json' || liveSegmentRelRegex.test(relPath) || archiveSegmentRelRegex.test(relPath);
+  if (!relPath || relPath.includes('\\') || isAbsolute(relPath)) return false;
+  const parts = relPath.split('/');
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) return false;
+  if (parts.length === 1) {
+    return parts[0] === LEDGER_FORMAT_FILENAME || liveSegmentNameRegex.test(parts[0]!);
+  }
+  if (parts.length === 2 && parts[0] === ARCHIVE_DIR_NAME) {
+    return archiveSegmentNameRegex.test(parts[1]!);
+  }
+  return false;
 }
 
 const backupFileEntrySchema = z.object({
@@ -69,9 +91,24 @@ const backupManifestSchema = backupManifestBodySchema.extend({
   manifestSha256: z.string().regex(sha256Regex),
 }).strict();
 
+const restoreTxSchema = z.object({
+  schema: z.literal(RESTORE_TX_SCHEMA),
+  txId: z.string().regex(/^[a-f0-9]{12,64}$/u),
+  backupId: z.string().regex(backupIdRegex),
+  backupPath: z.string().min(1),
+  preRestoreBackupId: z.string().regex(backupIdRegex).nullable(),
+  stagingLedgerDir: z.string().min(1),
+  liveLedgerDir: z.string().min(1),
+  quarantinedPreviousLedger: z.string().min(1).nullable(),
+  expectedViewDigest: z.string().regex(sha256Regex).nullable(),
+  state: z.enum(['prepared', 'old-isolated', 'installed', 'verified']),
+  updatedAt: z.string().datetime(),
+}).strict();
+
 export type BackupFileEntry = z.infer<typeof backupFileEntrySchema>;
 export type LedgerBackupManifestBody = z.infer<typeof backupManifestBodySchema>;
 export type LedgerBackupManifest = z.infer<typeof backupManifestSchema>;
+export type RestoreTransactionRecord = z.infer<typeof restoreTxSchema>;
 
 export class LedgerBackupError extends Error {
   readonly code: string;
@@ -125,17 +162,47 @@ export interface BackupListItem {
   readonly manifestValid: boolean;
 }
 
+export type RestoreStageHook = (
+  stage:
+    | 'after-prepared'
+    | 'after-old-isolated-rename'
+    | 'after-old-isolated-marker'
+    | 'after-installed-rename'
+    | 'after-installed-marker',
+) => void;
+
+export interface RestoreBackupOptions {
+  readonly backupDir?: string;
+  readonly confirm?: boolean;
+  readonly now?: () => number;
+  /** Test-only fault-injection hook for every rename & transaction boundary. */
+  readonly onRestoreStage?: RestoreStageHook;
+}
+
 export interface RestoreBackupResult {
-  readonly ok: true;
+  readonly ok: boolean;
+  readonly dryRun: boolean;
+  readonly applied: boolean;
+  readonly requiresConfirm: boolean;
   readonly restoredFrom: string;
   readonly backupPath: string;
+  readonly targetLedgerDir: string;
+  readonly existingFilesCount: number;
   readonly preRestoreBackupId: string | null;
   readonly preRestoreBackupPath: string | null;
   readonly quarantinedPreviousLedger: string | null;
-  readonly eventCount: number;
+  readonly plannedQuarantineDir: string | null;
+  readonly eventCount: number | null;
   readonly segmentCount: number;
   readonly filesRestored: number;
-  readonly viewDigest: string;
+  readonly viewDigest: string | null;
+  readonly message?: string;
+}
+
+export interface ReconcileRestoreResult {
+  readonly reconciled: boolean;
+  readonly action: 'none' | 'rolled-back' | 'rolled-forward' | 'verified-cleanup';
+  readonly txId?: string;
 }
 
 export interface DoctorSegmentCheck {
@@ -148,7 +215,7 @@ export interface DoctorSegmentCheck {
   readonly committedBytes: number | null;
   readonly ignoredTail: boolean;
   readonly hashChainValid: boolean;
-  readonly status: 'ok' | 'ignored-tail' | 'corrupt' | 'duplicate-live-archive';
+  readonly status: 'ok' | 'ignored-tail' | 'corrupt' | 'newer-version' | 'io-error' | 'duplicate-live-archive';
   readonly error?: string;
 }
 
@@ -205,6 +272,18 @@ function sha256(bytes: Buffer | string): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/**
+ * Redact potential secrets/tokens from diagnostic messages so `ano doctor ledger`
+ * never leaks credentials in either text or JSON output.
+ */
+export function redactSensitiveText(input: string): string {
+  return input
+    .replace(/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/gu, '[REDACTED_PEM]')
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/giu, '$1 [REDACTED]')
+    .replace(/\b(sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{16})\b/gu, '[REDACTED_TOKEN]')
+    .replace(/\b(api[_-]?key|password|passwd|secret|token|authorization)\s*([:=])\s*("[^"]*"|'[^']*'|[^\s,;})]+)/giu, '$1$2[REDACTED]');
+}
+
 function syncDirIfSupported(directory: string): void {
   if (process.platform === 'win32') return;
   const fd = openSync(directory, 'r');
@@ -215,9 +294,27 @@ function syncDirIfSupported(directory: string): void {
   } finally { closeSync(fd); }
 }
 
-function writeDurableFile(filePath: string, bytes: Buffer): void {
-  mkdirSync(dirname(filePath), { recursive: true });
-  const fd = openSync(filePath, 'wx');
+function syncDirChain(directory: string, stopAt: string): void {
+  const resolvedStop = resolve(stopAt);
+  let current = resolve(directory);
+  for (;;) {
+    syncDirIfSupported(current);
+    if (current === resolvedStop) return;
+    const parent = dirname(current);
+    if (parent === current) return;
+    const rel = relative(resolvedStop, current);
+    if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) return;
+    current = parent;
+  }
+}
+
+function ensurePrivateDir(dirPath: string): void {
+  mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+}
+
+function writeDurablePrivateFile(filePath: string, bytes: Buffer): void {
+  ensurePrivateDir(dirname(filePath));
+  const fd = openSync(filePath, 'wx', 0o600);
   try {
     let offset = 0;
     while (offset < bytes.length) {
@@ -231,14 +328,70 @@ function writeDurableFile(filePath: string, bytes: Buffer): void {
   }
 }
 
+function writeAtomicPrivateFile(filePath: string, bytes: Buffer, syncStopAt: string): void {
+  const dir = dirname(filePath);
+  ensurePrivateDir(dir);
+  const tempPath = `${filePath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+  writeDurablePrivateFile(tempPath, bytes);
+  try {
+    renameSync(tempPath, filePath);
+  } catch (error) {
+    try { unlinkSync(tempPath); } catch { /* retain error */ }
+    throw error;
+  }
+  syncDirChain(dir, syncStopAt);
+}
+
+/** Sensitive directories/files refused as custom backup locations (T6-G1/T7-G1). */
+const SENSITIVE_DIR_SEGMENTS = new Set(['.ssh', '.aws', '.gnupg', '.kube', '.git', '.npmrc', '.netrc']);
+
+function assertNotSensitiveDirectory(resolvedDir: string): void {
+  const normalized = resolvedDir.replaceAll('\\', '/');
+  const parts = normalized.split('/').filter(Boolean);
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    if (SENSITIVE_DIR_SEGMENTS.has(lower) || lower === '.env' || lower.startsWith('.env.')) {
+      throw new LedgerBackupError('BACKUP_SENSITIVE_PATH', `Refusing sensitive path for backup storage: ${resolvedDir}`);
+    }
+  }
+  if (/^\/etc(?:\/|$)/u.test(normalized) || isSecretPath(basename(resolvedDir))) {
+    throw new LedgerBackupError('BACKUP_SENSITIVE_PATH', `Refusing sensitive path for backup storage: ${resolvedDir}`);
+  }
+}
+
+/**
+ * Walk EVERY existing ancestor from filesystem root down to `targetPath` via
+ * `lstatSync` and refuse any symbolic link or NTFS junction (T6-G1).
+ */
+function assertNoSymlinkAncestors(targetPath: string): string {
+  const resolved = resolve(targetPath);
+  const parsed = parse(resolved);
+  const rest = resolved.slice(parsed.root.length).split(/[\\/]+/u).filter(Boolean);
+  let current = parsed.root;
+  for (const part of rest) {
+    current = join(current, part);
+    try {
+      const st = lstatSync(current);
+      if (st.isSymbolicLink()) {
+        throw new LedgerBackupError('BACKUP_SYMLINK_REJECTED', `Refusing to follow symbolic link or junction: ${current}`);
+      }
+    } catch (error) {
+      if (error instanceof LedgerBackupError) throw error;
+      if (errorCode(error) === 'ENOENT') break;
+      throw error;
+    }
+  }
+  return resolved;
+}
+
 /**
  * Walk every path component under `base` using `lstatSync` and refuse any
- * symbolic link or NTFS junction. Missing tail components are allowed only
- * when `allowMissing` is true.
+ * symbolic link or NTFS junction.
  */
 function assertNoSymlinks(base: string, segments: readonly string[], allowMissing = true): string {
   let current = resolve(base);
-  for (const part of segments) {
+  for (let i = 0; i < segments.length; i += 1) {
+    const part = segments[i]!;
     if (!part || part === '.' || part === '..' || part.includes('/') || part.includes('\\')) {
       throw new LedgerBackupError('BACKUP_INVALID_PATH', `Unsafe path segment: ${part}`);
     }
@@ -250,7 +403,7 @@ function assertNoSymlinks(base: string, segments: readonly string[], allowMissin
       }
     } catch (error) {
       if (error instanceof LedgerBackupError) throw error;
-      if (allowMissing && errorCode(error) === 'ENOENT') return join(current, ...segments.slice(segments.indexOf(part) + 1));
+      if (allowMissing && errorCode(error) === 'ENOENT') return join(current, ...segments.slice(i + 1));
       throw error;
     }
   }
@@ -268,15 +421,11 @@ function defaultBackupId(nowMs: number): string {
 
 function backupsRootFor(root: string, customDir?: string): string {
   if (customDir !== undefined) {
-    const resolved = resolve(customDir);
-    try {
-      if (lstatSync(resolved).isSymbolicLink()) {
-        throw new LedgerBackupError('BACKUP_SYMLINK_REJECTED', `Refusing symlinked backup directory: ${resolved}`);
-      }
-    } catch (error) {
-      if (error instanceof LedgerBackupError) throw error;
-      if (errorCode(error) !== 'ENOENT') throw error;
+    if (customDir.trim().length === 0) {
+      throw new LedgerBackupError('BACKUP_INVALID_PATH', 'Custom backup directory must be non-empty');
     }
+    const resolved = assertNoSymlinkAncestors(customDir);
+    assertNotSensitiveDirectory(resolved);
     return resolved;
   }
   return assertNoSymlinks(root, ['.ano', BACKUP_DIR_NAME], true);
@@ -295,13 +444,12 @@ function resolveBackupTarget(root: string, backupIdOrPath: string, customDir?: s
     }
     return target;
   }
-  // If caller passed a path containing separators, allow only an existing
-  // directory whose path components are not symlinks (and reject `..` traversal
-  // inside `.ano/backups`).
-  if (backupIdOrPath.includes('..')) {
+  const rawParts = backupIdOrPath.split(/[\\/]+/u);
+  if (rawParts.some((part) => part === '..')) {
     throw new LedgerBackupError('BACKUP_PATH_TRAVERSAL', `Refusing backup path containing '..': ${backupIdOrPath}`);
   }
-  const candidate = resolve(backupIdOrPath);
+  const candidate = assertNoSymlinkAncestors(backupIdOrPath);
+  assertNotSensitiveDirectory(candidate);
   const st = lstatSync(candidate);
   if (st.isSymbolicLink() || !st.isDirectory()) {
     throw new LedgerBackupError('BACKUP_SYMLINK_REJECTED', `Backup path must be a regular directory: ${candidate}`);
@@ -311,6 +459,7 @@ function resolveBackupTarget(root: string, backupIdOrPath: string, customDir?: s
 
 function collectLedgerFiles(ledgerDir: string): Array<{ relPath: string; fullPath: string; bytes: Buffer; sha256: string }> {
   const files: Array<{ relPath: string; fullPath: string; bytes: Buffer; sha256: string }> = [];
+  const seen = new Set<string>();
   let rootEntries;
   try {
     rootEntries = readdirSync(ledgerDir, { withFileTypes: true });
@@ -327,8 +476,19 @@ function collectLedgerFiles(ledgerDir: string): Array<{ relPath: string; fullPat
     if (st.isFile() && isAllowedBackupRelPath(entry.name)) {
       const bytes = readFileSync(full);
       files.push({ relPath: entry.name, fullPath: full, bytes, sha256: sha256(bytes) });
+      seen.add(entry.name);
     }
   }
+  // Ensure every live segment discovered by replay's `listSegmentFiles` is collected (B2).
+  for (const segName of listSegmentFiles(ledgerDir)) {
+    if (!seen.has(segName)) {
+      throw new LedgerBackupError(
+        'BACKUP_INCOMPLETE_COLLECTION',
+        `Live ledger segment ${segName} did not satisfy backup path contract and cannot be omitted`,
+      );
+    }
+  }
+
   const archiveDir = join(ledgerDir, ARCHIVE_DIR_NAME);
   let archiveEntries;
   try {
@@ -352,11 +512,135 @@ function collectLedgerFiles(ledgerDir: string): Array<{ relPath: string; fullPat
       if (st.isFile() && isAllowedBackupRelPath(relPath)) {
         const bytes = readFileSync(full);
         files.push({ relPath, fullPath: full, bytes, sha256: sha256(bytes) });
+        seen.add(relPath);
+      }
+    }
+    for (const archivedSeg of listArchivedSegmentNames(ledgerDir)) {
+      const relPath = `${ARCHIVE_DIR_NAME}/${archivedSeg}.gz`;
+      if (!seen.has(relPath)) {
+        throw new LedgerBackupError(
+          'BACKUP_INCOMPLETE_COLLECTION',
+          `Archived ledger segment ${relPath} did not satisfy backup path contract and cannot be omitted`,
+        );
       }
     }
   }
   files.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
   return files;
+}
+
+function readRestoreTx(root: string): RestoreTransactionRecord | undefined {
+  const resolvedRoot = resolve(root);
+  const txPath = join(resolvedRoot, '.ano', RESTORE_TX_FILENAME);
+  let st;
+  try { st = lstatSync(txPath); }
+  catch (error) {
+    if (errorCode(error) === 'ENOENT') return undefined;
+    throw error;
+  }
+  if (st.isSymbolicLink() || !st.isFile()) {
+    throw new LedgerIntegrityError(`Restore transaction marker must be a regular file: ${txPath}`);
+  }
+  let parsed: unknown;
+  try { parsed = JSON.parse(readFileSync(txPath, 'utf8')); }
+  catch { throw new LedgerIntegrityError(`Invalid JSON in restore transaction marker: ${txPath}`); }
+  const result = restoreTxSchema.safeParse(parsed);
+  if (!result.success) {
+    throw new LedgerIntegrityError(`Malformed restore transaction marker: ${txPath}`);
+  }
+  return result.data;
+}
+
+function writeRestoreTx(root: string, record: RestoreTransactionRecord): void {
+  const resolvedRoot = resolve(root);
+  const txPath = join(resolvedRoot, '.ano', RESTORE_TX_FILENAME);
+  writeAtomicPrivateFile(txPath, Buffer.from(`${JSON.stringify(record, null, 2)}\n`, 'utf8'), resolvedRoot);
+}
+
+function removeRestoreTx(root: string): void {
+  const resolvedRoot = resolve(root);
+  const txPath = join(resolvedRoot, '.ano', RESTORE_TX_FILENAME);
+  try { unlinkSync(txPath); } catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
+  syncDirChain(join(resolvedRoot, '.ano'), resolvedRoot);
+}
+
+function verifyInstalledLedger(liveLedgerDir: string, expectedViewDigest: string | null): { eventCount: number; segmentCount: number; viewDigest: string } {
+  const postReplay = replayLedger(liveLedgerDir);
+  for (const seg of postReplay.segments) {
+    if (!eventChain(seg.events)) {
+      throw new LedgerIntegrityError(`Restored segment ${seg.name} failed hash chain verification`);
+    }
+  }
+  const postDigest = viewDigest(postReplay.entries);
+  if (expectedViewDigest !== null && postDigest !== expectedViewDigest) {
+    throw new LedgerIntegrityError(`Restored ledger viewDigest (${postDigest}) does not match backup (${expectedViewDigest})`);
+  }
+  return { eventCount: postReplay.entries.length, segmentCount: postReplay.segments.length, viewDigest: postDigest };
+}
+
+/**
+ * Detect and complete (or roll back) an interrupted `restoreLedgerBackup`
+ * transaction recorded in `.ano/restore-transaction.json` (B1). Must be called
+ * under `.ano/cache/.views.lock`. Guarantees `.ano/ledger` is never left absent
+ * between isolating the old ledger and installing the staged replacement.
+ */
+export function reconcileInterruptedRestore(root: string): ReconcileRestoreResult {
+  const resolvedRoot = resolve(root);
+  const tx = readRestoreTx(resolvedRoot);
+  if (tx === undefined) return { reconciled: false, action: 'none' };
+
+  const anoDir = join(resolvedRoot, '.ano');
+  const liveExists = existsSync(tx.liveLedgerDir);
+  const stagingExists = existsSync(tx.stagingLedgerDir);
+  const quarantineExists = tx.quarantinedPreviousLedger !== null && existsSync(tx.quarantinedPreviousLedger);
+  const checkpointPath = join(anoDir, 'cache', CHECKPOINT_FILENAME);
+
+  // Case 1: Crash happened during `prepared` BEFORE moving live -> quarantine.
+  // Original live ledger is still in place; remove staging copy and tx marker.
+  if (tx.state === 'prepared' && liveExists && !quarantineExists) {
+    if (stagingExists) {
+      try { rmSync(tx.stagingLedgerDir, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+    removeRestoreTx(resolvedRoot);
+    return { reconciled: true, action: 'rolled-back', txId: tx.txId };
+  }
+
+  // Case 2: Crash happened AFTER moving live -> quarantine and BEFORE installing
+  // staging -> live (whether marker still says `prepared` or already `old-isolated`).
+  if (!liveExists && stagingExists) {
+    renameSync(tx.stagingLedgerDir, tx.liveLedgerDir);
+    syncDirChain(anoDir, resolvedRoot);
+    writeRestoreTx(resolvedRoot, { ...tx, state: 'installed', updatedAt: new Date().toISOString() });
+    try { unlinkSync(checkpointPath); } catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
+    verifyInstalledLedger(tx.liveLedgerDir, tx.expectedViewDigest);
+    writeRestoreTx(resolvedRoot, { ...tx, state: 'verified', updatedAt: new Date().toISOString() });
+    removeRestoreTx(resolvedRoot);
+    return { reconciled: true, action: 'rolled-forward', txId: tx.txId };
+  }
+
+  // Case 2b: Both live and staging are missing, but quarantined original exists -> roll back original!
+  if (!liveExists && !stagingExists && quarantineExists && tx.quarantinedPreviousLedger !== null) {
+    renameSync(tx.quarantinedPreviousLedger, tx.liveLedgerDir);
+    syncDirChain(anoDir, resolvedRoot);
+    removeRestoreTx(resolvedRoot);
+    return { reconciled: true, action: 'rolled-back', txId: tx.txId };
+  }
+
+  // Case 3: Staging was already renamed into live (`installed` or `verified`, or
+  // crashed right after rename before marker update). Verify and remove marker.
+  if (liveExists) {
+    try { unlinkSync(checkpointPath); } catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
+    verifyInstalledLedger(tx.liveLedgerDir, tx.expectedViewDigest);
+    if (stagingExists) {
+      try { rmSync(tx.stagingLedgerDir, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+    removeRestoreTx(resolvedRoot);
+    return { reconciled: true, action: 'verified-cleanup', txId: tx.txId };
+  }
+
+  throw new LedgerIntegrityError(
+    `Unrecoverable interrupted restore transaction ${tx.txId}: neither live, staged, nor quarantined ledger exists`,
+  );
 }
 
 function createBackupUnlocked(root: string, options: CreateBackupOptions = {}): CreateBackupResult {
@@ -375,6 +659,7 @@ function createBackupUnlocked(root: string, options: CreateBackupOptions = {}): 
   let eventCount: number | null = 0;
   let digest: string | null = viewDigest([]);
   let segmentCount = 0;
+  let replayedSegmentNames = new Set<string>();
 
   try {
     const replay = replayLedger(ledgerDir);
@@ -382,39 +667,76 @@ function createBackupUnlocked(root: string, options: CreateBackupOptions = {}): 
       if (!eventChain(seg.events)) {
         throw new LedgerIntegrityError(`Invalid hash chain in segment ${seg.name}`);
       }
+      replayedSegmentNames.add(seg.name);
     }
     eventCount = replay.entries.length;
     segmentCount = replay.segments.length;
     digest = viewDigest(replay.entries);
   } catch (error) {
+    if (error instanceof LedgerNewerVersionError && options.allowCorrupt !== true) throw error;
     if (options.allowCorrupt !== true) throw error;
     corruptSnapshot = true;
-    corruptNote = error instanceof Error ? error.message : String(error);
+    corruptNote = redactSensitiveText(error instanceof Error ? error.message : String(error));
     eventCount = null;
     digest = null;
   }
 
   const collected = collectLedgerFiles(ledgerDir);
-  if (corruptSnapshot) {
-    segmentCount = collected.filter((file) => file.relPath !== 'format.json').length;
+  if (!corruptSnapshot) {
+    // Assert every segment participating in replay was collected (B2).
+    const collectedNames = new Set(
+      collected
+        .filter((file) => file.relPath !== LEDGER_FORMAT_FILENAME)
+        .map((file) => file.relPath.startsWith(`${ARCHIVE_DIR_NAME}/`)
+          ? file.relPath.slice(ARCHIVE_DIR_NAME.length + 1, -'.gz'.length)
+          : file.relPath),
+    );
+    for (const segName of replayedSegmentNames) {
+      if (!collectedNames.has(segName)) {
+        throw new LedgerBackupError('BACKUP_INCOMPLETE_COLLECTION', `Replayed segment ${segName} missing from collected backup files`);
+      }
+    }
+  } else {
+    segmentCount = collected.filter((file) => file.relPath !== LEDGER_FORMAT_FILENAME).length;
   }
 
-  mkdirSync(backupsDir, { recursive: true });
+  ensurePrivateDir(backupsDir);
   const finalDir = join(backupsDir, id);
   if (existsSync(finalDir)) {
     throw new LedgerBackupError('BACKUP_EXISTS', `Backup ${id} already exists at ${finalDir}`);
   }
   const stagingDir = join(backupsDir, `.${id}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
   const stagingLedgerDir = join(stagingDir, 'ledger');
-  mkdirSync(stagingLedgerDir, { recursive: true });
+  ensurePrivateDir(stagingLedgerDir);
 
   try {
     let hasArchive = false;
     for (const file of collected) {
       const target = join(stagingLedgerDir, ...file.relPath.split('/'));
       if (file.relPath.startsWith(`${ARCHIVE_DIR_NAME}/`)) hasArchive = true;
-      writeDurableFile(target, file.bytes);
+      writeDurablePrivateFile(target, file.bytes);
     }
+
+    // Pre-publish staging replay check (B2): verify the staged copy replays identically before rename.
+    if (!corruptSnapshot) {
+      const stagedReplay = replayLedger(stagingLedgerDir);
+      for (const seg of stagedReplay.segments) {
+        if (!eventChain(seg.events)) {
+          throw new LedgerBackupError('BACKUP_STAGING_INVALID', `Staged backup segment ${seg.name} failed hash chain verification`);
+        }
+      }
+      if (stagedReplay.entries.length !== eventCount || stagedReplay.segments.length !== segmentCount) {
+        throw new LedgerBackupError(
+          'BACKUP_STAGING_MISMATCH',
+          `Staged backup replay mismatch: events=${stagedReplay.entries.length}/${eventCount}, segments=${stagedReplay.segments.length}/${segmentCount}`,
+        );
+      }
+      const stagedDigest = viewDigest(stagedReplay.entries);
+      if (stagedDigest !== digest) {
+        throw new LedgerBackupError('BACKUP_STAGING_MISMATCH', `Staged backup viewDigest mismatch: ${stagedDigest} !== ${digest}`);
+      }
+    }
+
     const body: LedgerBackupManifestBody = {
       schema: BACKUP_MANIFEST_SCHEMA,
       id,
@@ -428,12 +750,13 @@ function createBackupUnlocked(root: string, options: CreateBackupOptions = {}): 
       files: collected.map((file) => ({ path: file.relPath, bytes: file.bytes.length, sha256: file.sha256 })),
     };
     const manifest: LedgerBackupManifest = { ...body, manifestSha256: computeManifestSeal(body) };
-    writeDurableFile(join(stagingDir, 'manifest.json'), Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8'));
+    writeDurablePrivateFile(join(stagingDir, 'manifest.json'), Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8'));
     if (hasArchive) syncDirIfSupported(join(stagingLedgerDir, ARCHIVE_DIR_NAME));
     syncDirIfSupported(stagingLedgerDir);
     syncDirIfSupported(stagingDir);
     renameSync(stagingDir, finalDir);
-    syncDirIfSupported(backupsDir);
+    const syncStop = options.backupDir === undefined ? resolvedRoot : dirname(backupsDir);
+    syncDirChain(backupsDir, syncStop);
     return { id, path: finalDir, manifest };
   } catch (error) {
     try { rmSync(stagingDir, { recursive: true, force: true }); } catch { /* retain original error */ }
@@ -445,7 +768,10 @@ export async function createLedgerBackup(root: string, options: CreateBackupOpti
   const resolvedRoot = resolve(root);
   assertNoSymlinks(resolvedRoot, ['.ano', 'cache'], true);
   const viewsLock = join(resolvedRoot, '.ano', 'cache', '.views.lock');
-  return withFileLock(viewsLock, async () => createBackupUnlocked(resolvedRoot, options));
+  return withFileLock(viewsLock, async () => {
+    reconcileInterruptedRestore(resolvedRoot);
+    return createBackupUnlocked(resolvedRoot, options);
+  });
 }
 
 export function verifyLedgerBackup(
@@ -567,7 +893,6 @@ export function verifyLedgerBackup(
     }
   }
 
-  // Check for unexpected extra files in backup ledger/ or ledger/archive/
   if (issues.every((issue) => issue.code !== 'BACKUP_LEDGER_MISSING' && issue.code !== 'BACKUP_LEDGER_INVALID')) {
     const checkExtra = (dir: string, prefix: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -628,7 +953,7 @@ export function verifyLedgerBackup(
       }
     } catch (error) {
       issues.push({
-        code: 'BACKUP_REPLAY_FAILED',
+        code: error instanceof LedgerNewerVersionError ? 'LEDGER_NEWER_VERSION' : 'BACKUP_REPLAY_FAILED',
         message: error instanceof Error ? error.message : String(error),
       });
     }
@@ -701,7 +1026,7 @@ export function listLedgerBackups(root: string, options: { readonly backupDir?: 
 export async function restoreLedgerBackup(
   root: string,
   backupIdOrPath: string,
-  options: { readonly backupDir?: string; readonly now?: () => number } = {},
+  options: RestoreBackupOptions = {},
 ): Promise<RestoreBackupResult> {
   const resolvedRoot = resolve(root);
   const verification = verifyLedgerBackup(resolvedRoot, backupIdOrPath, options);
@@ -713,8 +1038,39 @@ export async function restoreLedgerBackup(
   assertNoSymlinks(resolvedRoot, ['.ano', 'cache'], true);
   assertNoSymlinks(resolvedRoot, ['.ano', 'ledger'], true);
 
+  const anoDir = join(resolvedRoot, '.ano');
+  const liveLedgerDir = join(anoDir, 'ledger');
+  const existingFilesPrecheck = existsSync(liveLedgerDir) ? collectLedgerFiles(liveLedgerDir) : [];
+
+  // I1: Non-empty target requires explicit `--confirm` before modifying anything.
+  if (existingFilesPrecheck.length > 0 && options.confirm !== true) {
+    const plannedQuarantineDir = join(resolvedRoot, '.ano', QUARANTINE_DIR_NAME, 'pre-restore-<timestamp>');
+    return {
+      ok: false,
+      dryRun: true,
+      applied: false,
+      requiresConfirm: true,
+      restoredFrom: manifest.id,
+      backupPath: verification.path,
+      targetLedgerDir: liveLedgerDir,
+      existingFilesCount: existingFilesPrecheck.length,
+      preRestoreBackupId: null,
+      preRestoreBackupPath: null,
+      quarantinedPreviousLedger: null,
+      plannedQuarantineDir,
+      eventCount: manifest.eventCount,
+      segmentCount: manifest.segmentCount,
+      filesRestored: 0,
+      viewDigest: manifest.viewDigest,
+      message: `Target ledger at ${liveLedgerDir} contains ${existingFilesPrecheck.length} file(s); re-run with --confirm to back up current state, quarantine existing ledger into ${plannedQuarantineDir}, and restore backup ${manifest.id}.`,
+    };
+  }
+
   const viewsLock = join(resolvedRoot, '.ano', 'cache', '.views.lock');
   return withFileLock(viewsLock, async () => {
+    // Reconcile any prior interrupted restore before starting a new one.
+    reconcileInterruptedRestore(resolvedRoot);
+
     // Re-verify under lock before mutating anything.
     const lockedVerify = verifyLedgerBackup(resolvedRoot, backupIdOrPath, options);
     if (!lockedVerify.ok) {
@@ -722,32 +1078,51 @@ export async function restoreLedgerBackup(
       throw new LedgerBackupError('BACKUP_VERIFY_FAILED', `Backup failed verification under lock: ${detail}`);
     }
 
-    const anoDir = join(resolvedRoot, '.ano');
-    const liveLedgerDir = join(anoDir, 'ledger');
     const nowMs = (options.now ?? Date.now)();
-    const token = randomBytes(6).toString('hex');
+    const txId = randomBytes(8).toString('hex');
+    const existingFiles = existsSync(liveLedgerDir) ? collectLedgerFiles(liveLedgerDir) : [];
+    if (existingFiles.length > 0 && options.confirm !== true) {
+      const plannedQuarantineDir = join(resolvedRoot, '.ano', QUARANTINE_DIR_NAME, 'pre-restore-<timestamp>');
+      return {
+        ok: false,
+        dryRun: true,
+        applied: false,
+        requiresConfirm: true,
+        restoredFrom: manifest.id,
+        backupPath: verification.path,
+        targetLedgerDir: liveLedgerDir,
+        existingFilesCount: existingFiles.length,
+        preRestoreBackupId: null,
+        preRestoreBackupPath: null,
+        quarantinedPreviousLedger: null,
+        plannedQuarantineDir,
+        eventCount: manifest.eventCount,
+        segmentCount: manifest.segmentCount,
+        filesRestored: 0,
+        viewDigest: manifest.viewDigest,
+        message: `Target ledger became non-empty (${existingFiles.length} file(s)); re-run with --confirm to restore.`,
+      };
+    }
 
     // Step 1: Automatically back up current ledger state before modifying anything.
+    // If this backup fails, the exception propagates and `.ano/ledger` is NEVER touched.
     let preRestoreBackupId: string | null = null;
     let preRestoreBackupPath: string | null = null;
-    if (existsSync(liveLedgerDir)) {
-      const existingFiles = collectLedgerFiles(liveLedgerDir);
-      if (existingFiles.length > 0) {
-        const preBackup = createBackupUnlocked(resolvedRoot, {
-          ...(options.backupDir === undefined ? {} : { backupDir: options.backupDir }),
-          reason: 'pre-restore',
-          allowCorrupt: true,
-          now: () => nowMs,
-        });
-        preRestoreBackupId = preBackup.id;
-        preRestoreBackupPath = preBackup.path;
-      }
+    if (existingFiles.length > 0) {
+      const preBackup = createBackupUnlocked(resolvedRoot, {
+        ...(options.backupDir === undefined ? {} : { backupDir: options.backupDir }),
+        reason: 'pre-restore',
+        allowCorrupt: true,
+        now: () => nowMs,
+      });
+      preRestoreBackupId = preBackup.id;
+      preRestoreBackupPath = preBackup.path;
     }
 
     // Step 2: Stage verified backup files into a sibling temporary directory.
-    mkdirSync(anoDir, { recursive: true });
-    const stagingLedgerDir = join(anoDir, `.ledger.restore.${process.pid}.${token}.tmp`);
-    mkdirSync(stagingLedgerDir, { recursive: true });
+    ensurePrivateDir(anoDir);
+    const stagingLedgerDir = join(anoDir, `.ledger.restore.${process.pid}.${txId}.tmp`);
+    ensurePrivateDir(stagingLedgerDir);
     let hasArchive = false;
     try {
       for (const entry of manifest.files) {
@@ -757,63 +1132,85 @@ export async function restoreLedgerBackup(
           throw new LedgerBackupError('BACKUP_SHA256_MISMATCH', `Backup file ${entry.path} changed during restore`);
         }
         if (entry.path.startsWith(`${ARCHIVE_DIR_NAME}/`)) hasArchive = true;
-        writeDurableFile(join(stagingLedgerDir, ...entry.path.split('/')), bytes);
+        writeDurablePrivateFile(join(stagingLedgerDir, ...entry.path.split('/')), bytes);
       }
       if (hasArchive) syncDirIfSupported(join(stagingLedgerDir, ARCHIVE_DIR_NAME));
       syncDirIfSupported(stagingLedgerDir);
+      syncDirChain(anoDir, resolvedRoot);
     } catch (error) {
       try { rmSync(stagingLedgerDir, { recursive: true, force: true }); } catch { /* retain error */ }
       throw error;
     }
 
-    // Step 3: Isolate (never delete!) the previous live ledger directory, then move staged ledger into place.
+    // Step 3 (B1): Persist transaction marker `prepared` BEFORE moving `.ano/ledger`.
     let quarantinedPreviousLedger: string | null = null;
+    let quarantineDir: string | null = null;
     if (existsSync(liveLedgerDir)) {
       const quarantineRoot = assertNoSymlinks(resolvedRoot, ['.ano', QUARANTINE_DIR_NAME], true);
-      const qDir = join(quarantineRoot, `pre-restore-${new Date(nowMs).toISOString().replace(/[:.]/gu, '-')}-${token}`);
-      mkdirSync(qDir, { recursive: true });
-      quarantinedPreviousLedger = join(qDir, 'ledger');
-      renameSync(liveLedgerDir, quarantinedPreviousLedger);
-      syncDirIfSupported(qDir);
+      quarantineDir = join(quarantineRoot, `pre-restore-${new Date(nowMs).toISOString().replace(/[:.]/gu, '-')}-${txId}`);
+      ensurePrivateDir(quarantineDir);
+      syncDirChain(quarantineDir, resolvedRoot);
+      quarantinedPreviousLedger = join(quarantineDir, 'ledger');
     }
-    try {
-      renameSync(stagingLedgerDir, liveLedgerDir);
-    } catch (error) {
-      if (quarantinedPreviousLedger !== null && !existsSync(liveLedgerDir)) {
-        try { renameSync(quarantinedPreviousLedger, liveLedgerDir); } catch { /* retain error */ }
-      }
-      try { rmSync(stagingLedgerDir, { recursive: true, force: true }); } catch { /* retain error */ }
-      throw error;
-    }
-    syncDirIfSupported(anoDir);
-    syncDirIfSupported(resolvedRoot);
 
-    // Invalidate rebuildable checkpoint cache so next open rebuilds views.db from restored segments.
+    const baseTx: Omit<RestoreTransactionRecord, 'state' | 'updatedAt'> = {
+      schema: RESTORE_TX_SCHEMA,
+      txId,
+      backupId: manifest.id,
+      backupPath: verification.path,
+      preRestoreBackupId,
+      stagingLedgerDir,
+      liveLedgerDir,
+      quarantinedPreviousLedger,
+      expectedViewDigest: manifest.viewDigest,
+    };
+
+    writeRestoreTx(resolvedRoot, { ...baseTx, state: 'prepared', updatedAt: new Date(nowMs).toISOString() });
+    options.onRestoreStage?.('after-prepared');
+
+    // Step 4: Isolate (never delete!) the previous live ledger directory.
+    if (quarantinedPreviousLedger !== null && quarantineDir !== null && existsSync(liveLedgerDir)) {
+      renameSync(liveLedgerDir, quarantinedPreviousLedger);
+      syncDirChain(quarantineDir, resolvedRoot);
+      syncDirChain(anoDir, resolvedRoot);
+      options.onRestoreStage?.('after-old-isolated-rename');
+      writeRestoreTx(resolvedRoot, { ...baseTx, state: 'old-isolated', updatedAt: new Date().toISOString() });
+      options.onRestoreStage?.('after-old-isolated-marker');
+    }
+
+    // Step 5: Atomically install staged ledger into `.ano/ledger`.
+    renameSync(stagingLedgerDir, liveLedgerDir);
+    syncDirChain(anoDir, resolvedRoot);
+    options.onRestoreStage?.('after-installed-rename');
+    writeRestoreTx(resolvedRoot, { ...baseTx, state: 'installed', updatedAt: new Date().toISOString() });
+    options.onRestoreStage?.('after-installed-marker');
+
+    // Step 6: Invalidate rebuildable checkpoint cache, verify restored ledger,
+    // mark `verified`, and clean up the transaction marker.
     const checkpointPath = join(anoDir, 'cache', CHECKPOINT_FILENAME);
     try { unlinkSync(checkpointPath); } catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
 
-    // Step 4: Verify the restored live ledger hash chains and file SHA-256 digests.
-    const postReplay = replayLedger(liveLedgerDir);
-    for (const seg of postReplay.segments) {
-      if (!eventChain(seg.events)) {
-        throw new LedgerIntegrityError(`Restored segment ${seg.name} failed hash chain verification`);
-      }
-    }
-    const postDigest = viewDigest(postReplay.entries);
-    if (manifest.viewDigest !== null && postDigest !== manifest.viewDigest) {
-      throw new LedgerIntegrityError(`Restored ledger viewDigest (${postDigest}) does not match backup (${manifest.viewDigest})`);
-    }
+    const post = verifyInstalledLedger(liveLedgerDir, manifest.viewDigest);
+    writeRestoreTx(resolvedRoot, { ...baseTx, state: 'verified', updatedAt: new Date().toISOString() });
+    removeRestoreTx(resolvedRoot);
+
     return {
       ok: true,
+      dryRun: false,
+      applied: true,
+      requiresConfirm: false,
       restoredFrom: manifest.id,
       backupPath: verification.path,
+      targetLedgerDir: liveLedgerDir,
+      existingFilesCount: existingFiles.length,
       preRestoreBackupId,
       preRestoreBackupPath,
       quarantinedPreviousLedger,
-      eventCount: postReplay.entries.length,
-      segmentCount: postReplay.segments.length,
+      plannedQuarantineDir: null,
+      eventCount: post.eventCount,
+      segmentCount: post.segmentCount,
       filesRestored: manifest.files.length,
-      viewDigest: postDigest,
+      viewDigest: post.viewDigest,
     };
   });
 }
@@ -836,9 +1233,16 @@ function inspectLocksReadOnly(root: string): Array<{ path: string; name: string;
   return found;
 }
 
+function isOsIoError(error: unknown): boolean {
+  const c = errorCode(error);
+  return c !== undefined && /^(EIO|EACCES|EPERM|EBUSY|EMFILE|ENFILE|ENOSPC|EROFS|ESTALE)$/u.test(c);
+}
+
 /**
  * Strictly read-only ledger diagnostics (`ano doctor ledger`).
  * Never creates `.ano`, never acquires locks, and never writes or deletes any file.
+ * Strictly separates `LEDGER_NEWER_VERSION`, `LedgerIntegrityError` (`corrupt`),
+ * and OS I/O errors (`io-error`), and redacts sensitive substrings.
  */
 export function doctorLedger(root: string, options: { readonly backupDir?: string } = {}): LedgerDoctorReport {
   const resolvedRoot = resolve(root);
@@ -870,13 +1274,35 @@ export function doctorLedger(root: string, options: { readonly backupDir?: strin
       if (errorCode(error) !== 'ENOENT') {
         issues.push({
           severity: 'error',
-          code: 'PATH_UNREADABLE',
+          code: 'IO_ERROR',
           path: parts.join('/'),
-          message: `Unable to stat ${parts.join('/')}: ${error instanceof Error ? error.message : String(error)}`,
-          recommendation: 'Check filesystem permissions.',
+          message: redactSensitiveText(`Unable to stat ${parts.join('/')}: ${error instanceof Error ? error.message : String(error)}`),
+          recommendation: 'Check filesystem permissions and disk health.',
         });
       }
     }
+  }
+
+  // 1b. Check for an interrupted restore transaction marker read-only.
+  try {
+    const pendingTx = readRestoreTx(resolvedRoot);
+    if (pendingTx !== undefined) {
+      issues.push({
+        severity: 'error',
+        code: 'INTERRUPTED_RESTORE_TX',
+        path: `.ano/${RESTORE_TX_FILENAME}`,
+        message: `Interrupted restore transaction ${pendingTx.txId} (state=${pendingTx.state}, backup=${pendingTx.backupId})`,
+        recommendation: 'Re-open the ledger or run `ano backup restore` to automatically complete/reconcile the interrupted transaction.',
+      });
+    }
+  } catch (error) {
+    issues.push({
+      severity: 'error',
+      code: 'CORRUPT_RESTORE_TX',
+      path: `.ano/${RESTORE_TX_FILENAME}`,
+      message: redactSensitiveText(error instanceof Error ? error.message : String(error)),
+      recommendation: 'Inspect .ano/restore-transaction.json and .ano/quarantine/ before proceeding.',
+    });
   }
 
   let ledgerExists = false;
@@ -887,11 +1313,44 @@ export function doctorLedger(root: string, options: { readonly backupDir?: strin
     if (errorCode(error) !== 'ENOENT') {
       issues.push({
         severity: 'error',
-        code: 'LEDGER_DIR_UNREADABLE',
+        code: 'IO_ERROR',
         path: '.ano/ledger',
-        message: error instanceof Error ? error.message : String(error),
+        message: redactSensitiveText(error instanceof Error ? error.message : String(error)),
         recommendation: 'Check filesystem permissions on .ano/ledger.',
       });
+    }
+  }
+
+  // 1c. Check `.ano/ledger/format.json` compatibility read-only (B3).
+  if (ledgerExists) {
+    try {
+      assertLedgerFormatCompatible(ledgerDir);
+    } catch (error) {
+      if (error instanceof LedgerNewerVersionError) {
+        issues.push({
+          severity: 'error',
+          code: 'LEDGER_NEWER_VERSION',
+          path: `.ano/ledger/${LEDGER_FORMAT_FILENAME}`,
+          message: redactSensitiveText(error.message),
+          recommendation: 'Upgrade ANO to a newer version; do NOT run repair or quarantine ledger files.',
+        });
+      } else if (error instanceof LedgerIntegrityError) {
+        issues.push({
+          severity: 'error',
+          code: 'CORRUPT_FORMAT_DESCRIPTOR',
+          path: `.ano/ledger/${LEDGER_FORMAT_FILENAME}`,
+          message: redactSensitiveText(error.message),
+          recommendation: 'Restore from a verified backup or repair the malformed format.json.',
+        });
+      } else {
+        issues.push({
+          severity: 'error',
+          code: 'IO_ERROR',
+          path: `.ano/ledger/${LEDGER_FORMAT_FILENAME}`,
+          message: redactSensitiveText(error instanceof Error ? error.message : String(error)),
+          recommendation: 'Check filesystem permissions and disk health.',
+        });
+      }
     }
   }
 
@@ -976,32 +1435,77 @@ export function doctorLedger(root: string, options: { readonly backupDir?: strin
           code: 'DUPLICATE_LIVE_ARCHIVE',
           path: relPath,
           message: `Segment ${name} exists as both a live .jsonl and archived .jsonl.gz`,
-          recommendation: 'Verify byte equivalence or run `ano backup repair --confirm` to isolate mismatched copies.',
+          recommendation: 'Verify byte equivalence or restore from a verified backup.',
         });
       }
     } catch (error) {
-      const bytes = existsSync(segPath) ? readFileSync(segPath) : Buffer.alloc(0);
-      const message = error instanceof Error ? error.message : String(error);
-      segments.push({
-        name,
-        location: 'live',
-        relPath,
-        bytes: bytes.length,
-        sha256: sha256(bytes),
-        eventCount: null,
-        committedBytes: null,
-        ignoredTail: false,
-        hashChainValid: false,
-        status: 'corrupt',
-        error: message,
-      });
-      issues.push({
-        severity: 'error',
-        code: 'CORRUPT_SEGMENT',
-        path: relPath,
-        message: `Live segment ${name} failed integrity check: ${message}`,
-        recommendation: 'Run `ano backup repair --confirm` to isolate the damaged file into .ano/quarantine/ (never deleted) or restore from a verified backup.',
-      });
+      let rawBytes: Buffer = Buffer.alloc(0);
+      try { rawBytes = readFileSync(segPath); } catch { /* unreadable */ }
+      const safeMessage = redactSensitiveText(error instanceof Error ? error.message : String(error));
+      if (error instanceof LedgerNewerVersionError) {
+        segments.push({
+          name,
+          location: 'live',
+          relPath,
+          bytes: rawBytes.length,
+          sha256: sha256(rawBytes),
+          eventCount: null,
+          committedBytes: null,
+          ignoredTail: false,
+          hashChainValid: false,
+          status: 'newer-version',
+          error: safeMessage,
+        });
+        issues.push({
+          severity: 'error',
+          code: 'LEDGER_NEWER_VERSION',
+          path: relPath,
+          message: `Live segment ${name} requires a newer ANO version: ${safeMessage}`,
+          recommendation: 'Upgrade ANO to read this ledger; do NOT run repair or quarantine this file.',
+        });
+      } else if (isOsIoError(error)) {
+        segments.push({
+          name,
+          location: 'live',
+          relPath,
+          bytes: rawBytes.length,
+          sha256: sha256(rawBytes),
+          eventCount: null,
+          committedBytes: null,
+          ignoredTail: false,
+          hashChainValid: false,
+          status: 'io-error',
+          error: safeMessage,
+        });
+        issues.push({
+          severity: 'error',
+          code: 'IO_ERROR',
+          path: relPath,
+          message: `I/O error reading live segment ${name}: ${safeMessage}`,
+          recommendation: 'Resolve filesystem permission or storage I/O error before taking action.',
+        });
+      } else {
+        segments.push({
+          name,
+          location: 'live',
+          relPath,
+          bytes: rawBytes.length,
+          sha256: sha256(rawBytes),
+          eventCount: null,
+          committedBytes: null,
+          ignoredTail: false,
+          hashChainValid: false,
+          status: 'corrupt',
+          error: safeMessage,
+        });
+        issues.push({
+          severity: 'error',
+          code: 'CORRUPT_SEGMENT',
+          path: relPath,
+          message: `Live segment ${name} failed integrity check: ${safeMessage}`,
+          recommendation: 'Run `ano backup repair --confirm` to isolate the damaged file into .ano/quarantine/ (never deleted) or restore from a verified backup.',
+        });
+      }
     }
   }
 
@@ -1047,28 +1551,73 @@ export function doctorLedger(root: string, options: { readonly backupDir?: strin
         }
       }
     } catch (error) {
-      const raw = existsSync(archivePath) ? readFileSync(archivePath) : Buffer.alloc(0);
-      const message = error instanceof Error ? error.message : String(error);
-      segments.push({
-        name,
-        location: 'archive',
-        relPath,
-        bytes: raw.length,
-        sha256: sha256(raw),
-        eventCount: null,
-        committedBytes: null,
-        ignoredTail: false,
-        hashChainValid: false,
-        status: 'corrupt',
-        error: message,
-      });
-      issues.push({
-        severity: 'error',
-        code: 'CORRUPT_ARCHIVE',
-        path: relPath,
-        message: `Archived segment ${name}.gz failed integrity check: ${message}`,
-        recommendation: 'Run `ano backup repair --confirm` to isolate the damaged archive into .ano/quarantine/ or restore from a verified backup.',
-      });
+      let raw: Buffer = Buffer.alloc(0);
+      try { raw = readFileSync(archivePath); } catch { /* unreadable */ }
+      const safeMessage = redactSensitiveText(error instanceof Error ? error.message : String(error));
+      if (error instanceof LedgerNewerVersionError) {
+        segments.push({
+          name,
+          location: 'archive',
+          relPath,
+          bytes: raw.length,
+          sha256: sha256(raw),
+          eventCount: null,
+          committedBytes: null,
+          ignoredTail: false,
+          hashChainValid: false,
+          status: 'newer-version',
+          error: safeMessage,
+        });
+        issues.push({
+          severity: 'error',
+          code: 'LEDGER_NEWER_VERSION',
+          path: relPath,
+          message: `Archived segment ${name}.gz requires a newer ANO version: ${safeMessage}`,
+          recommendation: 'Upgrade ANO to read this archived segment; do NOT run repair or quarantine it.',
+        });
+      } else if (isOsIoError(error)) {
+        segments.push({
+          name,
+          location: 'archive',
+          relPath,
+          bytes: raw.length,
+          sha256: sha256(raw),
+          eventCount: null,
+          committedBytes: null,
+          ignoredTail: false,
+          hashChainValid: false,
+          status: 'io-error',
+          error: safeMessage,
+        });
+        issues.push({
+          severity: 'error',
+          code: 'IO_ERROR',
+          path: relPath,
+          message: `I/O error reading archived segment ${name}.gz: ${safeMessage}`,
+          recommendation: 'Resolve filesystem permission or storage I/O error before taking action.',
+        });
+      } else {
+        segments.push({
+          name,
+          location: 'archive',
+          relPath,
+          bytes: raw.length,
+          sha256: sha256(raw),
+          eventCount: null,
+          committedBytes: null,
+          ignoredTail: false,
+          hashChainValid: false,
+          status: 'corrupt',
+          error: safeMessage,
+        });
+        issues.push({
+          severity: 'error',
+          code: 'CORRUPT_ARCHIVE',
+          path: relPath,
+          message: `Archived segment ${name}.gz failed integrity check: ${safeMessage}`,
+          recommendation: 'Run `ano backup repair --confirm` to isolate the damaged archive into .ano/quarantine/ or restore from a verified backup.',
+        });
+      }
     }
   }
 
@@ -1152,7 +1701,7 @@ export function doctorLedger(root: string, options: { readonly backupDir?: strin
         severity: 'warning',
         code: 'BACKUPS_UNREADABLE',
         path: '.ano/backups',
-        message: error instanceof Error ? error.message : String(error),
+        message: redactSensitiveText(error instanceof Error ? error.message : String(error)),
         recommendation: 'Inspect .ano/backups permissions.',
       });
     }
@@ -1179,9 +1728,11 @@ export function doctorLedger(root: string, options: { readonly backupDir?: strin
 }
 
 /**
- * Quarantine-only ledger repair: isolates corrupt segment/archive files into
- * `.ano/quarantine/repair-<timestamp>-<token>/` after taking an automatic
- * `pre-repair` backup. NEVER deletes any ledger file.
+ * Quarantine-only ledger repair: isolates genuinely corrupt segment/archive
+ * files into `.ano/quarantine/repair-<timestamp>-<token>/` after taking an
+ * automatic `pre-repair` backup. NEVER deletes any ledger file, NEVER isolates
+ * newer-version (`LEDGER_NEWER_VERSION`) segments, and NEVER isolates transient
+ * `io-error` segments.
  *
  * Defaults to dry-run (`confirm: false`, zero writes).
  */
@@ -1191,8 +1742,19 @@ export async function repairLedger(
 ): Promise<RepairLedgerResult> {
   const resolvedRoot = resolve(root);
   const initialReport = doctorLedger(resolvedRoot, options);
-  const candidates = initialReport.segments.filter((seg) => seg.status === 'corrupt');
 
+  // B3: Refuse repair when the ledger belongs to a newer ANO version.
+  if (
+    initialReport.issues.some((issue) => issue.code === 'LEDGER_NEWER_VERSION')
+    || initialReport.segments.some((seg) => seg.status === 'newer-version')
+  ) {
+    throw new LedgerBackupError(
+      'REPAIR_REFUSED_NEWER_VERSION',
+      'Ledger contains format or events from a newer ANO version (LEDGER_NEWER_VERSION). Upgrade ANO instead of running repair.',
+    );
+  }
+
+  const candidates = initialReport.segments.filter((seg) => seg.status === 'corrupt');
   if (candidates.length === 0) {
     return {
       ok: initialReport.ok,
@@ -1229,6 +1791,18 @@ export async function repairLedger(
   assertNoSymlinks(resolvedRoot, ['.ano', 'ledger'], true);
   const viewsLock = join(resolvedRoot, '.ano', 'cache', '.views.lock');
   return withFileLock(viewsLock, async () => {
+    reconcileInterruptedRestore(resolvedRoot);
+    const lockedReport = doctorLedger(resolvedRoot, options);
+    if (
+      lockedReport.issues.some((issue) => issue.code === 'LEDGER_NEWER_VERSION')
+      || lockedReport.segments.some((seg) => seg.status === 'newer-version')
+    ) {
+      throw new LedgerBackupError(
+        'REPAIR_REFUSED_NEWER_VERSION',
+        'Ledger contains format or events from a newer ANO version (LEDGER_NEWER_VERSION). Upgrade ANO instead of running repair.',
+      );
+    }
+
     const nowMs = (options.now ?? Date.now)();
     const token = randomBytes(6).toString('hex');
     const preBackup = createBackupUnlocked(resolvedRoot, {
@@ -1238,11 +1812,10 @@ export async function repairLedger(
       now: () => nowMs,
     });
 
-    const lockedReport = doctorLedger(resolvedRoot, options);
     const badSegments = lockedReport.segments.filter((seg) => seg.status === 'corrupt');
     const quarantineRoot = assertNoSymlinks(resolvedRoot, ['.ano', QUARANTINE_DIR_NAME], true);
     const qDir = join(quarantineRoot, `repair-${new Date(nowMs).toISOString().replace(/[:.]/gu, '-')}-${token}`);
-    mkdirSync(qDir, { recursive: true });
+    ensurePrivateDir(qDir);
 
     const quarantined: QuarantinedFileRecord[] = [];
     for (const seg of badSegments) {
@@ -1260,17 +1833,16 @@ export async function repairLedger(
         reason: seg.error ?? 'corrupt segment',
       });
     }
-    writeDurableFile(
+    writeDurablePrivateFile(
       join(qDir, 'quarantine-manifest.json'),
       Buffer.from(`${JSON.stringify({ createdAt: new Date(nowMs).toISOString(), preRepairBackupId: preBackup.id, quarantined }, null, 2)}\n`, 'utf8'),
     );
-    syncDirIfSupported(qDir);
-    syncDirIfSupported(join(resolvedRoot, '.ano', 'ledger'));
+    syncDirChain(qDir, resolvedRoot);
+    syncDirChain(join(resolvedRoot, '.ano', 'ledger'), resolvedRoot);
     if (existsSync(join(resolvedRoot, '.ano', 'ledger', ARCHIVE_DIR_NAME))) {
       syncDirIfSupported(join(resolvedRoot, '.ano', 'ledger', ARCHIVE_DIR_NAME));
     }
 
-    // Invalidate rebuildable checkpoint cache so views rebuild cleanly.
     const checkpointPath = join(resolvedRoot, '.ano', 'cache', CHECKPOINT_FILENAME);
     try { unlinkSync(checkpointPath); } catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
 

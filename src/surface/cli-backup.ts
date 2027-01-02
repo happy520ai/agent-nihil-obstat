@@ -75,12 +75,21 @@ function formatListText(items: readonly BackupListItem[]): string {
 }
 
 function formatRestoreText(res: RestoreBackupResult): string {
+  if (res.dryRun) {
+    return [
+      `Restore dry-run (confirmation required): ${res.restoredFrom}`,
+      `targetLedgerDir: ${res.targetLedgerDir} (existingFiles=${res.existingFilesCount})`,
+      `backupPath: ${res.backupPath}`,
+      `plannedQuarantineDir: ${res.plannedQuarantineDir ?? 'none'}`,
+      res.message ?? 'Re-run with --confirm to apply restore.',
+    ].join('\n') + '\n';
+  }
   return [
     `Restored ledger from backup: ${res.restoredFrom}`,
     `preRestoreBackupId: ${res.preRestoreBackupId ?? 'none'}`,
     `quarantinedPreviousLedger: ${res.quarantinedPreviousLedger ?? 'none'}`,
-    `segments: ${res.segmentCount}  events: ${res.eventCount}  filesRestored: ${res.filesRestored}`,
-    `viewDigest: ${res.viewDigest}`,
+    `segments: ${res.segmentCount}  events: ${res.eventCount ?? 0}  filesRestored: ${res.filesRestored}`,
+    `viewDigest: ${res.viewDigest ?? 'null'}`,
   ].join('\n') + '\n';
 }
 
@@ -114,7 +123,7 @@ const BACKUP_USAGE = [
   'Usage:',
   '  ano backup create [--root <path>] [--out <dir>] [--json]',
   '  ano backup verify <id|path> [--root <path>] [--out <dir>] [--json]',
-  '  ano backup restore <id|path> [--root <path>] [--out <dir>] [--json]',
+  '  ano backup restore <id|path> [--confirm] [--root <path>] [--out <dir>] [--json]',
   '  ano backup list [--root <path>] [--out <dir>] [--json]',
   '  ano backup repair [--root <path>] [--out <dir>] [--confirm] [--json]',
   '  ano doctor ledger [--root <path>] [--out <dir>] [--json]',
@@ -122,12 +131,17 @@ const BACKUP_USAGE = [
 
 /**
  * Single dispatch hook called from `src/surface/cli.ts` for `ano backup ...`
- * and read-only `ano doctor ledger`. Returns `undefined` for unrelated commands.
+ * and read-only `ano doctor ledger`. Checks command ownership FIRST before
+ * parsing any backup-specific flags so unrelated commands are never intercepted.
  */
 export async function dispatchBackupOrDoctorLedger(
   ownArgs: readonly string[],
   root: string,
 ): Promise<BackupCliResult | undefined> {
+  const isDoctorLedger = ownArgs[0] === 'doctor' && ownArgs[1] === 'ledger';
+  const isBackup = ownArgs[0] === 'backup';
+  if (!isDoctorLedger && !isBackup) return undefined;
+
   const asJson = hasFlag(ownArgs, '--json');
   if (hasFlag(ownArgs, '--out') && flagValue(ownArgs, '--out') === undefined) {
     return { code: 2, output: `--out requires a directory path\n${BACKUP_USAGE}` };
@@ -137,13 +151,11 @@ export async function dispatchBackupOrDoctorLedger(
   }
   const backupDir = flagValue(ownArgs, '--out') ?? flagValue(ownArgs, '--backup-dir');
 
-  if (ownArgs[0] === 'doctor' && ownArgs[1] === 'ledger') {
+  if (isDoctorLedger) {
     const report = doctorLedger(root, backupDir === undefined ? {} : { backupDir });
     const exitCode = report.ok ? 0 : 1;
     return asJson ? jsonOut(report, exitCode) : { code: exitCode, output: formatDoctorLedgerText(report) };
   }
-
-  if (ownArgs[0] !== 'backup') return undefined;
 
   const action = ownArgs[1];
   try {
@@ -165,8 +177,13 @@ export async function dispatchBackupOrDoctorLedger(
     if (action === 'restore') {
       const target = positionalArg(ownArgs, 2);
       if (!target) return { code: 2, output: `backup restore requires <id|path>\n${BACKUP_USAGE}` };
-      const result = await restoreLedgerBackup(root, target, backupDir === undefined ? {} : { backupDir });
-      return asJson ? jsonOut(result, 0) : { code: 0, output: formatRestoreText(result) };
+      const confirm = hasFlag(ownArgs, '--confirm');
+      const result = await restoreLedgerBackup(root, target, {
+        confirm,
+        ...(backupDir === undefined ? {} : { backupDir }),
+      });
+      const exitCode = result.ok && result.applied ? 0 : 1;
+      return asJson ? jsonOut(result, exitCode) : { code: exitCode, output: formatRestoreText(result) };
     }
     if (action === 'repair') {
       const confirm = hasFlag(ownArgs, '--confirm');

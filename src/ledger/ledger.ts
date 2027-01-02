@@ -17,6 +17,7 @@ import { ulid } from '../core/ulid.ts';
 import { resolveOwnedFiles } from '../core/owned-files.ts';
 import { hashEvent, lastHash, LEDGER_EVENT_SCHEMA_VERSION, LEDGER_FORMAT_VERSION, ledgerEventSchema, LedgerNewerVersionError, type LedgerEvent } from './event.ts';
 import { assertLedgerFormatCompatible, ensureLedgerFormatWritten } from './format.ts';
+import { reconcileInterruptedRestore, RESTORE_TX_FILENAME } from './backup.ts';
 import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './payloads.ts';
 import { encodeBatch, encodeEvents } from './segment.ts';
 import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, truncateSegmentFile } from './append.ts';
@@ -551,11 +552,13 @@ export class Ledger {
   }
 
   async #tryOpenFromCheckpoint(): Promise<boolean> {
+    if (existsSync(join(this.root, '.ano', RESTORE_TX_FILENAME))) return false;
     assertLedgerFormatCompatible(this.ledgerDir);
     if (!existsSync(this.viewsPath) || !existsSync(this.checkpointPath)) return false;
     const checkpoint = readVerifiedCheckpoint(this.checkpointPath);
     if (!checkpoint) return false;
     return withFileLock(this.#viewsLock, async () => {
+      if (reconcileInterruptedRestore(this.root).reconciled) return false;
       assertLedgerFormatCompatible(this.ledgerDir);
       if (!existsSync(this.viewsPath)) return false;
       const db = new DatabaseSync(this.viewsPath);
@@ -734,6 +737,12 @@ export class Ledger {
       let started = false;
       let changed = false;
       try {
+        if (existsSync(join(this.root, '.ano', RESTORE_TX_FILENAME))) {
+          await withFileLock(this.#viewsLock, async () => {
+            reconcileInterruptedRestore(this.root);
+            replayCache = undefined;
+          }, this.#lockOptions);
+        }
         const previous = replayCache?.directory === this.ledgerDir ? replayCache : undefined;
         // Serving a snapshot without the writer lock is only safe when that
         // exact snapshot was validated while the lock was held (open or a
@@ -755,6 +764,7 @@ export class Ledger {
         const result = await withFileLock(
           this.#lockPath,
           async () => withFileLock(this.#viewsLock, async () => {
+            if (reconcileInterruptedRestore(this.root).reconciled) { changed = true; replayCache = undefined; return undefined; }
             // Re-verify format.json under the writer lock so an intervening
             // upgrade by a newer ANO version can never be bypassed by a stale
             // unlocked prepareReplaySnapshot or cached #formatWritten flag.
