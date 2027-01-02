@@ -32,7 +32,7 @@ export interface ConnectIdentity {
  */
 export interface ConnectionExcludedEntry {
   path: string;
-  reason: 'derived-cache';
+  reason: 'derived-cache' | 'sensitive-file';
   bytes: number;
 }
 

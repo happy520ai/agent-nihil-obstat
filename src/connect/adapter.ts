@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { sensitiveReason } from './backup.ts';
 import { canonicalJson, sha256Hex, slugify } from './canonical.ts';
 import { ConnectLimitError, ConnectSourceError } from './errors.ts';
 import { assertRealDirectory, resolveRoot } from './paths.ts';
@@ -139,6 +140,11 @@ function listEntries(
       excluded.push({ path: rel, reason: 'derived-cache', bytes: stats.size });
       continue;
     }
+    if (sensitiveReason(rel) !== null) {
+      // T7-G1/G2: sensitive credential/token/secret files are never read, hashed, stored, or exported.
+      excluded.push({ path: rel, reason: 'sensitive-file', bytes: stats.size });
+      continue;
+    }
     if (stats.size > limits.maxFileBytes) {
       throw new ConnectLimitError(`Source file exceeds ${limits.maxFileBytes} bytes: ${rel} (${stats.size} bytes)`);
     }
@@ -268,10 +274,18 @@ export const pmMcpAdapter: SourceAdapter = {
     if (binaryFiles > 0) {
       warnings.push(`Archived ${binaryFiles} binary file(s); binary blobs are exported but not text-searched.`);
     }
-    if (firstExcluded.length > 0) {
+    const derivedExcluded = firstExcluded.filter((entry) => entry.reason === 'derived-cache');
+    const sensitiveExcluded = firstExcluded.filter((entry) => entry.reason === 'sensitive-file');
+    if (derivedExcluded.length > 0) {
       warnings.push(
-        `Excluded ${firstExcluded.length} rebuildable derived search cache file(s) (${firstExcluded.map((entry) => entry.path).join(', ')}); ` +
-          'cache is not part of the digest and is not a byte-for-byte backup. Authoritative JSON and history files are fully retained.',
+        `Excluded ${derivedExcluded.length} rebuildable derived search cache file(s) (${derivedExcluded.map((entry) => entry.path).join(', ')}); ` +
+          'cache is not part of the digest and is not a byte-for-byte backup. Non-sensitive authoritative JSON and history files permitted by policy are retained.',
+      );
+    }
+    if (sensitiveExcluded.length > 0) {
+      warnings.push(
+        `Excluded ${sensitiveExcluded.length} sensitive credential/secret file(s) (${sensitiveExcluded.map((entry) => entry.path).join(', ')}); ` +
+          'sensitive files are never read, hashed, stored in blobs, or exported.',
       );
     }
     return {

@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -91,4 +91,130 @@ export function anchoredPath(base: string, target: string): AnchoredPath | undef
   const { existing, missing } = splitExistingPrefix(lexicalBase);
   const relParts = rel === '' ? [] : rel.split(sep).filter((part) => part.length > 0);
   return { base: existing, parts: [...missing, ...relParts] };
+}
+
+export class SymlinkPathError extends Error {
+  readonly code = 'SYMLINK_REJECTED' as const;
+  readonly path: string;
+  constructor(path: string, message = `Refusing to follow symbolic link or junction: ${path}`) {
+    super(message);
+    this.name = 'SymlinkPathError';
+    this.path = path;
+  }
+}
+
+function errorCode(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : undefined;
+}
+
+/**
+ * Resolve `root` once (allowing a user-supplied workspace root to be accessed
+ * through an ancestor symlink such as macOS `/var` -> `/private/var`), then
+ * walk EVERY component of `target` strictly below `root` with `lstatSync` and
+ * refuse any symbolic link or NTFS junction. Throws if `target` escapes `root`.
+ */
+export function assertNoSymlinkBelow(root: string, target: string): string {
+  const lexicalRoot = resolve(root);
+  const lexicalTarget = resolve(target);
+  const rel = relative(lexicalRoot, lexicalTarget);
+  if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) {
+    throw new SymlinkPathError(lexicalTarget, `Refusing path outside project root: ${lexicalTarget}`);
+  }
+  const canonicalRoot = canonicalizeExistingPrefix(lexicalRoot);
+  const parts = rel === '' ? [] : rel.split(sep).filter((part) => part.length > 0);
+  let current = canonicalRoot;
+  for (const part of parts) {
+    current = join(current, part);
+    try {
+      if (lstatSync(current).isSymbolicLink()) {
+        throw new SymlinkPathError(current);
+      }
+    } catch (error) {
+      if (error instanceof SymlinkPathError) throw error;
+      if (errorCode(error) === 'ENOENT') break;
+      throw error;
+    }
+  }
+  return current;
+}
+
+/**
+ * Create `targetDir` strictly below `root` one directory component at a time,
+ * `lstatSync`-checking every component (existing or newly created) so no
+ * symbolic link or NTFS junction can redirect writes outside `root`.
+ */
+export function ensureSafeDirectoryBelow(root: string, targetDir: string, mode?: number): string {
+  const lexicalRoot = resolve(root);
+  const lexicalTarget = resolve(targetDir);
+  const rel = relative(lexicalRoot, lexicalTarget);
+  if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) {
+    throw new SymlinkPathError(lexicalTarget, `Refusing directory outside project root: ${lexicalTarget}`);
+  }
+  const canonicalRoot = canonicalizeExistingPrefix(lexicalRoot);
+  const parts = rel === '' ? [] : rel.split(sep).filter((part) => part.length > 0);
+  let current = canonicalRoot;
+  for (const part of parts) {
+    current = join(current, part);
+    let stats;
+    try {
+      stats = lstatSync(current);
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+      try {
+        mkdirSync(current, mode === undefined ? undefined : { mode });
+      } catch (mkdirError) {
+        if (errorCode(mkdirError) !== 'EEXIST') throw mkdirError;
+      }
+      stats = lstatSync(current);
+    }
+    if (stats.isSymbolicLink()) {
+      throw new SymlinkPathError(current);
+    }
+    if (!stats.isDirectory()) {
+      throw new SymlinkPathError(current, `Path component is not a directory: ${current}`);
+    }
+  }
+  return current;
+}
+
+function anoProjectRootForPath(targetPath: string): string | undefined {
+  const resolved = resolve(targetPath);
+  const segments = resolved.split(sep);
+  const anoIndex = segments.lastIndexOf('.ano');
+  if (anoIndex <= 0) return undefined;
+  const prefix = segments.slice(0, anoIndex).join(sep);
+  return prefix.endsWith(':') ? `${prefix}${sep}` : (prefix || sep);
+}
+
+export function assertSafePathForLock(lockPath: string): void {
+  const resolved = resolve(lockPath);
+  const projectRoot = anoProjectRootForPath(resolved);
+  if (projectRoot !== undefined) {
+    assertNoSymlinkBelow(projectRoot, resolved);
+    return;
+  }
+  const parent = dirname(resolved);
+  for (const candidate of [parent, resolved]) {
+    try {
+      if (lstatSync(candidate).isSymbolicLink()) {
+        throw new SymlinkPathError(candidate);
+      }
+    } catch (error) {
+      if (error instanceof SymlinkPathError) throw error;
+      if (errorCode(error) !== 'ENOENT') throw error;
+    }
+  }
+}
+
+export function ensureSafeLockDirectory(lockPath: string): void {
+  const resolved = resolve(lockPath);
+  assertSafePathForLock(resolved);
+  const projectRoot = anoProjectRootForPath(resolved);
+  if (projectRoot !== undefined) {
+    ensureSafeDirectoryBelow(projectRoot, dirname(resolved));
+    return;
+  }
+  mkdirSync(dirname(resolved), { recursive: true });
 }

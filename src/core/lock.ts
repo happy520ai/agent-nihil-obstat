@@ -1,7 +1,7 @@
-import { closeSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { dirname } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { assertSafePathForLock, ensureSafeLockDirectory } from './paths.ts';
 import { readProcessIdentity, readProcessIdentityAsync, type ProcessIdentity } from './process-identity.ts';
 
 export interface LockOptions {
@@ -101,7 +101,8 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
   const timeout = options.timeoutMs ?? 10_000;
   const staleAfter = options.staleAfterMs ?? 60_000;
   if (!Number.isFinite(timeout) || timeout < 0 || !Number.isFinite(staleAfter) || staleAfter < 0) throw new RangeError('Lock durations must be finite non-negative numbers');
-  mkdirSync(dirname(path), { recursive: true });
+  ensureSafeLockDirectory(path);
+  assertSafePathForLock(path);
   // Async callers pass the identity they already resolved without blocking the
   // event loop; the sync path (and any direct caller) resolves it here.
   const ownIdentity = knownIdentity === undefined ? readProcessIdentity(process.pid) : knownIdentity;

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir } from 'node:fs/promises';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { defaultScanExclude, fingerprintTree, type SourceFingerprint } from '../core/fingerprint.ts';
+import { assertNoSymlinkBelow, ensureSafeDirectoryBelow } from '../core/paths.ts';
 import { fingerprintSourceRoots, isPythonBytecode } from '../core/source-scan.ts';
 import {
   createScanBudget,
@@ -326,8 +327,12 @@ export class GraphStore {
   static async open(root: string, options: GraphStoreOpenOptions = {}): Promise<GraphStore> {
     const absoluteRoot = resolve(root);
     const cacheDirectory = join(absoluteRoot, '.ano', 'cache');
-    await mkdir(cacheDirectory, { recursive: true });
-    const database = new DatabaseSync(join(cacheDirectory, 'graph.db'));
+    ensureSafeDirectoryBelow(absoluteRoot, cacheDirectory);
+    const dbPath = join(cacheDirectory, 'graph.db');
+    assertNoSymlinkBelow(absoluteRoot, dbPath);
+    assertNoSymlinkBelow(absoluteRoot, `${dbPath}-wal`);
+    assertNoSymlinkBelow(absoluteRoot, `${dbPath}-shm`);
+    const database = new DatabaseSync(dbPath);
     const store = new GraphStore(absoluteRoot, database, options.wasmDirectory, options.readFile);
     store.forceRebuild = options.rebuild === true;
     store.enablePythonStructure = options.enablePythonStructure ?? ENABLE_PYTHON_STRUCTURE;
