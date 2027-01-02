@@ -152,7 +152,11 @@ test('four adapters expose stable ids, seven-tool surface and declared sources',
     assert.equal(typeof adapter.config, 'function');
     assert.equal(typeof adapter.verify, 'function');
     const descriptor = defaultRegistry.get(adapter.id);
-    assert.equal(descriptor.initialVerdict, 'unverified');
+    const expectedInitial = adapter.id === 'replit-agent' ? 'unavailable' : 'unverified';
+    assert.equal(descriptor.initialVerdict, expectedInitial);
+    if (adapter.id === 'replit-agent') {
+      assert.equal(descriptor.support?.status, 'unsupported');
+    }
   }
   assert.equal(TRAE_IDENTITY_SOURCES.length, 1);
   assert.equal(TRAE_IDENTITY_SOURCES[0]?.value, '.trae/mcp.json');

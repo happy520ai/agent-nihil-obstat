@@ -55,6 +55,7 @@
     "gen-docs": "node scripts/gen-docs.ts",
     "check-docs": "node scripts/check-docs.ts",
     "check-layers": "node scripts/check-layers.ts",
+    "lint": "node scripts/check-lint.ts",
     "spikes": "node scripts/spikes/run.ts",
     "smoke:pack": "node scripts/smoke-packed.ts",
     "verify:zcode": "node scripts/verify-zcode-mcp.ts",
@@ -72,6 +73,7 @@
     "@modelcontextprotocol/ext-apps": "2.2.0",
     "@types/node": "^26.6.12",
     "esbuild": "0.28.2",
+    "oxlint": "1.100.0",
     "typescript": "^7.1.2"
   },
   "mcp": {

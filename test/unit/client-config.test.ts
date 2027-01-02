@@ -640,12 +640,18 @@ test('T-098 统一计划：每个客户端输出路线/目标/备份/动作；�
   assert.equal(codex.target?.format, 'toml');
   assert.ok(codex.reason?.includes('TOML') ?? false);
 
-  for (const id of ['replit-agent', 'tabnine', 'jetbrains-ai', 'codegeex', 'pi', 'zcode'] as const) {
+  for (const id of ['replit-agent', 'tabnine', 'codegeex'] as const) {
     const plan = planFor(id, home, root);
     assert.equal(plan.route, 'skip', `${id} must skip`);
     assert.equal(plan.target, null, `${id} must not receive a config target`);
     assert.equal(plan.backup, null);
+    assert.equal(plan.support.effectiveStatus, 'unsupported');
     assert.ok(plan.reason !== null && plan.reason.length > 0, `${id} must explain the skip`);
+  }
+  for (const id of ['jetbrains-ai', 'pi', 'zcode'] as const) {
+    const plan = planFor(id, home, root);
+    assert.equal(plan.route, 'mcp', `${id} must route to mcp`);
+    assert.ok(plan.target !== null, `${id} must declare a target`);
   }
 
   const qoder = planFor('qoder', home, root);
@@ -781,11 +787,21 @@ test('T-098 批量安装逐客户端隔离失败：一个失败不阻断其他',
   assert.equal(existsSync(join(root, '.mcp.json')), true, 'the healthy client must still be installed');
 });
 
-test('T-098 旧客户端兼容：opencode 走 MCP 批量安装，zcode/pi 跳过', (t) => {
+test('T-098 / S4.2 批量安装：opencode/pi/zcode 走 MCP 路径，unsupported 客户端跳过', (t) => {
   const root = rootFor(t);
   const home = rootFor(t);
-  const plans = [planFor('opencode', home, root), planFor('zcode', home, root), planFor('pi', home, root)];
+  const plans = [
+    planFor('opencode', home, root),
+    planFor('zcode', home, root),
+    planFor('pi', home, root),
+    planFor('codegeex', home, root),
+    planFor('tabnine', home, root),
+  ];
   writeFileSync(join(root, 'opencode.json'), '{}\n');
+  mkdirSync(join(root, '.zcode'), { recursive: true });
+  writeFileSync(join(root, '.zcode', 'config.json'), '{ "mcp": { "servers": {} } }\n');
+  mkdirSync(join(root, '.pi'), { recursive: true });
+  writeFileSync(join(root, '.pi', 'mcp.json'), '{ "mcpServers": {} }\n');
 
   const result = installClientBatch(plans, {
     root,
@@ -793,16 +809,19 @@ test('T-098 旧客户端兼容：opencode 走 MCP 批量安装，zcode/pi 跳过
     confirm: true,
     authorizations: {
       opencode: authorization(root, { clientId: 'opencode' }),
+      zcode: authorization(root, { clientId: 'zcode' }),
+      pi: authorization(root, { clientId: 'pi' }),
     },
   });
 
-  assert.equal(result.summary.installed, 1);
+  assert.equal(result.summary.installed, 3);
   assert.equal(result.summary.skipped, 2);
-  const opencode = result.results.find((entry) => entry.clientId === 'opencode')!;
-  assert.equal(opencode.action, 'installed');
-  assert.equal(existsSync(join(root, 'opencode.json')), true);
+  for (const id of ['opencode', 'zcode', 'pi'] as const) {
+    const item = result.results.find((entry) => entry.clientId === id)!;
+    assert.equal(item.action, 'installed', `${id} must install cleanly`);
+  }
   const skippedIds = result.skipped.map((entry) => entry.clientId).sort();
-  assert.deepEqual(skippedIds, ['pi', 'zcode']);
+  assert.deepEqual(skippedIds, ['codegeex', 'tabnine']);
   for (const entry of result.skipped) {
     assert.ok(entry.reason.length > 0);
   }

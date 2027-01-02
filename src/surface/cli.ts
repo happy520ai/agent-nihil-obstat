@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { auditSurface, brief, clientAccessPlanReport, clientDoctorReport, clientDoctorSingle, clientInstallSurface, clientRestoreSurface, createClientAuthorization, cutoverConfirmSurface, cutoverStatusSurface, defaultRoot, explore, migrateApplySurface, migrateBackupSurface, migrateBackupsSurface, migratePlanSurface, migrateReconcileSurface, migrateRestoreSurface, note, noteRelate, noteRevise, recall, recallProbe, rebuildGraph, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface, type ClientSurfaceEnvironment, type RecallProbeSurfaceInput } from './service.ts';
+import { boundResponse, isRecord, RESPONSE_LIMIT_BYTES } from './response-bounds.ts';
 import { createOsvOnlineScanner } from '../audit/osv.ts';
 import type { OnlineScanner } from '../audit/types.ts';
 import { doctor } from './doctor.ts';
@@ -67,11 +68,11 @@ const help = `Agent Nihil Obstat (ANO) — early-access alpha (P1 vertical slice
 Usage:
   ano --help | --version
   ano setup --root <path> --client <zcode|claude-code> [--yes-dry-run]
-  ano brief [--json] [--memory-context] [--context-budget <n>] [--root <path>]
-  ano explore <symbol> [--root <path>]
-  ano track create --id <task-id> [--title <text>] [--file <path>]...
-  ano track <update|cancel|reopen> --id <task-id> [--status <todo|in_progress|cancelled>]
-  ano track complete --id <task-id> --evidence-id <evidence-id>
+  ano brief [--json] [--memory-context] [--context-budget <n>] [--full] [--root <path>]
+  ano explore <symbol> [--budget <n>] [--offset <n>] [--full] [--root <path>]
+  ano track create --id <task-id> [--title <text>] [--file <path>]... [--full]
+  ano track <update|cancel|reopen> --id <task-id> [--status <todo|in_progress|cancelled>] [--full]
+  ano track complete --id <task-id> --evidence-id <evidence-id> [--full]
   ano migrate [plan|apply|status|reconcile|backup|restore|list-backups] [--root <path>] [--expected-source-digest <sha256>] [--backup-id <id>] [--on-conflict skip]
   ano takeover grant --root <path> --scope <tasks|memory|acceptance|dag>[,...] --granted-by <name> --role <role> --statement <text> [--granted-at <iso>]
   ano takeover apply --root <path> --authorization-id <id> --confirm
@@ -80,15 +81,15 @@ Usage:
   ano takeover disable --root <path> --confirm
   ano takeover revoke --root <path> --confirm
   ano connect cutover [status|confirm] [--root <path>] [--name <human>] [--role <role>] [--statement <text>] [--source-digest <sha256>] [--backup-id <id>] --confirm
-  ano verify <task-id> [--tier T0|T1] [--go-target ${GO_TARGET_NAMES.join('|')} --target-matrix-id <id>] --test <path> [--test <path>]... -- <command> [args...]
-  ano verify release --target <version> --profile <A-I> [--profile <A-I>]... --artifact <path>
-  ano verify context --context-id <id> --project-scope <id> --draft <path.json>
-  ano recall [--source connected --query <text> [--limit <n>]] [--session <id>] [--from <iso>] [--to <iso>] [--file <path>] [--symbol <name>] [--keyword <text>] [--provider <id>]
-  ano recall --mode probe --project-scope <id> (--requirement <text>)... [--query <text>] [--temporal-mode CURRENT|AS_OF|HISTORICAL] [--as-of <iso>] [--budget <json>]
-  ano note <decision|pitfall|memory|session_summary> --text <text> [--file <path>] [--symbol <id>] [--qualified-name <name>]
-  ano note revise --fact-key <key> --kind <decision|pitfall|memory> --text <text> --supersedes <json> --reason <text> --effective-from <iso|null> --effective-to <iso|null> [--file <path>] [--symbol <id>] [--qualified-name <name>]
-  ano note relate --edge <depends_on|explains|related_to> --from-ref <id> --to-ref <id> [--reason <text>]
-  ano audit <drift|security|license|governance|deps> [--online --confirm] [--root <path>]
+  ano verify <task-id> [--tier T0|T1] [--go-target ${GO_TARGET_NAMES.join('|')} --target-matrix-id <id>] [--full] --test <path> [--test <path>]... -- <command> [args...]
+  ano verify release --target <version> --profile <A-I> [--profile <A-I>]... --artifact <path> [--full]
+  ano verify context --context-id <id> --project-scope <id> --draft <path.json> [--full]
+  ano recall [--source connected --query <text> [--limit <n>]] [--session <id>] [--from <iso>] [--to <iso>] [--file <path>] [--symbol <name>] [--keyword <text>] [--provider <id>] [--full]
+  ano recall --mode probe --project-scope <id> (--requirement <text>)... [--query <text>] [--temporal-mode CURRENT|AS_OF|HISTORICAL] [--as-of <iso>] [--budget <json>] [--full]
+  ano note <decision|pitfall|memory|session_summary> --text <text> [--file <path>] [--symbol <id>] [--qualified-name <name>] [--full]
+  ano note revise --fact-key <key> --kind <decision|pitfall|memory> --text <text> --supersedes <json> --reason <text> --effective-from <iso|null> --effective-to <iso|null> [--file <path>] [--symbol <id>] [--qualified-name <name>] [--full]
+  ano note relate --edge <depends_on|explains|related_to> --from-ref <id> --to-ref <id> [--reason <text>] [--full]
+  ano audit <drift|security|license|governance|deps> [--online --confirm] [--full] [--root <path>]
   ano doctor [--root <path>]
   ano doctor clients [--json] [--plan] [--all] [--root <path>] [--home <path>] [--env KEY=VALUE] [--probe-path <dir>] [--timeout-ms <ms>]
   ano doctor client <id> [--json] [--root <path>] [--home <path>] [--env KEY=VALUE] [--probe-path <dir>] [--timeout-ms <ms>]
@@ -282,6 +283,30 @@ export interface CliContext {
   auditOnlineScanner?: OnlineScanner;
 }
 const json = (value: unknown): { code: number; output: string } => ({ code: 0, output: JSON.stringify(value, null, 2) + '\n' });
+const prettyJsonBytes = (value: unknown): number => Buffer.byteLength(`${JSON.stringify(value, null, 2)}\n`, 'utf8');
+
+/** Cap CLI JSON output at 32 KB by default unless `--full` is requested. */
+function boundedJson(
+  value: unknown,
+  options: { readonly full?: boolean; readonly code?: number; readonly hint?: string } = {},
+): { code: number; output: string } {
+  const code = options.code ?? 0;
+  if (options.full === true || !isRecord(value)) return { code, output: `${JSON.stringify(value, null, 2)}\n` };
+  const fullBytes = prettyJsonBytes(value);
+  if (fullBytes <= RESPONSE_LIMIT_BYTES) return { code, output: `${JSON.stringify(value, null, 2)}\n` };
+  const bounded = boundResponse(value, {
+    limitBytes: RESPONSE_LIMIT_BYTES,
+    measure: prettyJsonBytes,
+    notice: (cuts) => ({
+      limit_bytes: RESPONSE_LIMIT_BYTES,
+      full_bytes: fullBytes,
+      sections: cuts.sections,
+      ...(cuts.total > cuts.sections.length ? { sections_total: cuts.total } : {}),
+      how_to_read_more: options.hint ?? 'Pass --full to print the complete untruncated output.',
+    }),
+  });
+  return { code, output: `${JSON.stringify(bounded, null, 2)}\n` };
+}
 
 // ---------------------------------------------------------------------------
 // ADR-007 client command helpers
@@ -292,6 +317,11 @@ function renderClientReport(report: ClientReport): string[] {
   lines.push(`client: ${report.clientId}${report.alias === null ? '' : ` (alias ${report.alias})`}`);
   lines.push(`schema: ${report.schema}`);
   lines.push(`status: ${report.status}  coreVerdict: ${report.coreVerdict}`);
+  if (report.support !== undefined) {
+    lines.push(
+      `support: ${report.support.effectiveStatus} (${report.support.label})  testedAt: ${report.support.testedAt ?? 'null'}  clientVersion: ${report.support.clientVersion ?? 'null'}`,
+    );
+  }
   lines.push(`generatedAt: ${report.generatedAt}`);
   for (const layer of CAPABILITY_LAYERS) {
     const entry = report.layers[layer];
@@ -338,6 +368,11 @@ function renderClientSingleReport(report: ClientReport, descriptor: ClientDescri
   lines.push(`client: ${report.clientId}${report.alias === null ? '' : ` (alias ${report.alias})`}`);
   lines.push(`schema: ${report.schema}`);
   lines.push(`status: ${report.status}  coreVerdict: ${report.coreVerdict}`);
+  if (report.support !== undefined) {
+    lines.push(
+      `support: ${report.support.effectiveStatus} (${report.support.label})  testedAt: ${report.support.testedAt ?? 'null'}  clientVersion: ${report.support.clientVersion ?? 'null'}`,
+    );
+  }
   lines.push(`generatedAt: ${report.generatedAt}`);
   lines.push('public sources:');
   if (descriptor.officialSources.length === 0) lines.push('  - (none declared)');
@@ -378,12 +413,12 @@ function renderClientAccessPlan(report: ClientAccessPlanReport): string {
     'ano client access plan',
     `schema: ${report.schema}`,
     `generatedAt: ${report.generatedAt}`,
-    `summary: total=${report.summary.total} mcp=${report.summary.mcp} rules=${report.summary.rules} cli=${report.summary.cli} explicitWorkflow=${report.summary.explicitWorkflow} skip=${report.summary.skip} writable=${report.summary.writable} requireAuthorization=${report.summary.requireAuthorization}`,
+    `summary: total=${report.summary.total} mcp=${report.summary.mcp} rules=${report.summary.rules} cli=${report.summary.cli} explicitWorkflow=${report.summary.explicitWorkflow} skip=${report.summary.skip} writable=${report.summary.writable} requireAuthorization=${report.summary.requireAuthorization} tested=${report.summary.tested} needsRetest=${report.summary.needsRetest} untested=${report.summary.untested} unsupported=${report.summary.unsupported}`,
     '',
   ];
   for (const client of report.clients) {
     lines.push(
-      `  ${client.clientId}${client.alias === null ? '' : ` (alias ${client.alias})`} route=${client.route} verdict=${client.verdict} evidence=${client.evidence} status=${client.status} target=${client.target?.path ?? '-'} authorization=${client.needsAuthorization}`,
+      `  ${client.clientId}${client.alias === null ? '' : ` (alias ${client.alias})`} route=${client.route} support=${client.support.effectiveStatus}(${client.support.label}) testedAt=${client.support.testedAt ?? '-'} clientVersion=${client.support.clientVersion ?? '-'} verdict=${client.verdict} evidence=${client.evidence} status=${client.status} target=${client.target?.path ?? '-'} authorization=${client.needsAuthorization}`,
     );
     for (const action of client.actions) lines.push(`    action: ${action}`);
     if (client.reason !== null) lines.push(`    reason: ${client.reason}`);
@@ -799,9 +834,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     // CLI parity with the MCP brief branch: `--memory-context` freezes a
     // derived probe manifest so `verify context` has a real context id to
     // consume. The manifest is cache material; it never writes the ledger.
-    const allowed = ['--root', '--json', '--memory-context', '--context-budget'];
+    const allowed = ['--root', '--json', '--memory-context', '--context-budget', '--full'];
     const unknown = unknownFlag(ownArgs, allowed);
     if (unknown) return { code: 2, output: `brief does not accept ${unknown}\n` };
+    const full = hasFlag(ownArgs, '--full');
     const contextBudgetRaw = value(ownArgs, '--context-budget');
     const includeMemoryContext = hasFlag(ownArgs, '--memory-context') || contextBudgetRaw !== undefined;
     let contextBudget: number | undefined;
@@ -812,10 +848,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       }
       contextBudget = parsed;
     }
-    return json(await brief(root, {
+    return boundedJson(await brief(root, {
       ...(includeMemoryContext ? { include_memory_context: true as const } : {}),
       ...(contextBudget === undefined ? {} : { context_budget: contextBudget }),
-    }));
+    }, full ? { unbounded: true } : {}), { full });
   }
   if (ownArgs[0] === 'dag' && ownArgs[1] === 'activate') {
     const allowed = ['--root', '--plan', '--sessions', '--host-capability', '--host-dispatch', '--model-response', '--now', '--ttl-ms'];
@@ -849,8 +885,35 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     }, model === undefined ? {} : { model });
     return { code: result.verdict === 'activate' ? 0 : 1, output: `${JSON.stringify(result, null, 2)}\n` };
   }
-  if (ownArgs[0] === 'explore' && ownArgs[1]) return json(await explore(root, ownArgs[1]));
-  if (ownArgs[0] === 'track' && ownArgs[1] === 'create' && value(ownArgs, '--id')) return json(await trackTask(root, { id: value(ownArgs, '--id'), title: value(ownArgs, '--title'), files: values(ownArgs, '--file'), status: 'in_progress' }, `cli:track:${value(ownArgs, '--id')}`));
+  if (ownArgs[0] === 'explore' && ownArgs[1] && !ownArgs[1].startsWith('--')) {
+    const unknown = unknownFlag(ownArgs, ['--root', '--budget', '--offset', '--full']);
+    if (unknown) return { code: 2, output: `explore does not accept ${unknown}\n` };
+    const budgetRaw = value(ownArgs, '--budget');
+    let budget = 100;
+    if (budgetRaw !== undefined) {
+      const parsed = Number(budgetRaw);
+      if (!Number.isInteger(parsed) || parsed <= 0) return { code: 2, output: 'explore --budget must be a positive integer\n' };
+      budget = parsed;
+    }
+    const offsetRaw = value(ownArgs, '--offset');
+    let offset = 0;
+    if (offsetRaw !== undefined) {
+      const parsed = Number(offsetRaw);
+      if (!Number.isInteger(parsed) || parsed < 0) return { code: 2, output: 'explore --offset must be a non-negative integer\n' };
+      offset = parsed;
+    }
+    const full = hasFlag(ownArgs, '--full');
+    return boundedJson(await explore(root, ownArgs[1], budget, undefined, { offset, full: true }), {
+      full,
+      hint: 'Pass --full for the complete untruncated output, or --budget <n> --offset <n> for more symbol matches.',
+    });
+  }
+  if (ownArgs[0] === 'track' && ownArgs[1] === 'create' && value(ownArgs, '--id')) {
+    return boundedJson(
+      await trackTask(root, { id: value(ownArgs, '--id'), title: value(ownArgs, '--title'), files: values(ownArgs, '--file'), status: 'in_progress' }, `cli:track:${value(ownArgs, '--id')}`),
+      { full: hasFlag(ownArgs, '--full') },
+    );
+  }
   if (ownArgs[0] === 'track' && ['update', 'cancel', 'reopen', 'complete'].includes(ownArgs[1] ?? '')) {
     const id = value(ownArgs, '--id');
     if (!id) return { code: 2, output: `track ${ownArgs[1]} requires --id <task-id>\n` };
@@ -864,7 +927,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       if (!evidenceId) return { code: 2, output: 'track complete requires --evidence-id <recorded Gate evidence id>\n' };
       payload.evidence_id = evidenceId;
     }
-    return json(await trackTaskUpdate(root, payload, `cli:track:${ownArgs[1]}:${id}`));
+    return boundedJson(await trackTaskUpdate(root, payload, `cli:track:${ownArgs[1]}:${id}`), { full: hasFlag(ownArgs, '--full') });
   }
   if (ownArgs[0] === 'migrate') {
     const action = ownArgs[1] && !ownArgs[1].startsWith('--') ? ownArgs[1] : 'status';
@@ -999,10 +1062,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     const target = value(ownArgs, '--target');
     const profiles = values(ownArgs, '--profile');
     if (!artifact || !target || !profiles.length) return { code: 2, output: 'verify release requires --target, --profile and --artifact <path>\n' };
-    return json(await releaseVerification(root, { target, profiles, artifact_path: artifact, idem_key: `cli:release:${target}` }));
+    return boundedJson(await releaseVerification(root, { target, profiles, artifact_path: artifact, idem_key: `cli:release:${target}` }), { full: hasFlag(ownArgs, '--full') });
   }
   if (ownArgs[0] === 'verify' && ownArgs[1] === 'context') {
-    const allowed = ['--root', '--context-id', '--project-scope', '--draft'];
+    const allowed = ['--root', '--context-id', '--project-scope', '--draft', '--full'];
     const unknown = unknownFlag(ownArgs, allowed);
     if (unknown) return { code: 2, output: `verify context does not accept ${unknown}\n` };
     const contextId = value(ownArgs, '--context-id');
@@ -1019,16 +1082,17 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     try {
       const report = await verifyContext(root, { context_id: contextId, project_scope: projectScope, draft });
       const status = (report as { status?: unknown }).status;
-      return { code: status === 'BLOCK' ? 1 : 0, output: JSON.stringify(report, null, 2) + '\n' };
+      return boundedJson(report, { code: status === 'BLOCK' ? 1 : 0, full: hasFlag(ownArgs, '--full') });
     } catch (error) {
       return { code: 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
     }
   }
   if (ownArgs[0] === 'recall') {
+    const full = hasFlag(ownArgs, '--full');
     const mode = value(ownArgs, '--mode');
     if (mode !== undefined && mode !== 'probe') return { code: 2, output: 'recall --mode supports only probe\n' };
     if (mode === 'probe') {
-      const allowed = ['--root', '--mode', '--project-scope', '--requirement', '--query', '--temporal-mode', '--as-of', '--budget'];
+      const allowed = ['--root', '--mode', '--project-scope', '--requirement', '--query', '--temporal-mode', '--as-of', '--budget', '--full'];
       const unknown = unknownFlag(ownArgs, allowed);
       if (unknown) return { code: 2, output: `recall --mode probe does not accept ${unknown}\n` };
       const projectScope = value(ownArgs, '--project-scope');
@@ -1063,7 +1127,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         ...(budget === undefined ? {} : { budget }),
       };
       try {
-        return json(await recallProbe(root, input));
+        return boundedJson(await recallProbe(root, input), { full });
       } catch (error) {
         return { code: 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
       }
@@ -1083,10 +1147,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) return { code: 2, output: 'recall --limit must be an integer between 1 and 100\n' };
       entries.push(['limit', limit]);
     }
-    return json(await recall(root, Object.fromEntries(entries)));
+    return boundedJson(await recall(root, Object.fromEntries(entries)), { full });
   }
   if (ownArgs[0] === 'note' && ownArgs[1] === 'revise') {
-    const allowed = ['--root', '--kind', '--text', '--fact-key', '--supersedes', '--reason', '--effective-from', '--effective-to', '--file', '--symbol', '--qualified-name'];
+    const allowed = ['--root', '--kind', '--text', '--fact-key', '--supersedes', '--reason', '--effective-from', '--effective-to', '--file', '--symbol', '--qualified-name', '--full'];
     const unknown = unknownFlag(ownArgs, allowed);
     if (unknown) return { code: 2, output: `note revise does not accept ${unknown}\n` };
     const kind = value(ownArgs, '--kind');
@@ -1132,13 +1196,13 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       effective_to: effectiveTo.value,
     };
     try {
-      return json(await noteRevise(root, { idem_key: operationIdemKey('revise', payload), ...payload }));
+      return boundedJson(await noteRevise(root, { idem_key: operationIdemKey('revise', payload), ...payload }), { full: hasFlag(ownArgs, '--full') });
     } catch (error) {
       return { code: 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
     }
   }
   if (ownArgs[0] === 'note' && ownArgs[1] === 'relate') {
-    const allowed = ['--root', '--edge', '--from-ref', '--to-ref', '--reason'];
+    const allowed = ['--root', '--edge', '--from-ref', '--to-ref', '--reason', '--full'];
     const unknown = unknownFlag(ownArgs, allowed);
     if (unknown) return { code: 2, output: `note relate does not accept ${unknown}\n` };
     const edge = value(ownArgs, '--edge');
@@ -1150,7 +1214,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     if (!toRef) return { code: 2, output: 'note relate requires --to-ref <ledger-event-id>\n' };
     const payload: NoteRelatePayload = { edge: edge as 'depends_on' | 'explains' | 'related_to', from_ref: fromRef, to_ref: toRef, ...(reason === undefined ? {} : { reason }) };
     try {
-      return json(await noteRelate(root, { idem_key: operationIdemKey('relate', payload), ...payload }));
+      return boundedJson(await noteRelate(root, { idem_key: operationIdemKey('relate', payload), ...payload }), { full: hasFlag(ownArgs, '--full') });
     } catch (error) {
       return { code: 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
     }
@@ -1163,7 +1227,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     const symbolId = value(ownArgs, '--symbol');
     const qualifiedName = value(ownArgs, '--qualified-name');
     const anchor = file ? { file, ...(symbolId ? { symbol_id: symbolId } : {}), ...(qualifiedName ? { qualified_name: qualifiedName } : {}) } : undefined;
-    return json(await note(root, { kind: kind as 'decision' | 'pitfall' | 'memory' | 'session_summary', text, ...(anchor ? { anchor } : {}), idem_key: `cli:note:${kind}:${text}` }));
+    return boundedJson(
+      await note(root, { kind: kind as 'decision' | 'pitfall' | 'memory' | 'session_summary', text, ...(anchor ? { anchor } : {}), idem_key: `cli:note:${kind}:${text}` }),
+      { full: hasFlag(ownArgs, '--full') },
+    );
   }
   if (ownArgs[0] === 'verify' && ownArgs[1]) {
     // Task-only opt-in coverage tier. An absent --tier keeps the T1 strict
@@ -1190,14 +1257,14 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     if (!command.length || !testFiles.length) return { code: 2, output: 'verify requires --test <file> and -- <argv>\n' };
     // No idempotency key: verifyTask derives one from the request and source
     // fingerprint, so retries reuse evidence while re-verifying changed source.
-    return json(await verifySurface(root, {
+    return boundedJson(await verifySurface(root, {
       task_id: ownArgs[1], argv: command, test_files: testFiles,
       ...(tier !== undefined ? { tier } : {}),
       ...(goTarget !== undefined ? { go_target: goTarget, target_matrix_id: targetMatrixId } : {}),
-    }));
+    }), { full: hasFlag(ownArgs, '--full') });
   }
   if (ownArgs[0] === 'audit') {
-    const unknown = unknownFlag(ownArgs, ['--root', '--online', '--confirm']);
+    const unknown = unknownFlag(ownArgs, ['--root', '--online', '--confirm', '--full']);
     if (unknown) return { code: 2, output: `audit does not accept ${unknown}\n` };
     const scope = ownArgs[1];
     if (!scope || scope.startsWith('--')) return { code: 2, output: 'audit requires a scope: drift, security, license, governance or deps\n' };
@@ -1210,7 +1277,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     const onlineScanner = online && scope === 'deps'
       ? (context.auditOnlineScanner ?? createOsvOnlineScanner())
       : undefined;
-    return json(await auditSurface(root, { scope, online, confirm }, onlineScanner ? { onlineScanner } : {}));
+    return boundedJson(
+      await auditSurface(root, { scope, online, confirm }, onlineScanner ? { onlineScanner } : {}),
+      { full: hasFlag(ownArgs, '--full') },
+    );
   }
   if (ownArgs[0] === 'doctor' && ownArgs[1] === 'clients') {
     const parsed = parseClientProbeFlags(ownArgs, ['--root', '--home', '--env', '--probe-path', '--timeout-ms', '--json', '--plan', '--all']);

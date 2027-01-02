@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -9,7 +10,7 @@ import { runCli } from '../../src/surface/cli.ts';
 
 function fixture(t: TestContext): { root: string; other: string; home: string } {
   const home = mkdtempSync(join(tmpdir(), 'ano-hook-scope-'));
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }));
   const root = join(home, 'project-a');
   const other = join(home, 'project-b');
   for (const path of [root, other]) {

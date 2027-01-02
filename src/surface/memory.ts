@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { lstat, readdir, stat } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { resolveProjectScan } from '../core/project-scan.ts';
+import { ProjectScanError, resolveProjectScan } from '../core/project-scan.ts';
 import { canonicalJson } from '../ledger/event.ts';
 import type { Ledger, LedgerNote } from '../ledger/ledger.ts';
 import { replayLedger } from '../ledger/replay.ts';
@@ -643,27 +643,40 @@ function notConfigured(reason: string, extraDegraded: readonly string[] = []): R
   };
 }
 
+function findGitRootUpwardSync(start: string): string | null {
+  let directory = resolve(start);
+  for (;;) {
+    if (existsSync(join(directory, '.git'))) return directory;
+    const parent = dirname(directory);
+    if (parent === directory) return null;
+    directory = parent;
+  }
+}
+
 /**
  * Mirrors `service.existingProjectRoot` deliberately: this module must be
  * importable from the controller without a service <-> memory module cycle.
  */
 async function requireProjectRoot(path: string): Promise<string> {
   const root = resolve(path);
-  let entries: string[];
   try {
-    entries = await readdir(root);
+    await readdir(root);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     throw new Error(code === 'ENOENT' ? `Project root does not exist: ${root}` : `Cannot read project root ${root}: ${code ?? 'unknown error'}`);
   }
-  if (!entries.includes('package.json')) {
-    if (!isGitWorkTree(root)) throw new Error(`No package.json at ${root}`);
-    // A valid PM/Git root may keep its Node manifests in nested packages.
+  if (!isGitWorkTree(root)) throw new Error(`A Git work tree is required at ${root}`);
+  try {
+    // A valid PM/Git root may keep its Node manifests in nested packages or root go.mod.
     const scan = await resolveProjectScan({ startRoot: root, requireGit: true, allowMissingPmRoot: true });
     return scan.pmRoot;
+  } catch (error) {
+    if (error instanceof ProjectScanError && (error.code === 'NO_NODE_PACKAGE' || error.code === 'PM_ROOT_WITHOUT_PM')) {
+      const gitRoot = findGitRootUpwardSync(root);
+      if (gitRoot !== null && isGitWorkTree(gitRoot)) return gitRoot;
+    }
+    throw error;
   }
-  if (!isGitWorkTree(root)) throw new Error(`A Git work tree is required at ${root}`);
-  return root;
 }
 
 function isGitWorkTree(root: string): boolean {

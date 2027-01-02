@@ -50,8 +50,11 @@ export const PINNED: SchemaPins = {
     // and project files; T-256 adds opt-in micro_protocol index card projection.
     // Standalone context_budget now opts into memory context; describe its
     // node/character units without changing the seven-tool surface.
-    brief: '9c7d66b584d25e734e352ccf83aa627eee39828cf883e2920786a8384b20c293',
-    explore: 'cb3ae02fc86590300f507d6d5ada9045af904f92879c93606102b8705a418fcd',
+    // ADR-018 S3 adds opt-in source_response/source_response_path/
+    // source_response_offset under source_read=true to paginate truncated MCP
+    // tool responses, and offset on explore for symbol paging. Still 7 tools.
+    brief: 'd640c5092ccdb4a70162f10bfc93072f508ae22e7e23f101d14f5cfa4503112e',
+    explore: 'd797808a93b947f2747973464083337040cb906b8650482534de14acc95ce220',
     // Connect v1 adds opt-in source/query/limit and connection lifecycle operations.
     // The seven tool names and Gate/ledger event contracts remain unchanged.
     // AP-13 (T-050) adds the opt-in include_memory_context branch; task/release

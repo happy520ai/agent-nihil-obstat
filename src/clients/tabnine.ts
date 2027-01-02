@@ -64,6 +64,7 @@ function unavailableError(at: string): IsolatedError {
 
 function buildReport(at: string, detect: DetectResult): ClientReport {
   const limitations: string[] = [
+    'Tabnine is unsupported under ADR-018 S4: no free tier is available; support declaration removed',
     'Tabnine is IDE-plugin + cloud only: no public MCP interface is documented (E0/E1 product docs only)',
     'Tabnine completion/cloud-agent capability is not ANO agent takeover and is never reported as such',
     'no local configuration path is declared or guessed',

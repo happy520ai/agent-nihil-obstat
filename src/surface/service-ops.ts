@@ -27,6 +27,7 @@ import {
   type RecallSurfaceInput,
 } from './memory.ts';
 import {
+  existingProjectContext,
   existingProjectRoot,
   graphRootResolution,
   graphStatusOf,
@@ -34,7 +35,9 @@ import {
   loadGateVerify,
   loadGraphStore,
   loadReadinessSurface,
+  prioritizeCaveats,
   resolveGraphScan,
+  unavailableGraphRootResolution,
 } from './service-shared.ts';
 import {
   createSurfaceCapabilityBridge,
@@ -351,22 +354,24 @@ export async function verifySurface(root: string, input: Record<string, unknown>
     const graph = await Store.open(projectRoot, scan !== undefined ? { scan } : {});
     const { verifyTask } = await loadGateVerify();
     try {
-      return {
-        verdict: await verifyTask(projectRoot, taskId, {
-          argv,
-          testFiles: tests,
-          ...(scan !== undefined ? { scan } : {}),
-          ...(goTarget !== undefined ? { goTarget } : {}),
-          ...(targetMatrixId !== undefined ? { targetMatrixId } : {}),
-          ...(typeof input.timeout_ms === 'number' ? { timeoutMs: input.timeout_ms } : {}),
-          ...(idemKey ? { idemKey } : {}),
-          ...(structure !== undefined ? { structure } : {}),
-          ...(reviewItems !== undefined ? { reviewItems } : {}),
-        }, { ledger, graph }, { minimum: tier ?? 'T1', unknown: 'strict' }),
-      };
+      const verdict = await verifyTask(projectRoot, taskId, {
+        argv,
+        testFiles: tests,
+        ...(scan !== undefined ? { scan } : {}),
+        ...(goTarget !== undefined ? { goTarget } : {}),
+        ...(targetMatrixId !== undefined ? { targetMatrixId } : {}),
+        ...(typeof input.timeout_ms === 'number' ? { timeoutMs: input.timeout_ms } : {}),
+        ...(idemKey ? { idemKey } : {}),
+        ...(structure !== undefined ? { structure } : {}),
+        ...(reviewItems !== undefined ? { reviewItems } : {}),
+      }, { ledger, graph }, { minimum: tier ?? 'T1', unknown: 'strict' });
+      const caveats = prioritizeCaveats(verdict.caveats, new Set(verdict.blastRadius.uncovered), new Set(verdict.blastRadius.impacted));
+      return { verdict: caveats === verdict.caveats ? verdict : { ...verdict, caveats } };
     } finally { graph.close(); }
   } finally { ledger.close(); }
 }
+
+const AUDIT_SEVERITY_RANK: Readonly<Record<string, number>> = { high: 0, medium: 1, low: 2, info: 3 };
 
 /**
  * Runs one local audit scope. `ledger` is only opened for drift (task files),
@@ -374,7 +379,8 @@ export async function verifySurface(root: string, input: Record<string, unknown>
  * network request is possible without an injected scanner plus confirm=true.
  */
 export async function auditSurface(root: string, input: Record<string, unknown>, options: { onlineScanner?: OnlineScanner } = {}): Promise<AuditResult> {
-  const projectRoot = await existingProjectRoot(root);
+  const projectContext = await existingProjectContext(root);
+  const projectRoot = projectContext.root;
   const scope = typeof input.scope === 'string' ? input.scope as AuditScope : undefined;
   if (!scope || !AUDIT_SCOPES.includes(scope)) throw new Error(`audit requires one of: ${AUDIT_SCOPES.join(', ')}`);
   const context: AuditContext = {};
@@ -385,19 +391,24 @@ export async function auditSurface(root: string, input: Record<string, unknown>,
       ledger = await Ledger.open(projectRoot);
       context.ledger = ledger;
     }
-    if (scope === 'governance') {
+    if (scope === 'governance' && projectContext.structureUnavailable === undefined) {
       const Store = await loadGraphStore();
-      graph = await Store.open(projectRoot);
+      graph = await Store.open(projectRoot, projectContext.scan !== undefined ? { scan: projectContext.scan } : {});
       if (!graph.revision) await graph.build();
       context.graph = graph;
     }
     const { runAudit } = await loadAuditRunner();
-    return await runAudit(projectRoot, {
+    const result = await runAudit(projectRoot, {
       scope,
       online: input.online === true,
       confirm: input.confirm === true,
       context: options.onlineScanner ? { ...context, onlineScanner: options.onlineScanner } : context,
     });
+    if (result.findings.length <= 1) return result;
+    const findings = [...result.findings].sort(
+      (left, right) => (AUDIT_SEVERITY_RANK[left.severity] ?? 9) - (AUDIT_SEVERITY_RANK[right.severity] ?? 9),
+    );
+    return { ...result, findings };
   } finally { ledger?.close(); graph?.close(); }
 }
 
@@ -429,23 +440,31 @@ export async function recall(root: string, input: RecallSurfaceInput & {
     const projectRoot = await existingProjectRoot(root);
     const ledger = await Ledger.open(projectRoot);
     try {
-      const wanted = new Set(input.record_ids);
-      const records = ledger.listNotes()
-        .filter((n) => wanted.has(n.id))
-        .map((n) => ({
-          id: n.id,
-          kind: n.kind,
-          text: n.text,
-          createdAt: n.createdAt,
-          ...(n.anchor ? { anchor: n.anchor } : {}),
-          untrusted: true as const,
-        }));
+      const byId = new Map(ledger.listNotes().map((entry) => [entry.id, entry]));
+      const seen = new Set<string>();
+      const records = input.record_ids
+        .filter((id) => {
+          if (seen.has(id)) return false;
+          seen.add(id);
+          return byId.has(id);
+        })
+        .map((id) => {
+          const n = byId.get(id)!;
+          return {
+            id: n.id,
+            kind: n.kind,
+            text: n.text,
+            createdAt: n.createdAt,
+            ...(n.anchor ? { anchor: n.anchor } : {}),
+            untrusted: true as const,
+          };
+        });
       return {
         mode: 'record_fetch',
         requested: input.record_ids.length,
         returned: records.length,
         records,
-        missing_ids: input.record_ids.filter((id) => !records.some((r) => r.id === id)),
+        missing_ids: input.record_ids.filter((id) => !byId.has(id)),
         untrusted: true,
       };
     } finally {
@@ -673,8 +692,28 @@ export async function releaseVerification(root: string, input: Record<string, un
 }
 
 export async function rebuildGraph(root: string, scanInput?: ProjectScanOptions): Promise<Record<string, unknown>> {
-  const projectRoot = await existingProjectRoot(root);
-  const scan = await resolveGraphScan(projectRoot, scanInput);
+  const context = await existingProjectContext(root);
+  const projectRoot = context.root;
+  if (scanInput === undefined && context.structureUnavailable !== undefined) {
+    return {
+      cache: 'graph',
+      available: false,
+      status: 'unavailable',
+      reason: context.structureUnavailable.reason,
+      detail: context.structureUnavailable.detail,
+      partial: false,
+      stale: false,
+      revision: null,
+      sourceFingerprint: null,
+      files: null,
+      symbols: null,
+      edges: null,
+      freshness: null,
+      caveats: null,
+      rootResolution: unavailableGraphRootResolution(root, projectRoot),
+    };
+  }
+  const scan = scanInput === undefined ? context.scan : await resolveGraphScan(projectRoot, scanInput);
   const Store = await loadGraphStore();
   const graph = await Store.open(projectRoot, { ...(scan !== undefined ? { scan } : {}), rebuild: true });
   try {
