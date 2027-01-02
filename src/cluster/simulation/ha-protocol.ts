@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { canonicalJson } from '../ledger/event.ts';
+import { canonicalJson } from '../../ledger/event.ts';
 
 /**
  * T-133 / ADR-012: multi-writer HA protocol contract layer.
@@ -15,7 +15,7 @@ import { canonicalJson } from '../ledger/event.ts';
  * Hard boundaries honoured here:
  * - the protocol is an *additional* optional layer. ADR-011's single-primary
  *   deployment stays the implemented default; nothing in this file rewrites
- *   `src/memory/replication.ts`, `probe-contract.ts` or the child-process
+ *   `src/cluster/simulation/replication.ts`, `probe-contract.ts` or the child-process
  *   transport contract;
  * - `ledger_event_hash` is a reference to an already committed
  *   `hashEvent(LedgerEvent)` value. This module never recomputes or mutates a

@@ -1,6 +1,6 @@
 /**
  * T-134 / M17 CV-03 connection-lifecycle integration tests for
- * `src/memory/tcp-transport.ts`.
+ * `src/cluster/simulation/tcp-transport.ts`.
  *
  * Every test binds 127.0.0.1:0 (ephemeral) only, keeps real waits bounded
  * (<=200ms, with the exception of the per-test 60s safety timeout), closes all
@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import test, { type TestContext } from 'node:test';
-import { MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/memory/ha-protocol.ts';
+import { MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/cluster/simulation/ha-protocol.ts';
 import type { AnchorProbeSnapshot } from '../../src/memory/probe-contract.ts';
 import type { DistributedNodeResponse } from '../../src/memory/distributed-probe.ts';
 import {
@@ -27,7 +27,7 @@ import {
   type TcpReplicaServerOptions,
   type TcpReplicaService,
   type TcpReplicaStatusView,
-} from '../../src/memory/tcp-transport.ts';
+} from '../../src/cluster/simulation/tcp-transport.ts';
 
 const SECRET = 'lifecycle-secret';
 const HASH = 'a'.repeat(64);

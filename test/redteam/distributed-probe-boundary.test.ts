@@ -49,8 +49,8 @@ import {
   type ProbeStatusView,
   type ProbeStore,
 } from '../../src/memory/probe-store.ts';
-import { committedEnvelopeFromEvent, ReplicationError, type CommittedEventEnvelope } from '../../src/memory/replication.ts';
-import { ReplicaStore } from '../../src/memory/replica.ts';
+import { committedEnvelopeFromEvent, ReplicationError, type CommittedEventEnvelope } from '../../src/cluster/simulation/replication.ts';
+import { ReplicaStore } from '../../src/cluster/simulation/replica.ts';
 import {
   assertClusterPolicy,
   assertReplicaApplicableEgress,
@@ -66,7 +66,7 @@ import {
   verifyRevoked,
   type ClusterPolicy,
   type ClusterReplicaPolicy,
-} from '../../src/memory/cluster-policy.ts';
+} from '../../src/cluster/simulation/cluster-policy.ts';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -324,7 +324,7 @@ test('RB-06 remote payload strings (execSync/process.exit/eval) are never execut
 
   // Static boundary: the policy module imports no evaluation/network module
   // and contains no dynamic import/evaluation call site.
-  const source = readFileSync(new URL('../../src/memory/cluster-policy.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../../src/cluster/simulation/cluster-policy.ts', import.meta.url), 'utf8');
   const specifiers = [...source.matchAll(/from\s+'([^']+)'/gu)].map((match) => match[1]!);
   assert.ok(specifiers.length > 0);
   for (const specifier of specifiers) {
@@ -358,7 +358,7 @@ test('RB-07 network egress is disabled by default and enabling is rejected', () 
   assert.doesNotThrow(() => assertClusterPolicy({ ...defaults, networkEgress: 'disabled' }));
 
   // The module ships no network implementation at all (static check).
-  const source = readFileSync(new URL('../../src/memory/cluster-policy.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../../src/cluster/simulation/cluster-policy.ts', import.meta.url), 'utf8');
   for (const forbidden of ['createServer', 'Socket', 'fetch(', 'XMLHttpRequest']) {
     assert.equal(source.includes(forbidden), false, `network implementation token present: ${forbidden}`);
   }
@@ -431,7 +431,7 @@ test('RB-09 refusals are explicit ClusterPolicyError/ReplicationError codes', as
 
 const RB_HASH_A = 'a'.repeat(64);
 const RB_HASH_B = 'b'.repeat(64);
-const WORKER_PATH = fileURLToPath(new URL('../../src/memory/replica-worker.ts', import.meta.url));
+const WORKER_PATH = fileURLToPath(new URL('../../src/cluster/simulation/replica-worker.ts', import.meta.url));
 
 function rbDelay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

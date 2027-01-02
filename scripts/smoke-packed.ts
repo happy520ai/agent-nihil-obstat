@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,6 +73,18 @@ try {
     cliSha256: createHash('sha256').update(await readFile(cli)).digest('hex'),
     mcpSha256: createHash('sha256').update(await readFile(mcp)).digest('hex'),
   };
+  // Both documented entries must resolve from an installed package.
+  const entries = spawnSync(process.execPath, ['--input-type=module', '-e', "const stable = await import('agent-nihil-obstat'); const experimental = await import('agent-nihil-obstat/experimental'); console.log(JSON.stringify({ stable: Object.keys(stable).sort(), experimental: Object.keys(experimental).length }));"], { cwd: install, encoding: 'utf8' });
+  assert.equal(entries.status, 0, entries.stderr);
+  result.entries = JSON.parse(entries.stdout);
+  assert.deepEqual((result.entries as { stable: string[] }).stable, ['connectMcpServer', 'startMcpServer', 'toolCatalog']);
+  if (suppliedTarball === undefined) {
+    // A compiled file without a source is left over from an earlier build.
+    const compiled = (await readdir(join(packageDir, 'dist'), { recursive: true })).filter((file) => file.endsWith('.js'));
+    const orphans = compiled.filter((file) => !existsSync(new URL(`../src/${file.replaceAll('\\', '/').replace(/\.js$/u, '.ts')}`, import.meta.url)));
+    assert.ok(compiled.length > 200, 'the package must contain the compiled sources');
+    assert.deepEqual(orphans, [], 'the package must not ship stale compiled files');
+  }
   const binVersion = spawnSync(process.execPath, [join(install, 'node_modules', 'agent-nihil-obstat', 'dist', 'surface', 'cli.js'), '--help'], { encoding: 'utf8' });
   assert.equal(binVersion.status, 0, binVersion.stderr);
   result.binRuns = binVersion.stdout.includes('P1 vertical slice');

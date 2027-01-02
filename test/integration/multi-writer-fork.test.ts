@@ -15,8 +15,8 @@ import {
   type MwhaAdjudication,
   type MwhaBranch,
   type MwhaWriterEvent,
-} from '../../src/memory/ha-protocol.ts';
-import { MultiWriterLog } from '../../src/memory/multi-writer.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
+import { MultiWriterLog } from '../../src/cluster/simulation/multi-writer.ts';
 
 /**
  * T-135 integration: two independent real ledgers (tmpdirs) produce committed

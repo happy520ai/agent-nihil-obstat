@@ -7,7 +7,7 @@ import {
   containsWallClockKey,
   type MwhaEventIdentity,
   type MwhaLogicalVersion,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   LOGICAL_CLOCK_MAX_DIAGNOSTICS,
   LogicalClockService,
@@ -18,12 +18,12 @@ import {
   versionOf,
   type LogicalClockSnapshot,
   type ReplayableEntry,
-} from '../../src/memory/logical-clock.ts';
+} from '../../src/cluster/simulation/logical-clock.ts';
 import {
   projectMultiWriterState,
   type MultiWriterAdjudicationRecord,
   type MultiWriterEntryRecord,
-} from '../../src/memory/multi-writer.ts';
+} from '../../src/cluster/simulation/multi-writer.ts';
 
 /**
  * T-137 unit tests: HLC-style logical clock monotonicity, remote merge,

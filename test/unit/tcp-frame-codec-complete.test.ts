@@ -1,5 +1,5 @@
 /**
- * T-151 / QF-02 boundary matrix for `src/memory/tcp-frame-codec.ts`.
+ * T-151 / QF-02 boundary matrix for `src/cluster/simulation/tcp-frame-codec.ts`.
  *
  * Focus: transport-independent branches that the socket-level suite cannot
  * reach deterministically: `invalid()` cause propagation, strict-schema
@@ -36,7 +36,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/memory/ha-protocol.ts';
+import { MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   NODE_ID_PATTERN,
   TCP_REPLICA_MAX_APPLY_EVENTS,
@@ -65,7 +65,7 @@ import {
   type TcpReplicaFailure,
   type TcpReplicaRequest,
   type TcpReplicaSuccess,
-} from '../../src/memory/tcp-frame-codec.ts';
+} from '../../src/cluster/simulation/tcp-frame-codec.ts';
 
 const HASH = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);

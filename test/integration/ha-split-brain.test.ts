@@ -39,15 +39,15 @@ import {
   type MwhaLeaderLease,
   type MwhaProjectionState,
   type MwhaWriterEvent,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   HA_CLUSTER_VERIFICATION_NOTE,
   HaCluster,
   type HaClusterOptions,
   type HaNode,
-} from '../../src/memory/ha-cluster.ts';
-import { TcpReplicaClient } from '../../src/memory/tcp-transport.ts';
-import type { MultiWriterSlotState } from '../../src/memory/multi-writer.ts';
+} from '../../src/cluster/simulation/ha-cluster.ts';
+import { TcpReplicaClient } from '../../src/cluster/simulation/tcp-transport.ts';
+import type { MultiWriterSlotState } from '../../src/cluster/simulation/multi-writer.ts';
 
 const HASH_A = 'a'.repeat(64);
 const WRITER_ID = 'writer-1';

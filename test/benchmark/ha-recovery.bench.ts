@@ -10,7 +10,7 @@ import {
 import {
   HA_CLUSTER_VERIFICATION_NOTE,
   HA_CLUSTER_VERIFICATION_SCOPE,
-} from '../../src/memory/ha-cluster.ts';
+} from '../../src/cluster/simulation/ha-cluster.ts';
 
 /**
  * T-141 / HA-09 recovery benchmark gate.

@@ -1,6 +1,6 @@
 /**
  * T-151 / QF-02 complete input x state x error matrix for
- * `src/memory/leader-state.ts`.
+ * `src/cluster/simulation/leader-state.ts`.
  *
  * Every case asserts an observable result: a returned topology/voter list, a
  * thrown `HaProtocolError` code and message fragment, or an ordering sign.
@@ -43,8 +43,8 @@ import {
   type MwhaEventIdentity,
   type MwhaLeaderLease,
   type MwhaMember,
-} from '../../src/memory/ha-protocol.ts';
-import type { LeaderLeaseCommitRecord, VoterRpc } from '../../src/memory/leader-lease.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
+import type { LeaderLeaseCommitRecord, VoterRpc } from '../../src/cluster/simulation/leader-lease.ts';
 import {
   assertSingleLeader,
   compareCommitRecords,
@@ -55,7 +55,7 @@ import {
   positiveInt,
   validateTopology,
   validateVoters,
-} from '../../src/memory/leader-state.ts';
+} from '../../src/cluster/simulation/leader-state.ts';
 
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);

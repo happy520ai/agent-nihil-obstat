@@ -13,7 +13,7 @@ import {
   type MwhaEventIdentity,
   type MwhaLeaderLease,
   type MwhaWriterEvent,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import { ledgerEventSchema, type LedgerEvent } from '../../src/ledger/event.ts';
 import {
   MultiWriterLog,
@@ -21,7 +21,7 @@ import {
   projectMultiWriterState,
   type MultiWriterEntryRecord,
   type MultiWriterProjection,
-} from '../../src/memory/multi-writer.ts';
+} from '../../src/cluster/simulation/multi-writer.ts';
 
 /**
  * T-135 unit tests: multi-writer envelope binding, duplicate/reorder

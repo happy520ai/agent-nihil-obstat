@@ -501,5 +501,5 @@ export function toolCatalogForProfile(profile: 'personal' | 'full'): typeof tool
   return toolCatalog.map((tool) => ({ ...tool, summary: personalToolSummaries[tool.name] })) as unknown as typeof toolCatalog;
 }
 
-export const cliCommands = ['init', 'doctor', 'doctor clients', 'doctor client', 'clients plan', 'clients install', 'clients restore', 'rebuild', 'migrate', 'takeover', 'baseline', 'attest', 'release approve', 'sync', 'ui', 'export', 'connect'] as const;
-export const humanOnlyCommands = ['baseline approve', 'attest', 'release approve', 'sync'] as const;
+export const cliCommands = ['init', 'doctor', 'doctor clients', 'doctor client', 'clients plan', 'clients install', 'clients restore', 'rebuild', 'migrate', 'takeover', 'baseline', 'ui', 'export', 'connect'] as const;
+export const humanOnlyCommands = ['baseline approve'] as const;

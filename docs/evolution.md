@@ -32,10 +32,10 @@ node --test test/integration/evolution-host-shadow.test.ts test/integration/evol
 
 ### 持续运行的宿主接口
 
-默认 `ano` 服务没有观察器。受信宿主可在 `npm run build` 后从 `dist/index.js` 导入下列入口。`root` 必须绑定授权项目；`directory` 是预先建好的、独立于项目树的空私有目录，每个项目和租户独占。POSIX 权限 0700；Windows 由宿主确认独占 ACL。`key` 是外部密钥服务提供的 32 字节随机值，`tenantDigest` 是受信租户标识的摘要。不得从 MCP 参数、工作区配置或聊天内容获取它们，也不要把密钥写入命令行、报告或源码。
+默认 `ano` 服务没有观察器。受信宿主可在 `npm run build` 后从 `agent-nihil-obstat/experimental`（源码构建为 `dist/experimental.js`）导入下列入口。`root` 必须绑定授权项目；`directory` 是预先建好的、独立于项目树的空私有目录，每个项目和租户独占。POSIX 权限 0700；Windows 由宿主确认独占 ACL。`key` 是外部密钥服务提供的 32 字节随机值，`tenantDigest` 是受信租户标识的摘要。不得从 MCP 参数、工作区配置或聊天内容获取它们，也不要把密钥写入命令行、报告或源码。
 
 ```ts
-import { RepositoryShadow, connectMcpServer } from './dist/index.js';
+import { RepositoryShadow, connectMcpServer } from 'agent-nihil-obstat/experimental';
 
 // 只在首次显式初始化时使用 create；之后用 open 并校验外部保存的 expectedHead。
 const shadow = await RepositoryShadow.attach({ root, directory, tenantDigest, key }, 'create');

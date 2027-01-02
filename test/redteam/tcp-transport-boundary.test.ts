@@ -28,7 +28,7 @@ import net from 'node:net';
 import test, { type TestContext } from 'node:test';
 import {
   MWHA_PROTOCOL_SCHEMA_VERSION,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import type { AnchorProbeSnapshot } from '../../src/memory/probe-contract.ts';
 import type { ProbeCandidate } from '../../src/memory/probe.ts';
 import type { DistributedNodeResponse } from '../../src/memory/distributed-probe.ts';
@@ -47,8 +47,8 @@ import {
   type TcpReplicaServerOptions,
   type TcpReplicaService,
   type TcpReplicaStatusView,
-} from '../../src/memory/tcp-transport.ts';
-import { authorizeReplica, createDefaultClusterPolicy } from '../../src/memory/cluster-policy.ts';
+} from '../../src/cluster/simulation/tcp-transport.ts';
+import { authorizeReplica, createDefaultClusterPolicy } from '../../src/cluster/simulation/cluster-policy.ts';
 
 // Runtime-only test credential: never persisted, logged or printed.
 const SECRET = randomBytes(32).toString('hex');

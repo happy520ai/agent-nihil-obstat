@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import packageManifest from '../../package.json' with { type: 'json' };
-import { assertTlsTransportConfig, TcpTransportError, verifyBearerToken } from '../../src/memory/tcp-transport.ts';
+import { assertTlsTransportConfig, HttpTransportConfigError, verifyBearerToken } from '../../src/surface/http-auth.ts';
 import { startAnoHttpServer, type HttpMcpServerHandle } from '../../src/surface/http-server.ts';
 
 const tempDirs: string[] = [];
@@ -39,7 +39,7 @@ describe('S4-02 TLS/Token auth & optional MCP-over-HTTP/SSE server', () => {
     assert.doesNotThrow(() => assertTlsTransportConfig({ requireTls: true, tls: { key: 'k', cert: 'c' } }));
     assert.throws(
       () => assertTlsTransportConfig({ requireTls: true }),
-      (err: unknown) => err instanceof TcpTransportError && err.code === 'TLS_CONFIG_INVALID',
+      (err: unknown) => err instanceof HttpTransportConfigError && err.code === 'TLS_CONFIG_INVALID',
     );
   });
 

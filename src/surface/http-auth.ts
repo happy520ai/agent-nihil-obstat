@@ -1,0 +1,41 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
+/** The HTTP server was asked for TLS without usable key material. */
+export class HttpTransportConfigError extends Error {
+  readonly code = 'TLS_CONFIG_INVALID';
+
+  constructor(message: string) {
+    super(`[TLS_CONFIG_INVALID] ${message}`);
+    this.name = 'HttpTransportConfigError';
+  }
+}
+
+/** Constant-time Bearer token check (hashed to fixed 32-byte digests first). */
+export function verifyBearerToken(headerValue: string | undefined, expectedToken: string): boolean {
+  if (typeof headerValue !== 'string' || !expectedToken) return false;
+  const match = /^Bearer\s+(.+)$/iu.exec(headerValue.trim());
+  if (!match) return false;
+  const suppliedHash = createHash('sha256').update(match[1]!).digest();
+  const expectedHash = createHash('sha256').update(expectedToken).digest();
+  return timingSafeEqual(suppliedHash, expectedHash);
+}
+
+export interface TlsTransportPolicyInput {
+  readonly requireTls?: boolean;
+  readonly tls?: {
+    readonly key?: string | Buffer;
+    readonly cert?: string | Buffer;
+    readonly ca?: string | Buffer;
+  };
+}
+
+/** Fail-closed validation for TLS server/client transport configuration. */
+export function assertTlsTransportConfig(options: TlsTransportPolicyInput): void {
+  if (options.requireTls === true) {
+    const key = options.tls?.key;
+    const cert = options.tls?.cert;
+    if (!key || !cert || key.length === 0 || cert.length === 0) {
+      throw new HttpTransportConfigError('requireTls=true requires non-empty tls.key and tls.cert');
+    }
+  }
+}

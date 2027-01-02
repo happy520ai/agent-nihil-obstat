@@ -31,7 +31,11 @@ const STRICT_ENV = 'M18_COVERAGE_STRICT_MANIFEST';
 const KNOWN_ABSENCES = new Map([
   ['src/index.ts', {
     category: 'barrel',
-    reason: 'package-root public re-export barrel; exercised indirectly through surface/connect call sites, no dedicated direct-import test in the baseline run',
+    reason: 'stable package entry; re-exports names that are individually tested',
+  }],
+  ['src/experimental.ts', {
+    category: 'barrel',
+    reason: 'public re-export barrel; exercised indirectly through surface/connect call sites, no dedicated direct-import test in the baseline run',
   }],
   ['src/memory/index.ts', {
     category: 'barrel',

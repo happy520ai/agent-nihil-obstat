@@ -4,12 +4,12 @@ import {
   anchorProbeRequestSchema,
   type AnchorProbeClusterMetadata,
   type AnchorProbeSnapshot,
-} from './probe-contract.ts';
+} from '../../memory/probe-contract.ts';
 import {
   distributedReplicaStates,
   type DistributedNodeResponse,
   type DistributedReplicaState,
-} from './distributed-probe.ts';
+} from '../../memory/distributed-probe.ts';
 import { ReplicaStore } from './replica.ts';
 import {
   committedEnvelopeIssue,

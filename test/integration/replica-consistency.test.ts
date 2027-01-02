@@ -14,8 +14,8 @@ import {
 } from '../../src/memory/probe-contract.ts';
 import { ProjectedProbeStore, type ProbeStore } from '../../src/memory/probe-store.ts';
 import type { ProbeCandidate, ProbeEdge, ProbeEntryQuery } from '../../src/memory/probe.ts';
-import { committedEnvelopeFromEvent, exportCommittedEvents } from '../../src/memory/replication.ts';
-import { ReplicaStore } from '../../src/memory/replica.ts';
+import { committedEnvelopeFromEvent, exportCommittedEvents } from '../../src/cluster/simulation/replication.ts';
+import { ReplicaStore } from '../../src/cluster/simulation/replica.ts';
 import { distributedProbe } from '../../src/memory/distributed-probe.ts';
 import {
   assertExecutableContext,

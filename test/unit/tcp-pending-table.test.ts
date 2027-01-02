@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TcpClientPendingTable } from '../../src/memory/tcp-connection.ts';
-import { TcpTransportError } from '../../src/memory/tcp-frame-codec.ts';
+import { TcpClientPendingTable } from '../../src/cluster/simulation/tcp-connection.ts';
+import { TcpTransportError } from '../../src/cluster/simulation/tcp-frame-codec.ts';
 
 function timeoutError(): TcpTransportError {
   return new TcpTransportError('TCP_REQUEST_TIMEOUT', 'test budget exceeded');

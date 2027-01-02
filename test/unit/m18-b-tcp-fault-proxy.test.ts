@@ -1,5 +1,5 @@
 /**
- * T-153 shard B: reachable branches of `src/memory/tcp-fault-proxy.ts`.
+ * T-153 shard B: reachable branches of `src/cluster/simulation/tcp-fault-proxy.ts`.
  *
  * The existing integration suite exercises fault injection over live sockets.
  * This file targets what that suite does not reach:
@@ -19,7 +19,7 @@ import {
   TCP_FAULT_PROXY_MAX_QUEUED_FRAMES,
   TcpFaultProxy,
   type TcpFaultProxyOptions,
-} from '../../src/memory/tcp-fault-proxy.ts';
+} from '../../src/cluster/simulation/tcp-fault-proxy.ts';
 
 const LOCALHOST = '127.0.0.1';
 

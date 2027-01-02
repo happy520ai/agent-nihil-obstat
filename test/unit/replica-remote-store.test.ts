@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { AnchorProbeClusterMetadata, AnchorProbeSnapshot } from '../../src/memory/probe-contract.ts';
 import type { ProbeCandidate, ProbeEdge } from '../../src/memory/probe.ts';
 import { ProbeStoreCacheError, probeSnapshotIdentity } from '../../src/memory/probe-store.ts';
-import { RemoteReplicaStore } from '../../src/memory/replica-transport.ts';
+import { RemoteReplicaStore } from '../../src/cluster/simulation/replica-transport.ts';
 
 /**
  * T-144 / CV-02: RemoteReplicaStore read adapter.

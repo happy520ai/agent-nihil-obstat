@@ -13,7 +13,7 @@ import { withFileLock } from '../../src/core/lock.ts';
  * Ledger concurrency worker (ledger-concurrency-performance fixture).
  *
  * One OS child process per concurrent writer, following the repo's established
- * worker convention (src/memory/replica-worker.ts driven by
+ * worker convention (src/cluster/simulation/replica-worker.ts driven by
  * test/integration/replica-process.test.ts): JSON-lines protocol over
  * stdin/stdout, `process.execPath` + this file as argv, bounded stderr, and an
  * explicit shutdown so a live SQLite handle never leaks on Windows.

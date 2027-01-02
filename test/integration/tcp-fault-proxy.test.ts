@@ -23,7 +23,7 @@ import test, { type TestContext } from 'node:test';
 import {
   MWHA_FAULT_INJECTION_SCOPE_NOTE,
   mwhaFaultKinds,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   ANCHOR_PROBE_REQUEST_SCHEMA_VERSION,
   type AnchorProbeSnapshot,
@@ -36,7 +36,7 @@ import {
   TCP_FAULT_PROXY_UNVERIFIED_BOUNDARIES,
   TcpFaultProxy,
   type TcpFaultRule,
-} from '../../src/memory/tcp-fault-proxy.ts';
+} from '../../src/cluster/simulation/tcp-fault-proxy.ts';
 import {
   encodeTcpReplicaFrame,
   TcpReplicaClient,
@@ -44,7 +44,7 @@ import {
   TCP_REPLICA_MAX_FRAME_BYTES,
   type TcpReplicaService,
   type TcpReplicaStatusView,
-} from '../../src/memory/tcp-transport.ts';
+} from '../../src/cluster/simulation/tcp-transport.ts';
 
 // Runtime-only test credential: never persisted, logged or printed.
 const SECRET = randomBytes(32).toString('hex');

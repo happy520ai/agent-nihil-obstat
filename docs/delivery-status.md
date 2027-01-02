@@ -189,11 +189,11 @@ M15 目标：单主写入 + ≥2 独立本地只读副本，把已提交事件�
 |---|---|---|---|---|
 | T-123 / DC-01 | 固定单主写入、副本复制与一致性协议 | done | `docs/adr/ADR-011-distributed-probe.md`、`docs/distributed-probe.md` | `.pm/quality-runs/quality-20261124-070212-069-0000.json` |
 | T-124 / DC-02 | 扩展集群快照、提交点与证据元数据 | done | `src/memory/probe-contract.ts`、`probe-manifest.ts`、`probe-store.ts` + 2 单测 | `.pm/quality-runs/quality-20261124-072108-773-0000.json` |
-| T-125 / DC-03 | 已提交事件复制与只读副本重建 | done | `src/memory/replica.ts`、`replication.ts` + 2 单测/集成 | `.pm/quality-runs/quality-20261124-082038-150-0000.json` |
+| T-125 / DC-03 | 已提交事件复制与只读副本重建 | done | `src/cluster/simulation/replica.ts`、`replication.ts` + 2 单测/集成 | `.pm/quality-runs/quality-20261124-082038-150-0000.json` |
 | T-126 / DC-04 | 异步并行探针协调器与本地降级 | done | `src/memory/distributed-probe.ts` + 单测 | `.pm/quality-runs/quality-20261124-085711-935-0000.json` |
-| T-127 / DC-05 | 真实本地多进程副本传输与生命周期 | done | `src/memory/replica-worker.ts`、`replica-transport.ts`、`test/integration/replica-process.test.ts` | `.pm/quality-runs/quality-20261124-100253-875-0000.json` |
+| T-127 / DC-05 | 真实本地多进程副本传输与生命周期 | done | `src/cluster/simulation/replica-worker.ts`、`replica-transport.ts`、`test/integration/replica-process.test.ts` | `.pm/quality-runs/quality-20261124-100253-875-0000.json` |
 | T-128 / DC-06 | 一致性判定与主写/本地复核门 | done | `src/memory/cluster-consistency.ts`、`context-verify.ts`、`consumer.ts` + 3 单测 | 同上合并报告 |
-| T-129 / DC-07 | 集群授权、隐私过滤与副本撤销策略 | done | `src/memory/cluster-policy.ts`、`test/unit/cluster-policy.test.ts`、`test/redteam/distributed-probe-boundary.test.ts` | 同上合并报告 |
+| T-129 / DC-07 | 集群授权、隐私过滤与副本撤销策略 | done | `src/cluster/simulation/cluster-policy.ts`、`test/unit/cluster-policy.test.ts`、`test/redteam/distributed-probe-boundary.test.ts` | 同上合并报告 |
 | T-130 / DC-08 | 集群故障、分区、乱序与缓存投毒红队 | done | `test/integration/replica-chaos.test.ts`、`test/redteam/distributed-probe-boundary.test.ts` | `.pm/quality-runs/quality-20261124-103210-544-0000.json` |
 | T-131 / DC-09 | 同语义性能、召回与尾延迟对照 | done | `scripts/benchmark-distributed-probe.ts`、`test/benchmark/distributed-probe.bench.ts`、`docs/evidence/distributed-probe-benchmark.md` | `.pm/quality-runs/quality-20261124-110653-688-0000.json` |
 | T-132 / DC-10 | M15 最终质量、使用文档与能力边界验收 | 本任务（仅改 4 个文档，待主控验收） | `README.md`、`docs/distributed-probe.md`、`docs/limitations.md`、`docs/delivery-status.md` | 待终矩阵 |
@@ -234,13 +234,13 @@ M16 目标：把多主提交所需的 quorum、事件身份、`(term, leader_id,
 
 | 任务 | 标题 | 状态 | 证据文件 | 质量报告 |
 |---|---|---|---|---|
-| T-133 / HA-01 | 固定多主提交、epoch/fencing 与脑裂安全协议 | done | `src/memory/ha-protocol.ts`、`test/unit/ha-protocol.test.ts`、`docs/adr/ADR-012-multi-writer-ha.md`、`docs/multi-writer-ha.md` | `.pm/quality-runs/quality-20261124-121117-021-0000.json` |
-| T-134 / HA-02 | 实现认证真实 TCP 副本传输与安全监听 | done | `src/memory/tcp-transport.ts`、`test/integration/tcp-transport.test.ts`、`test/redteam/tcp-transport-boundary.test.ts` | `.pm/quality-runs/quality-20261124-124906-376-0000.json` |
-| T-135 / HA-03 | 实现多主事件信封、分叉合并与确定性裁决 | done | `src/memory/multi-writer.ts`、`test/unit/multi-writer.test.ts`、`test/integration/multi-writer-fork.test.ts` | `.pm/quality-runs/quality-20261124-124906-376-0000.json`（合并报告） |
-| T-136 / HA-04 | 实现多数派 leader 租约、故障切换与旧主隔离 | done | `src/memory/leader-lease.ts`、`test/unit/leader-lease.test.ts`、`test/integration/leader-lease.test.ts` | `.pm/quality-runs/quality-20261125-011303-399-0000.json` |
-| T-137 / HA-05 | 实现逻辑时钟、时钟偏差与回拨防护 | done | `src/memory/logical-clock.ts`、`test/unit/logical-clock.test.ts`、`test/integration/logical-clock-replay.test.ts` | `.pm/quality-runs/quality-20261125-013652-293-0000.json` |
-| T-138 / HA-06 | 实现真实 TCP 故障代理与网络异常注入 | done | `src/memory/tcp-fault-proxy.ts`、`test/integration/tcp-fault-proxy.test.ts` | `.pm/quality-runs/quality-20261125-011303-399-0000.json`（合并报告） |
-| T-139 / HA-07 | 验证脑裂、多数派隔离与旧主写拒绝 | done | `src/memory/ha-cluster.ts`、`test/integration/ha-split-brain.test.ts`、`test/redteam/ha-split-brain-boundary.test.ts` | `.pm/quality-runs/quality-20261125-032915-648-0000.json` |
+| T-133 / HA-01 | 固定多主提交、epoch/fencing 与脑裂安全协议 | done | `src/cluster/simulation/ha-protocol.ts`、`test/unit/ha-protocol.test.ts`、`docs/adr/ADR-012-multi-writer-ha.md`、`docs/multi-writer-ha.md` | `.pm/quality-runs/quality-20261124-121117-021-0000.json` |
+| T-134 / HA-02 | 实现认证真实 TCP 副本传输与安全监听 | done | `src/cluster/simulation/tcp-transport.ts`、`test/integration/tcp-transport.test.ts`、`test/redteam/tcp-transport-boundary.test.ts` | `.pm/quality-runs/quality-20261124-124906-376-0000.json` |
+| T-135 / HA-03 | 实现多主事件信封、分叉合并与确定性裁决 | done | `src/cluster/simulation/multi-writer.ts`、`test/unit/multi-writer.test.ts`、`test/integration/multi-writer-fork.test.ts` | `.pm/quality-runs/quality-20261124-124906-376-0000.json`（合并报告） |
+| T-136 / HA-04 | 实现多数派 leader 租约、故障切换与旧主隔离 | done | `src/cluster/simulation/leader-lease.ts`、`test/unit/leader-lease.test.ts`、`test/integration/leader-lease.test.ts` | `.pm/quality-runs/quality-20261125-011303-399-0000.json` |
+| T-137 / HA-05 | 实现逻辑时钟、时钟偏差与回拨防护 | done | `src/cluster/simulation/logical-clock.ts`、`test/unit/logical-clock.test.ts`、`test/integration/logical-clock-replay.test.ts` | `.pm/quality-runs/quality-20261125-013652-293-0000.json` |
+| T-138 / HA-06 | 实现真实 TCP 故障代理与网络异常注入 | done | `src/cluster/simulation/tcp-fault-proxy.ts`、`test/integration/tcp-fault-proxy.test.ts` | `.pm/quality-runs/quality-20261125-011303-399-0000.json`（合并报告） |
+| T-139 / HA-07 | 验证脑裂、多数派隔离与旧主写拒绝 | done | `src/cluster/simulation/ha-cluster.ts`、`test/integration/ha-split-brain.test.ts`、`test/redteam/ha-split-brain-boundary.test.ts` | `.pm/quality-runs/quality-20261125-032915-648-0000.json` |
 | T-140 / HA-08 | 验证时钟回拨、偏差与逻辑排序恢复 | done | `test/harness/ha-clock.ts`、`test/integration/ha-clock-injection.test.ts`、`test/redteam/ha-clock-boundary.test.ts` | `.pm/quality-runs/quality-20261125-032915-648-0000.json`（合并报告） |
 | T-141 / HA-09 | 本地高可用、RTO/RPO 与恢复压力验收 | done | `scripts/benchmark-ha-recovery.ts`、`test/benchmark/ha-recovery.bench.ts`、`docs/evidence/ha-recovery-benchmark.md` | `.pm/quality-runs/quality-20261125-035939-632-0000.json` |
 | T-142 / HA-10 | M16 最终质量、文档与真实边界交付 | 本任务（仅改 4 个文档，待主控验收） | `README.md`、`docs/multi-writer-ha.md`、`docs/limitations.md`、`docs/delivery-status.md` | 待终矩阵 |
@@ -309,11 +309,11 @@ M17 目标：把全仓 `src/` 覆盖率恢复到行≥95.37 / 分支≥83.54 / �
 | 任务 | 标题 | 状态 | 验收报告（SHA-256） | 主要文件 |
 |---|---|---|---|---|
 | T-143 / CV-01 | 建立逐文件未覆盖分支基线与补测契约 | done | `.pm/quality-runs/quality-20261125-051743-607-0000.json`（`89c4416b…`） | `docs/evidence/m17-coverage-baseline.md`、`.json` |
-| T-144 / CV-02 | 补齐 replica-transport 与 replica-worker 异常分支 | done | `.pm/quality-runs/quality-20261125-062222-578-0000.json`（`4559bf98…`，合并报告） | `test/integration/replica-transport-faults.test.ts`、`test/unit/replica-worker-protocol.test.ts`、`test/unit/replica-remote-store.test.ts`、`test/integration/replica-process.test.ts`、`src/memory/replica-transport.ts` |
+| T-144 / CV-02 | 补齐 replica-transport 与 replica-worker 异常分支 | done | `.pm/quality-runs/quality-20261125-062222-578-0000.json`（`4559bf98…`，合并报告） | `test/integration/replica-transport-faults.test.ts`、`test/unit/replica-worker-protocol.test.ts`、`test/unit/replica-remote-store.test.ts`、`test/integration/replica-process.test.ts`、`src/cluster/simulation/replica-transport.ts` |
 | T-145 / CV-03 | 补齐 TCP/TLS/帧与连接生命周期异常分支 | done | 同上（合并报告 `4559bf98…`） | `test/unit/tcp-frame-codec.test.ts`、`test/integration/tcp-connection-lifecycle.test.ts`、`test/integration/tcp-transport.test.ts`、`test/redteam/tcp-transport-boundary.test.ts` |
 | T-146 / CV-04 | 补齐 leader、HA 与异步探针状态机异常分支 | done | 同上（合并报告 `4559bf98…`） | `test/unit/leader-lease.test.ts`、`test/unit/leader-lease-faults.test.ts`、`test/integration/leader-lease.test.ts`、`test/unit/ha-cluster-sync.test.ts`、`test/integration/ha-split-brain.test.ts`、`test/redteam/ha-split-brain-boundary.test.ts`、`test/unit/distributed-probe.test.ts`、`test/redteam/distributed-probe-boundary.test.ts` |
-| T-147 / CV-05 | 在行为测试保护下拆分协议大模块 | done | `.pm/quality-runs/quality-20261125-065047-640-0000.json`（`1ff772b1…`） | `src/memory/tcp-frame-codec.ts`、`tcp-connection.ts`、`leader-state.ts`、`probe-merge.ts`（+原三模块 re-export） |
-| T-148 / CV-06 | 覆盖红队、重复运行与资源泄漏稳定性验收 | done | `.pm/quality-runs/quality-20261125-081803-573-0000.json`（`3cbdda67…`） | `test/redteam/m17-stability.test.ts`、`docs/evidence/m17-stability-runs.md`、`src/memory/replica-transport.ts`、`src/memory/leader-lease.ts` |
+| T-147 / CV-05 | 在行为测试保护下拆分协议大模块 | done | `.pm/quality-runs/quality-20261125-065047-640-0000.json`（`1ff772b1…`） | `src/cluster/simulation/tcp-frame-codec.ts`、`tcp-connection.ts`、`leader-state.ts`、`probe-merge.ts`（+原三模块 re-export） |
+| T-148 / CV-06 | 覆盖红队、重复运行与资源泄漏稳定性验收 | done | `.pm/quality-runs/quality-20261125-081803-573-0000.json`（`3cbdda67…`） | `test/redteam/m17-stability.test.ts`、`docs/evidence/m17-stability-runs.md`、`src/cluster/simulation/replica-transport.ts`、`src/cluster/simulation/leader-lease.ts` |
 | T-149 / CV-07 | 全仓覆盖恢复、最终质量与交付验收 | 本任务（仅改文档，待主控终矩阵） | 待终矩阵（本节不预填文件名/哈希） | `README.md`、`docs/delivery-status.md`、`docs/evidence/m17-coverage-final.md` |
 
 - CV-02/03/04 共用同一份合并质量报告；六个实现任务报告均 `ok=true`、`source.stable=true`，只覆盖各自时点源码，不等于终矩阵。
@@ -401,7 +401,7 @@ M18 收口后的维护轮次只处理分布式探针资源正确性，不新建�
 |---|---|---|
 | T-157 / MNT-01 | `src/memory/probe-scheduler.ts`；`distributed-probe.ts` 增加在途上限、有界队列与 COMMITTED/QUORUM 提前冻结 | 定向 56/56；调度器 262/262 行、44/44 分支、21/21 函数；迟到结果 `LATE_DISCARDED` 不进入证据；低提交点/AS_OF 仍完整 gather |
 | T-158 / MNT-02 | worker `cancel` 协议、IPC 取消帧、TCP 认证 cancel 帧、服务端 in-flight AbortController、迟到成功抑制 | 新增取消测试 4/4、worker 协议 14/14、pending table 4/4；TCP/副本回归 145/145；受控终止仅在无其他在途请求时发生 |
-| T-159 / MNT-03 | `src/memory/resource-lifecycle.ts`、服务端水位、可选 `installProcessCleanup` | 单元 8/8、集成 4/4；正常/取消/崩溃/重复 close 后四项水位归零；`resources_released` 与集群关闭解耦 |
+| T-159 / MNT-03 | `src/cluster/simulation/resource-lifecycle.ts`、服务端水位、可选 `installProcessCleanup` | 单元 8/8、集成 4/4；正常/取消/崩溃/重复 close 后四项水位归零；`resources_released` 与集群关闭解耦 |
 | T-160 / MNT-04 | `scripts/benchmark-probe-lifecycle.ts`、`docs/evidence/probe-lifecycle-benchmark.md`、本节与 distributed-probe/limitations/CHANGELOG 更新 | 同语义两臂 evidence 一致；慢尾 P50 203.78→15.76ms；上限臂 global/per-node peak=2/1；全量矩阵与 build/check-docs 见 `.pm/` 最新报告 |
 
 边界：性能数字来自单进程内存 store（Windows 定时器粒度约 15.6ms），不是跨机 RTT、生产 SLA 或容量承诺；并发上限以吞吐换有界负载；Windows 上 `process.kill(pid,'SIGTERM')` 不触发 JS 处理器，因此信号驱动清理只在可测 seam 上验证，不能宣称 Windows 真信号清理已实现；取消与清理均限于本地 IPC/TCP，不跨机。

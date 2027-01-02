@@ -11,7 +11,7 @@ import {
   ReplicaTransportError,
   type ReplicaHandle,
   type ReplicaStartOptions,
-} from '../../src/memory/replica-transport.ts';
+} from '../../src/cluster/simulation/replica-transport.ts';
 
 /**
  * T-144 / CV-02: parent-side transport fault injection.

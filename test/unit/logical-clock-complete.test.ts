@@ -1,6 +1,6 @@
 /**
  * T-151 / QF-02 complete input x state x error matrix for
- * `src/memory/logical-clock.ts`.
+ * `src/cluster/simulation/logical-clock.ts`.
  *
  * Scope notes:
  * - every assertion is about an observable result (snapshot value, thrown
@@ -22,7 +22,7 @@ import {
   HaProtocolError,
   MWHA_CLOCK_DEFAULT_POLICY,
   type MwhaEventIdentity,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   LOGICAL_CLOCK_MAX_DIAGNOSTICS,
   LOGICAL_CLOCK_SCHEMA_VERSION,
@@ -34,8 +34,8 @@ import {
   versionOf,
   type LogicalClockSnapshot,
   type ReplayableEntry,
-} from '../../src/memory/logical-clock.ts';
-import type { MultiWriterEntryRecord } from '../../src/memory/multi-writer.ts';
+} from '../../src/cluster/simulation/logical-clock.ts';
+import type { MultiWriterEntryRecord } from '../../src/cluster/simulation/multi-writer.ts';
 
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);

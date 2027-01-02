@@ -17,19 +17,19 @@ import {
   type AnchorProbeRequest,
   type AnchorProbeSnapshot,
 } from '../../src/memory/probe-contract.ts';
-import { ReplicaStore } from '../../src/memory/replica.ts';
+import { ReplicaStore } from '../../src/cluster/simulation/replica.ts';
 import {
   committedEnvelopeFromEvent,
   exportCommittedEvents,
   type CommittedEventEnvelope,
-} from '../../src/memory/replication.ts';
+} from '../../src/cluster/simulation/replication.ts';
 import {
   ChildProcessReplicaTransport,
   REPLICA_TRANSPORT_KINDS,
   ReplicaTransportError,
   REPLICA_WORKER_MAX_MESSAGE_BYTES,
   type ReplicaHandle,
-} from '../../src/memory/replica-transport.ts';
+} from '../../src/cluster/simulation/replica-transport.ts';
 
 /**
  * T-127 (DC-05) integration: real OS child processes carry independent read-only
@@ -48,9 +48,9 @@ const PROCESS_TEST_TIMEOUT_MS = 60_000;
 const HASH_B = 'b'.repeat(64);
 const HASH_C = 'c'.repeat(64);
 const AT = '2026-11-21T00:00:00.000Z';
-const WORKER_PATH = fileURLToPath(new URL('../../src/memory/replica-worker.ts', import.meta.url));
-const TRANSPORT_SOURCE = fileURLToPath(new URL('../../src/memory/replica-transport.ts', import.meta.url));
-const WORKER_SOURCE = fileURLToPath(new URL('../../src/memory/replica-worker.ts', import.meta.url));
+const WORKER_PATH = fileURLToPath(new URL('../../src/cluster/simulation/replica-worker.ts', import.meta.url));
+const TRANSPORT_SOURCE = fileURLToPath(new URL('../../src/cluster/simulation/replica-transport.ts', import.meta.url));
+const WORKER_SOURCE = fileURLToPath(new URL('../../src/cluster/simulation/replica-worker.ts', import.meta.url));
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

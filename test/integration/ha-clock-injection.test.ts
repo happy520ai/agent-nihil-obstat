@@ -12,9 +12,9 @@ import {
   MWHA_EVENT_SCHEMA_VERSION,
   type MwhaClusterLogEntry,
   type MwhaWriterEvent,
-} from '../../src/memory/ha-protocol.ts';
-import { assertLogicalOnlyOrdering } from '../../src/memory/logical-clock.ts';
-import { projectMultiWriterState, type MultiWriterEntryRecord } from '../../src/memory/multi-writer.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
+import { assertLogicalOnlyOrdering } from '../../src/cluster/simulation/logical-clock.ts';
+import { projectMultiWriterState, type MultiWriterEntryRecord } from '../../src/cluster/simulation/multi-writer.ts';
 import {
   createHaClockCluster,
   commitHaClockTask,

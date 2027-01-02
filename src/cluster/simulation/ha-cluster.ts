@@ -36,7 +36,7 @@ import {
 } from './multi-writer.ts';
 import { isLoopbackHost } from './tcp-transport.ts';
 import { TcpFaultProxy, type TcpFaultRule } from './tcp-fault-proxy.ts';
-import { ledgerEventSchema } from '../ledger/event.ts';
+import { ledgerEventSchema } from '../../ledger/event.ts';
 import {
   adjudicateNewestBranches,
   errorCodeOf,

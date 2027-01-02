@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { HaProtocolError } from '../../src/memory/ha-protocol.ts';
+import { HaProtocolError } from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   InMemoryFaultController,
   InMemoryVoterRpc,
@@ -10,7 +10,7 @@ import {
   type HeartbeatResponse,
   type VoteResponse,
   type VoterRpcTarget,
-} from '../../src/memory/leader-lease.ts';
+} from '../../src/cluster/simulation/leader-lease.ts';
 
 /**
  * T-136 fault-injection seam tests: the deterministic in-memory mesh must

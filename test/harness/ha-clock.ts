@@ -8,14 +8,14 @@ import {
   MWHA_CLOCK_DEFAULT_POLICY,
   type MwhaClockPolicy,
   type MwhaLeaderLease,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   LogicalClockService,
   type LogicalClockDiagnosticRecord,
   type LogicalClockRemote,
   type LogicalClockSnapshot,
-} from '../../src/memory/logical-clock.ts';
-import { MultiWriterLog } from '../../src/memory/multi-writer.ts';
+} from '../../src/cluster/simulation/logical-clock.ts';
+import { MultiWriterLog } from '../../src/cluster/simulation/multi-writer.ts';
 
 /**
  * T-140 clock-injection harness.

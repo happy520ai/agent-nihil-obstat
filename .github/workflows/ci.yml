@@ -31,6 +31,7 @@ jobs:
       - run: npm run typecheck
       - run: node scripts/check-schema.ts
       - run: npm run check-docs
+      - run: npm run check-layers
       - run: npm run build:all
       - run: npm pack --dry-run
 

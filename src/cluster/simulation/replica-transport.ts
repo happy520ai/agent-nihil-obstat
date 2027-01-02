@@ -8,13 +8,13 @@ import {
   type DistributedNodeResponse,
   type DistributedReplicaNode,
   type DistributedReplicaState,
-} from './distributed-probe.ts';
+} from '../../memory/distributed-probe.ts';
 import {
   anchorProbeClusterMetadataSchema,
   type AnchorProbeClusterMetadata,
   type AnchorProbeRequest,
   type AnchorProbeSnapshot,
-} from './probe-contract.ts';
+} from '../../memory/probe-contract.ts';
 import {
   probeSnapshotIdentity,
   ProbeStoreCacheError,
@@ -23,8 +23,8 @@ import {
   type ProbeSnapshotIdentity,
   type ProbeStatusView,
   type ProbeStore,
-} from './probe-store.ts';
-import type { ProbeCandidate, ProbeEdge, ProbeEntryQuery } from './probe.ts';
+} from '../../memory/probe-store.ts';
+import type { ProbeCandidate, ProbeEdge, ProbeEntryQuery } from '../../memory/probe.ts';
 import {
   REPLICA_WORKER_MAX_MESSAGE_BYTES,
   REPLICA_WORKER_DEFAULT_HEARTBEAT_MS,

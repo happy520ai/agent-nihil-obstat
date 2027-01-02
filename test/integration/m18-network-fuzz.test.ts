@@ -20,14 +20,14 @@
  *
  * Reused production surfaces (no new dependency, no source change):
  * `TcpReplicaServer` / `TcpReplicaClient` / `TcpReplicaFrameDecoder` from
- * `src/memory/tcp-transport.ts` and `TcpFaultProxy` from
- * `src/memory/tcp-fault-proxy.ts`.
+ * `src/cluster/simulation/tcp-transport.ts` and `TcpFaultProxy` from
+ * `src/cluster/simulation/tcp-fault-proxy.ts`.
  */
 
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import test, { type TestContext } from 'node:test';
-import { MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/memory/ha-protocol.ts';
+import { MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/cluster/simulation/ha-protocol.ts';
 import { ANCHOR_PROBE_REQUEST_SCHEMA_VERSION } from '../../src/memory/probe-contract.ts';
 import type { DistributedNodeResponse } from '../../src/memory/distributed-probe.ts';
 import {
@@ -38,8 +38,8 @@ import {
   type TcpReplicaService,
   type TcpReplicaStatusView,
   type TcpReplicaWireMessage,
-} from '../../src/memory/tcp-transport.ts';
-import { TcpFaultProxy, type TcpFaultRule } from '../../src/memory/tcp-fault-proxy.ts';
+} from '../../src/cluster/simulation/tcp-transport.ts';
+import { TcpFaultProxy, type TcpFaultRule } from '../../src/cluster/simulation/tcp-fault-proxy.ts';
 
 // ---------------------------------------------------------------------------
 // Fixed budget and seed

@@ -20,11 +20,11 @@ import {
 import {
   ChildProcessReplicaTransport,
   type ReplicaHandle,
-} from '../src/memory/replica-transport.ts';
+} from '../src/cluster/simulation/replica-transport.ts';
 import {
   committedEnvelopeFromEvent,
   type CommittedEventEnvelope,
-} from '../src/memory/replication.ts';
+} from '../src/cluster/simulation/replication.ts';
 import type { AnchorProbeResponse } from '../src/memory/probe-contract.ts';
 
 import {

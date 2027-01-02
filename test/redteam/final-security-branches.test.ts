@@ -38,14 +38,14 @@ import {
   type MwhaLeaderLease,
   type MwhaProjectionState,
   type MwhaWriterEvent,
-} from '../../src/memory/ha-protocol.ts';
-import { compareDeclarations, assertSingleLeader } from '../../src/memory/leader-state.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
+import { compareDeclarations, assertSingleLeader } from '../../src/cluster/simulation/leader-state.ts';
 import {
   MultiWriterLog,
   projectMultiWriterState,
   type MultiWriterAdjudicationRecord,
   type MultiWriterEntryRecord,
-} from '../../src/memory/multi-writer.ts';
+} from '../../src/cluster/simulation/multi-writer.ts';
 import { injectDistributedConflicts } from '../../src/memory/probe-merge.ts';
 import { judgeConsistency, type ClusterConsistencyExpectations } from '../../src/memory/cluster-consistency.ts';
 import type {
@@ -58,7 +58,7 @@ import type { AnchorProbeResponse, AnchorProbeSnapshot } from '../../src/memory/
 import { anchorProbeResponseSchema } from '../../src/memory/probe-contract.ts';
 import { isSecretPath, shouldFollowLink } from '../../src/core/project-scan.ts';
 import { executeEvidence } from '../../src/gate/evidence.ts';
-import { authorizeReplica, createDefaultClusterPolicy } from '../../src/memory/cluster-policy.ts';
+import { authorizeReplica, createDefaultClusterPolicy } from '../../src/cluster/simulation/cluster-policy.ts';
 import { redactClientConfigEntry } from '../../src/clients/redact.ts';
 import {
   ClientConfigError,
@@ -67,14 +67,14 @@ import {
   assertSafeTargetPath,
   sensitiveConfigPathReason,
 } from '../../src/clients/config.ts';
-import { runReplicaWorker } from '../../src/memory/replica-worker.ts';
-import { ReplicationError } from '../../src/memory/replication.ts';
+import { runReplicaWorker } from '../../src/cluster/simulation/replica-worker.ts';
+import { ReplicationError } from '../../src/cluster/simulation/replication.ts';
 import {
   TcpReplicaClient,
   TcpReplicaServer,
   TcpTransportError,
   type TcpReplicaService,
-} from '../../src/memory/tcp-transport.ts';
+} from '../../src/cluster/simulation/tcp-transport.ts';
 import { verifyTask } from '../../src/gate/verify.ts';
 import { Ledger } from '../../src/ledger/ledger.ts';
 import { GraphStore } from '../../src/structure/store.ts';

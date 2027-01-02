@@ -32,7 +32,7 @@ import {
   ClusterConsistencyError,
   judgeConsistency,
 } from '../../src/memory/cluster-consistency.ts';
-import { HaCluster, type HaProposeInput } from '../../src/memory/ha-cluster.ts';
+import { HaCluster, type HaProposeInput } from '../../src/cluster/simulation/ha-cluster.ts';
 import { canonicalJson, hashEvent } from '../../src/ledger/event.ts';
 import { ProbeManifestStore } from '../../src/memory/probe-manifest.ts';
 import { runConsumer, type ConsumerProbeAdapter } from '../../src/memory/consumer.ts';

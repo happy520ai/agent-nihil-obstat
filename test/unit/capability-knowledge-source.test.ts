@@ -443,10 +443,10 @@ test('fact digest binds every approved field and remains deterministic across ke
 });
 
 test('package barrel exposes the read-through factory and existing lifecycle type remains usable', async () => {
-  const api = await import('../../src/index.ts');
+  const api = await import('../../src/experimental.ts');
   assert.equal(api.createReadThroughKnowledgeSource, createReadThroughKnowledgeSource);
   assert.equal(api.sourceFactDigest, sourceFactDigest);
-  const options: import('../../src/index.ts').AssetLifecycleOptions = {
+  const options: import('../../src/experimental.ts').AssetLifecycleOptions = {
     project_id: 'a'.repeat(64),
     verifier: () => ({ reviewer_id: 'synthetic', authorization_id: 'test', scopes: ['candidate'] }),
   };

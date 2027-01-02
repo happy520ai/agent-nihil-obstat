@@ -14,7 +14,7 @@ import test, { type TestContext } from 'node:test';
 import {
   HaProtocolError,
   mwhaLeaderLeaseSchema,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   HaCluster,
   haSyncItemSchema,
@@ -26,8 +26,8 @@ import {
   HaTcpServer,
   verifyProposalAcks,
   type HaEndpoint,
-} from '../../src/memory/ha-cluster.ts';
-import { TCP_REPLICA_MAX_FRAME_BYTES } from '../../src/memory/tcp-transport.ts';
+} from '../../src/cluster/simulation/ha-cluster.ts';
+import { TCP_REPLICA_MAX_FRAME_BYTES } from '../../src/cluster/simulation/tcp-transport.ts';
 
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);

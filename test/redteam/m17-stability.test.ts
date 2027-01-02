@@ -31,19 +31,19 @@ import { ulid } from '../../src/core/ulid.ts';
 import { readProcessIdentity } from '../../src/core/process-identity.ts';
 import { Ledger } from '../../src/ledger/ledger.ts';
 import { hashEvent, ledgerEventSchema, type LedgerEvent } from '../../src/ledger/event.ts';
-import { exportCommittedEvents } from '../../src/memory/replication.ts';
+import { exportCommittedEvents } from '../../src/cluster/simulation/replication.ts';
 import {
   ChildProcessReplicaTransport,
   ReplicaTransportError,
   type ReplicaHandle,
-} from '../../src/memory/replica-transport.ts';
+} from '../../src/cluster/simulation/replica-transport.ts';
 import {
   HaProtocolError,
   MWHA_PROTOCOL_SCHEMA_VERSION,
   type MwhaLeaderLease,
-} from '../../src/memory/ha-protocol.ts';
-import { HaCluster } from '../../src/memory/ha-cluster.ts';
-import { LeaderLeaseManager } from '../../src/memory/leader-lease.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
+import { HaCluster } from '../../src/cluster/simulation/ha-cluster.ts';
+import { LeaderLeaseManager } from '../../src/cluster/simulation/leader-lease.ts';
 import { distributedProbe } from '../../src/memory/distributed-probe.ts';
 import {
   ANCHOR_PROBE_REQUEST_SCHEMA_VERSION,
@@ -51,7 +51,7 @@ import {
 } from '../../src/memory/probe-contract.ts';
 import type { DistributedNodeResponse } from '../../src/memory/distributed-probe.ts';
 import type { ProbeStore } from '../../src/memory/probe-store.ts';
-import { TcpFaultProxy, type TcpFaultRule } from '../../src/memory/tcp-fault-proxy.ts';
+import { TcpFaultProxy, type TcpFaultRule } from '../../src/cluster/simulation/tcp-fault-proxy.ts';
 import {
   TCP_REPLICA_MAX_FRAME_BYTES,
   TcpReplicaClient,
@@ -60,7 +60,7 @@ import {
   type TcpReplicaServerOptions,
   type TcpReplicaService,
   type TcpReplicaStatusView,
-} from '../../src/memory/tcp-transport.ts';
+} from '../../src/cluster/simulation/tcp-transport.ts';
 
 // ---------------------------------------------------------------------------
 // Bounds and small helpers
