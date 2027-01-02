@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkEdges, checkExceptionMonotonicity, collectEdges, edgesOf, extractKnownExceptions, isForbidden } from '../../scripts/check-layers.ts';
+import { checkEdges, checkExceptionMonotonicity, collectEdges, edgesOf, extractKnownExceptions, isForbidden, readBaseExceptions } from '../../scripts/check-layers.ts';
 
 test('the source tree respects the core, clients and cluster layers', async () => {
   const edges = await collectEdges(fileURLToPath(new URL('../../src/', import.meta.url)));
@@ -18,8 +18,11 @@ test('AST scanner extracts every real import form and ignores comments and strin
     "export * from '../cluster/reexport.ts';",
     "export { a as b } from '../cluster/named-reexport.ts';",
     "const y = await import('../cluster/dynamic.ts');",
+    "const y2 = await import(/* webpackIgnore: true */ '../cluster/commented-dynamic.ts');",
     "type Inline = import('../clients/inline-type.ts').Foo;",
+    "type InlineComment = import(/* type-only */ '../clients/commented-inline-type.ts').Bar;",
     "const w = new URL('../cluster/worker.ts', import.meta.url);",
+    "const w2 = new URL(/* worker */ '../cluster/commented-worker.ts', import.meta.url);",
     "import local from './local.ts';",
     "import fs from 'node:fs';",
     "// import { fake } from '../clients/in-comment.ts';",
@@ -27,11 +30,14 @@ test('AST scanner extracts every real import form and ignores comments and strin
     "const doc = \"import { s } from '../clients/in-string.ts';\";",
     "const tpl = `await import('../cluster/in-template.ts')`;",
   ].join('\n')).sort(), [
+    'gate/a.ts -> clients/commented-inline-type.ts',
     'gate/a.ts -> clients/inline-type.ts',
     'gate/a.ts -> clients/multiline.ts',
     'gate/a.ts -> clients/side-effect.ts',
     'gate/a.ts -> clients/static.ts',
     'gate/a.ts -> clients/types.ts',
+    'gate/a.ts -> cluster/commented-dynamic.ts',
+    'gate/a.ts -> cluster/commented-worker.ts',
     'gate/a.ts -> cluster/dynamic.ts',
     'gate/a.ts -> cluster/named-reexport.ts',
     'gate/a.ts -> cluster/reexport.ts',
@@ -59,4 +65,5 @@ test('optional parts may use the core but never each other, and exceptions can o
     extractKnownExceptions("export const KNOWN_EXCEPTIONS: readonly string[] = ['a -> b', 'c -> d'];"),
     ['a -> b', 'c -> d'],
   );
+  assert.throws(() => readBaseExceptions('refs/heads/does-not-exist-999999'), 'an invalid base ref must fail rather than skipping monotonicity');
 });

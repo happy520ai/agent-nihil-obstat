@@ -25,7 +25,8 @@ export function verifyBearerToken(headerValue: string | undefined, expectedToken
   if (tokenStart === 6 || tokenStart >= headerValue.length) return false;
   for (let i = tokenStart; i < headerValue.length; i += 1) {
     const code = headerValue.charCodeAt(i);
-    if (code <= 0x20 || code === 0x7f) return false;
+    // Reject ASCII/Unicode whitespace and control characters; tokens must be visible ASCII (0x21..0x7e).
+    if (code < 0x21 || code > 0x7e) return false;
   }
   const supplied = headerValue.slice(tokenStart);
   const suppliedHash = createHash('sha256').update(supplied).digest();

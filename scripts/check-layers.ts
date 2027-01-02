@@ -54,7 +54,7 @@ function stringText(node: Node | null | undefined): string | undefined {
 
 function firstArgString(node: Node): string | undefined {
   const args = node.childForFieldName('arguments') ?? node.namedChildren.find((child) => child?.type === 'arguments');
-  return stringText(args?.namedChildren.find((child) => child !== null));
+  return stringText(args?.namedChildren.find((child) => child !== null && child.type !== 'comment'));
 }
 
 function recordSpecifier(file: string, specifier: string | undefined, edges: Set<string>): void {
@@ -90,7 +90,7 @@ export function edgesOf(file: string, source: string): string[] {
       } else if (node.type === 'parenthesized_expression') {
         // Older tree-sitter TypeScript grammars split `import('...').Foo` type
         // references after an `import` token instead of emitting `import_type`.
-        const inner = node.namedChildren.find((child) => child !== null);
+        const inner = node.namedChildren.find((child) => child !== null && child.type !== 'comment');
         const before = source.slice(Math.max(0, node.startIndex - 32), node.startIndex);
         if (inner?.type === 'string' && /\bimport\s*$/u.test(before)) {
           recordSpecifier(file, stringText(inner), edges);
@@ -158,13 +158,13 @@ export async function collectEdges(src: string): Promise<string[]> {
   return edges.flat();
 }
 
-function readBaseExceptions(baseRef: string): string[] | null {
-  let content: string;
-  try {
-    content = execFileSync('git', ['show', `${baseRef}:scripts/check-layers.ts`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  } catch {
-    return null;
-  }
+export function readBaseExceptions(baseRef: string): string[] | null {
+  // Verify the base commit exists first so a bad ref or git failure never gets
+  // misclassified as "the file does not exist on the base branch yet".
+  execFileSync('git', ['rev-parse', '--verify', '--quiet', `${baseRef}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const listed = execFileSync('git', ['ls-tree', '--name-only', baseRef, '--', 'scripts/check-layers.ts'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  if (listed === '') return null;
+  const content = execFileSync('git', ['show', `${baseRef}:scripts/check-layers.ts`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const parsed = extractKnownExceptions(content);
   if (parsed === null) throw new Error(`Could not parse KNOWN_EXCEPTIONS from ${baseRef}:scripts/check-layers.ts`);
   return parsed;

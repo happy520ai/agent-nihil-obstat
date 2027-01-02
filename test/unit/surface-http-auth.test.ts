@@ -37,6 +37,8 @@ describe('S4-02 TLS/Token auth & optional MCP-over-HTTP/SSE server', () => {
     assert.equal(verifyBearerToken(' Bearer secret-token-123456', 'secret-token-123456'), false);
     assert.equal(verifyBearerToken('Bearer secret-token-123456 ', 'secret-token-123456'), false);
     assert.equal(verifyBearerToken('Bearer secret-token-123456\r\n', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('\u00a0Bearer secret-token-123456', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer secret-token-123456\u00a0', 'secret-token-123456'), false);
     assert.equal(verifyBearerToken('Bearer secret token', 'secret token'), false);
     assert.equal(verifyBearerToken('Bearer', 'secret-token-123456'), false);
     assert.equal(verifyBearerToken('Bearer   ', 'secret-token-123456'), false);
