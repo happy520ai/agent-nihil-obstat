@@ -2,6 +2,7 @@
 
 日期：2026-11-24
 状态：提议（T-133 契约冻结；T-134+ 实现前不得宣称任何多主/选举/时钟能力已存在）
+取代说明（2027-01-02）：依据 [ADR-018](ADR-018-production-readiness.md) 与 [ADR-019](ADR-019-raft-consensus.md)，本文中的多主写入与分叉裁决已被自研 Raft 协议取代为 ANO 1.0 正式高可用路径；旧单机模拟代码（`src/cluster/simulation/`）在 S5 验收通过前保持只读冻结，通过后迁入 `experimental/`。
 任务：T-133 / M16（chore/P0）
 输入契约：`.pm/tasks.json`（M16 T-133~T-141 规划）、`AGENTS.md`、`docs/adr/ADR-005-anchorprobe-memory-revision.md`、`docs/adr/ADR-011-distributed-probe.md`、`docs/distributed-probe.md`、`src/memory/probe-contract.ts`、`src/memory/replication.ts`、`src/memory/replica-transport.ts`、`src/memory/cluster-consistency.ts`、`src/memory/cluster-policy.ts`、`src/ledger/event.ts`
 
