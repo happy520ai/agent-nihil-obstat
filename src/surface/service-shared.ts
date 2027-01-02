@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -61,6 +62,19 @@ async function findGitRootUpward(start: string): Promise<string | null> {
   }
 }
 
+function isGitWorkTree(root: string): boolean {
+  try {
+    const output = execFileSync('git', ['-C', root, 'rev-parse', '--is-inside-work-tree'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    return output.trim() === 'true';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * True when a `package.json` exists at or below `root` within the default
  * discovery depth. Used only when no `.pm` exists, where the full
@@ -89,18 +103,30 @@ async function hasPackageJsonWithin(root: string, maxDepth: number): Promise<boo
   return false;
 }
 
+/** Explicit unavailability descriptor for Git repositories without a supported structure graph root. */
+export interface StructureUnavailableReason {
+  readonly code: 'NO_SUPPORTED_STRUCTURE_ROOT';
+  readonly reason: 'no-supported-structure-root';
+  readonly detail: string;
+}
+
 /**
- * Resolve a user-supplied project root to the authoritative PM root.
+ * Resolve a user-supplied project root to the authoritative PM/Git root.
  *
  * ADR-009 §3/§4: the input may be the Git root or a nested Node package
  * (`server/`); the PM root defaults to the Git root and `.ano/`/ledger stay
  * there. Only the source scan roots move into the nested packages. When the
  * project has no `.pm` (native-only surfaces such as track/brief), the resolver
  * falls back to a Git root with a Node package or a regular top-level go.mod.
+ * For valid Git work trees without any supported structure root (e.g. pure
+ * Python or docs-only repositories), tasks/notes/recall still operate on the
+ * Git root while structure consumers receive an explicit `structureUnavailable`
+ * descriptor instead of failing with `No package.json` or pretending empty-ok.
  */
 export interface ExistingProjectContext {
   readonly root: string;
-  readonly scan: ResolvedProjectScan;
+  readonly scan: ResolvedProjectScan | undefined;
+  readonly structureUnavailable?: StructureUnavailableReason;
 }
 
 export async function existingProjectContext(path: string): Promise<ExistingProjectContext> {
@@ -116,18 +142,31 @@ export async function existingProjectContext(path: string): Promise<ExistingProj
   } catch (error) {
     if (error instanceof ProjectScanError && (error.code === 'PM_ROOT_WITHOUT_PM' || error.code === 'NO_NODE_PACKAGE')) {
       const gitRoot = await findGitRootUpward(root);
-      if (gitRoot === null) throw new Error(`A Git work tree is required at ${root}`);
+      if (gitRoot === null || !isGitWorkTree(gitRoot)) throw new Error(`A Git work tree is required at ${root}`);
       if (await hasRootGoModule(gitRoot)) {
         const scan = await resolveProjectScan({ startRoot: gitRoot, allowMissingPmRoot: true });
         return { root: gitRoot, scan };
       }
-      if (error.code === 'NO_NODE_PACKAGE') throw error;
-      if (!await hasPackageJsonWithin(gitRoot, 3)) throw new Error(`No package.json at ${gitRoot}`);
-      const scan = await resolveProjectScan({ startRoot: gitRoot, allowMissingPmRoot: true });
-      return { root: gitRoot, scan };
+      if (error.code === 'PM_ROOT_WITHOUT_PM' && await hasPackageJsonWithin(gitRoot, 3)) {
+        const scan = await resolveProjectScan({ startRoot: gitRoot, allowMissingPmRoot: true });
+        return { root: gitRoot, scan };
+      }
+      return {
+        root: gitRoot,
+        scan: undefined,
+        structureUnavailable: {
+          code: 'NO_SUPPORTED_STRUCTURE_ROOT',
+          reason: 'no-supported-structure-root',
+          detail: `Structure graph is unavailable at ${gitRoot}: no package.json, root go.mod, or explicit source_roots was found. Tasks, notes, and recall continue normally.`,
+        },
+      };
     }
     throw error;
   }
+}
+
+export function unavailableGraphRootResolution(inputRoot: string, projectRoot: string): { inputRoot: string; gitRoot: string; pmRoot: string; sourceRoots: string[] } {
+  return { inputRoot: resolve(inputRoot), gitRoot: projectRoot, pmRoot: projectRoot, sourceRoots: [] };
 }
 
 export async function existingProjectRoot(path: string): Promise<string> {
