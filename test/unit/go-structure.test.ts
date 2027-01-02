@@ -101,6 +101,7 @@ test('Go resolver discovers one root module and keeps external/unresolved import
   assert.equal(context.supported, true);
   assert.deepEqual(context.markers, ['go.mod']);
   assert.deepEqual(resolveGoSpecifier(context, 'example.com/ano/lib'), { status: 'resolved', directory: 'lib' });
+  assert.deepEqual(resolveGoSpecifier(context, 'fmt'), { status: 'stdlib', reason: 'Go standard library package fmt' });
   assert.equal(resolveGoSpecifier(context, 'example.com/external/side').status, 'external');
 
   const output = await buildSnapshot({ root, fingerprint });
@@ -109,13 +110,32 @@ test('Go resolver discovers one root module and keeps external/unresolved import
   const mainEdges = output.snapshot.edges.filter((edge) => edge.from === 'main.go');
   assert.ok(mainEdges.some((edge) => edge.to === 'lib/lib.go' && edge.kind === 'value-confirmed' && edge.provenance === 'resolved'), JSON.stringify(mainEdges));
   assert.ok(mainEdges.some((edge) => edge.to === 'example.com/external/side' && edge.kind === 'unknown'), JSON.stringify(mainEdges));
+  assert.ok(mainEdges.some((edge) => edge.to === 'fmt' && edge.kind === 'unknown'), JSON.stringify(mainEdges));
   assert.ok(mainEdges.some((edge) => edge.to === 'example.com/ano/missing' && edge.kind === 'unknown'), JSON.stringify(mainEdges));
   assert.ok(mainEdges.every((edge) => edge.kind !== 'value-confirmed' || edge.provenance === 'resolved'));
+  const gaps = output.snapshot.caveats.semanticGaps ?? [];
+  assert.equal(gaps.some((gap) => gap.pattern === 'go-import-external'), false, 'stdlib and third-party imports are observed external nodes, not semantic gaps');
+  assert.ok(gaps.some((gap) => gap.pattern === 'go-import-unresolved' && gap.file === 'main.go'), 'unresolved local imports still keep an explicit semantic gap');
   const goModules = new Map<string, GoParsedFile>();
   for (const [path, entry] of Object.entries(output.parsedFiles)) {
     if (isGoParsedFile(entry.parsed)) goModules.set(path, entry.parsed);
   }
   assert.deepEqual(goPackageFiles(goModules, 'lib'), ['lib/lib.go']);
+});
+
+test('Go standard library and third-party imports do not downgrade file analysis', async (t) => {
+  const root = await writeProject(t, {
+    'go.mod': ROOT_MODULE,
+    'main.go': 'package main\n\nimport (\n  "fmt"\n  "example.com/external/side"\n  "example.com/ano/lib"\n)\n\nfunc main() { _ = fmt.Sprint(lib.Value); _ = side.X }\n',
+    'lib/lib.go': 'package lib\n\nconst Value = 1\n',
+  });
+  const output = await buildProject(root);
+  assert.equal(output.report.degraded, false);
+  assert.deepEqual(output.snapshot.caveats.degradedReasons, []);
+  const gaps = output.snapshot.caveats.semanticGaps ?? [];
+  assert.equal(gaps.some((gap) => gap.pattern === 'go-import-external'), false);
+  const analysis = analyzeStructure(output.snapshot);
+  assert.equal(analysis.files.find((row) => row.file === 'main.go')?.classification, 'parsed');
 });
 
 test('Go freshness and content-hash cache invalidate changed .go files', async (t) => {

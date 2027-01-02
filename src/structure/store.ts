@@ -368,10 +368,14 @@ export class GraphStore {
         }
         store.fullContentReverified = fullContentReverified;
         const degradedCaveats = store.graph.caveats.degradedReasons;
-        store.currentFreshness = cacheHit
-          ? { status: 'fresh', stale: 0 }
-          : degradedCaveats.length > 0
-            ? { status: 'degraded', stale: Object.keys(store.graph.files).length, reasons: [...degradedCaveats] }
+        // The manifest proves the cached bytes match the tree, not that the
+        // snapshot itself is healthy. A degraded snapshot must never be
+        // presented as fresh on a metadata cache hit: verify() rebuilds and
+        // would reject it later with an inconsistent pre-check failure.
+        store.currentFreshness = degradedCaveats.length > 0
+          ? { status: 'degraded', stale: Object.keys(store.graph.files).length, reasons: [...degradedCaveats] }
+          : cacheHit
+            ? { status: 'fresh', stale: 0 }
             : { status: 'stale', stale: Object.keys(store.graph.files).length };
       }
     } else {

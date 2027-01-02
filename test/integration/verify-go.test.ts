@@ -117,6 +117,29 @@ test('Go T1 requires an explicit matrix; a local execution alone cannot complete
   await assert.rejects(run(root, 'go-t1-coverage', T1), /Go T1 requires/);
 });
 
+test('verify precheck reports the degraded graph reasons', { skip: SKIP }, async (t) => {
+  const root = await project(SCENARIOS[0].source);
+  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  await write(root, 'go.work', 'go 1.23\n\nuse .\n');
+  const ledger = await Ledger.open(root, { sessionId: 'GO-DEGRADED' });
+  const graph = await GraphStore.open(root);
+  try {
+    await ledger.createTask('T-GO', ['pkg/calc/calc.go']);
+    await ledger.updateTask('T-GO', { status: 'in_progress' });
+    await assert.rejects(
+      verifyTask(root, 'T-GO', {
+        argv: [GO!, 'test', './pkg/calc'],
+        testFiles: ['pkg/calc/calc_test.go'],
+        idemKey: 'degraded-precheck',
+      }, { ledger, graph }, T0),
+      /Graph is degraded before verification: .*go-structure-degraded:go-module-layout:go\.mod:1/,
+    );
+  } finally {
+    ledger.close();
+    graph.close();
+  }
+});
+
 test('CLI accepts a pure Go Git root and reports the two missing native targets', { skip: SKIP }, async (t) => {
   const root = await project(SCENARIOS[0].source);
   t.after(async () => { await rm(root, { recursive: true, force: true }); });

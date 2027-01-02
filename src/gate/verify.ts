@@ -399,7 +399,12 @@ export async function verifyTask(root: string, taskId: string, request: VerifyRe
   await services.graph.build({ ...(scan !== undefined ? { scan } : {}), ...(prepared.goTargetProof !== undefined ? { goTargetProof: prepared.goTargetProof } : {}) });
   if (services.graph.sourceFingerprint !== before.hash) throw new Error('Source changed between fingerprint and graph build; verification rejected');
   const builtFreshness = services.graph.freshness();
-  if (builtFreshness.status !== 'fresh') throw new Error(`Graph is ${builtFreshness.status} before verification`);
+  if (builtFreshness.status !== 'fresh') {
+    const detail = builtFreshness.status === 'degraded' && builtFreshness.reasons.length > 0
+      ? `: ${builtFreshness.reasons.slice(0, 8).join('; ')}`
+      : '';
+    throw new Error(`Graph is ${builtFreshness.status} before verification${detail}`);
+  }
   const snapshot = services.graph.snapshot();
   assertTargetGraph(snapshot, prepared.goTargetProof);
   // Capture the touched set before running tests: a test writing an artifact into

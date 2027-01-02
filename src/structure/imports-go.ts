@@ -3,7 +3,7 @@ import { join, posix } from 'node:path';
 import type { CaveatSemanticGap, EdgeKind, EdgeProvenance, GraphEdge } from './types.ts';
 import type { GoImportRecord, GoParsedFile } from './extractors/go.ts';
 
-export type GoResolutionStatus = 'resolved' | 'external' | 'unresolved' | 'ambiguous' | 'unsupported';
+export type GoResolutionStatus = 'resolved' | 'stdlib' | 'external' | 'unresolved' | 'ambiguous' | 'unsupported';
 
 export interface GoPackageGroup {
   directory: string;
@@ -99,9 +99,23 @@ export async function createGoResolutionContext(root: string, files: Iterable<st
   };
 }
 
+/**
+ * Go's standard library uses import paths without a dot in the first element
+ * (`fmt`, `net/http`, ...); module-local paths are checked first so a dotless
+ * module path such as `agentflow` still resolves locally. `C` is the cgo
+ * pseudo-package, not a standard library package.
+ */
+function isStandardLibraryImport(specifier: string): boolean {
+  const first = specifier.split('/')[0] ?? '';
+  return first.length > 0 && first !== 'C' && !first.includes('.');
+}
+
 function packageDirectory(context: GoResolutionContext, specifier: string): GoResolution {
   if (!context.supported || context.modulePath === undefined) return { status: 'unsupported', reason: context.caveats.join('; ') };
   if (specifier !== context.modulePath && !specifier.startsWith(`${context.modulePath}/`)) {
+    if (isStandardLibraryImport(specifier)) {
+      return { status: 'stdlib', reason: `Go standard library package ${specifier}` };
+    }
     return { status: 'external', reason: `Go package ${specifier} is outside module ${context.modulePath}` };
   }
   const suffix = specifier === context.modulePath ? '' : specifier.slice(context.modulePath.length + 1);
@@ -236,6 +250,13 @@ export function buildGoImportEdges(
     addMembership(parsed);
     for (const record of parsed.imports) {
       const resolution = resolveGoSpecifier(context, record.specifier);
+      if (resolution.status === 'stdlib' || resolution.status === 'external') {
+        // Standard library and third-party imports are observed external
+        // nodes, not semantic gaps. They must not downgrade every Go file
+        // that imports `fmt` or a dependency to `unknown`.
+        addUnknownImport(accumulated, file, record, [], resolution.reason ?? `Go import ${record.specifier} is ${resolution.status}`);
+        continue;
+      }
       if (resolution.status !== 'resolved' || resolution.directory === undefined) {
         addUnknownImport(accumulated, file, record, [], resolution.reason ?? `Go import ${record.specifier} is ${resolution.status}`);
         caveats.push(importCaveat(file, record, `go-import-${resolution.status}`, resolution.reason ?? `Go import ${record.specifier} is ${resolution.status}`));
