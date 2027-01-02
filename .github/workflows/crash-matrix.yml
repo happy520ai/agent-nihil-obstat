@@ -1,0 +1,82 @@
+name: crash-matrix
+
+# ADR-018 S2 forced-kill durability matrix (1,000 rounds each on Windows, Linux,
+# and macOS). Kept separate from ci.yml so it never enters the required ci-ok
+# gate; runs on manual dispatch, weekly schedule, or PRs touching the crash
+# matrix or lock implementation.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: 'Number of forced-kill rounds per OS'
+        required: false
+        default: '1000'
+      seed:
+        description: 'Deterministic PRNG seed'
+        required: false
+        default: '20270102'
+  schedule:
+    - cron: '0 20 * * 0'
+  pull_request:
+    paths:
+      - 'scripts/crash-matrix.ts'
+      - '.github/workflows/crash-matrix.yml'
+      - 'src/core/lock.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  crash-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            concurrency: 2
+            safety_timeout_ms: 45000
+          - os: ubuntu-latest
+            concurrency: 4
+            safety_timeout_ms: 30000
+          - os: macos-latest
+            concurrency: 4
+            safety_timeout_ms: 30000
+    name: crash-matrix (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env:
+      ANO_SELFHOST: '0'
+      ROUNDS: ${{ inputs.rounds || '1000' }}
+      SEED: ${{ inputs.seed || '20270102' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run forced-kill crash matrix
+        shell: bash
+        run: |
+          node scripts/crash-matrix.ts \
+            --rounds "$ROUNDS" \
+            --seed "$SEED" \
+            --concurrency "${{ matrix.concurrency }}" \
+            --safety-timeout-ms "${{ matrix.safety_timeout_ms }}" \
+            --progress \
+            --out "crash-matrix-${{ matrix.os }}.json"
+      - name: Publish summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "crash-matrix-${{ matrix.os }}.json" ]; then
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat "crash-matrix-${{ matrix.os }}.json" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
