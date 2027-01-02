@@ -113,7 +113,7 @@ test('cross-domain events carry independent payload contracts and rebuild into v
     }, 'note-1');
     assert.equal(note.duplicate, false);
     assert.equal(ledger.getNote(noteId)?.kind, 'decision');
-    assert.equal((ledger.getNote(noteId)?.anchor as Record<string, unknown>).file, 'src/ledger/event.ts');
+    assert.equal((ledger.getNote(noteId)?.anchor as Record<string, unknown> | undefined)?.file, 'src/ledger/event.ts');
 
     await ledger.append({
       kind: 'audit.finding',

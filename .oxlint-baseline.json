@@ -1,0 +1,467 @@
+{
+  "schema": "ano.oxlint-baseline/1",
+  "maxTotal": 268,
+  "entries": {
+    "scripts/bench-graph.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/bench-structure-analysis.ts": {
+      "eslint(no-unused-vars)": 1,
+      "eslint(no-useless-escape)": 1
+    },
+    "scripts/bench-timing/hot-open-brief.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/bench-timing/recall-acceptance.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/bench/post-rag-ablation.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/bench/post-rag-c0-generalization.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/bench/post-rag-stage2-ablation.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "scripts/benchmark-anchor-probe.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "scripts/full-acceptance.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/m18-coverage-reporter.mjs": {
+      "eslint(require-yield)": 1
+    },
+    "scripts/mutation-check.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/orchestration/benchmark.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/orchestration/workflow-round.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/p1-experiment.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "scripts/selfhost.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/spikes/s1-search.mjs": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/spikes/s2-tree-sitter.mjs": {
+      "eslint(no-unused-vars)": 2
+    },
+    "scripts/spikes/s5-writer.mjs": {
+      "eslint(no-unused-vars)": 1
+    },
+    "scripts/spikes/s7-module-resolution.mjs": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/capabilities/asset-lifecycle.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/capabilities/knowledge-ingest.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/clients/antigravity.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "src/clients/cline.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "src/clients/comate.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/clients/kilo-code.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "src/clients/openclaw.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "src/clients/replit-agent.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/clients/tongyi-lingma.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/clients/trae.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/clients/unknown.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/clients/zed.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/cluster/simulation/cluster-policy.ts": {
+      "eslint(no-unused-vars)": 1,
+      "eslint(no-useless-escape)": 1
+    },
+    "src/cluster/simulation/leader-lease.ts": {
+      "eslint(no-unused-private-class-members)": 3,
+      "eslint(no-unused-vars)": 2
+    },
+    "src/cluster/simulation/leader-state.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/cluster/simulation/replica-transport.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "src/cluster/simulation/replication.ts": {
+      "eslint(no-useless-escape)": 1
+    },
+    "src/connect/engine.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/connect/store.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/connect/takeover.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/context/context-compiler.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/evolution/candidate-registry.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/evolution/observation-recorder.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/gate/adapters/go.ts": {
+      "eslint(no-unused-vars)": 2,
+      "eslint(no-useless-escape)": 1
+    },
+    "src/hooks/session.ts": {
+      "eslint(no-unused-vars)": 4
+    },
+    "src/ledger/ledger.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/ledger/source-read.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/memory/distributed-probe.ts": {
+      "eslint(no-unused-vars)": 6
+    },
+    "src/memory/evidence-retrieval.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "src/memory/probe.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "src/memory/tokenizer.ts": {
+      "eslint(no-useless-escape)": 1
+    },
+    "src/memory/vector-sidecar.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/orchestration/dag-activation.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/structure/extractor.ts": {
+      "eslint(no-unused-vars)": 4
+    },
+    "src/structure/extractors/python.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "src/structure/extractors/ts.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "src/structure/fresh.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "src/structure/imports-go.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/structure/risk.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/surface/anchor-probe.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/surface/cli.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/surface/dashboard-app-client.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "src/surface/dashboard-mcp.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "src/surface/pm-source-read.ts": {
+      "eslint(no-unused-vars)": 4
+    },
+    "src/surface/service-capabilities.ts": {
+      "eslint(no-unused-vars)": 5,
+      "typescript(no-this-alias)": 1
+    },
+    "src/surface/service-ops.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/acceptance/m32-ne-shadow-pilot.acceptance.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/harness/ledger-concurrency-worker.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/integration/anchor-probe-consumer.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/client-history.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/client-takeover.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/clients-install-hooks.test.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "test/integration/connect-watch.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/dashboard-observability.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/dashboard-server.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/final-consistency-branches.test.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "test/integration/ha-split-brain.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/integration/ledger-concurrency-performance.test.ts": {
+      "eslint(no-unused-vars)": 5
+    },
+    "test/integration/logical-clock-replay.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/m18-b-anchor-probe.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/integration/memory-replication.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/memory-revision.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/integration/multi-writer-fork.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/python-structure.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/replica-chaos.test.ts": {
+      "eslint(no-useless-escape)": 1
+    },
+    "test/integration/replica-consistency.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/replica-process.test.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "test/integration/replica-transport-faults.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/surface-full.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/takeover-drift.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/takeover-recovery.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/integration/tcp-connection-lifecycle.test.ts": {
+      "eslint(no-unused-private-class-members)": 1
+    },
+    "test/m28/m28-coverage.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/m28/plan-contract.test.ts": {
+      "eslint(no-unused-vars)": 13
+    },
+    "test/m28/production-integration.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/m29/orchestration-benchmark.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/redteam/baseline-proof.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/redteam/client-adapters-boundary.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/redteam/final-security-branches.test.ts": {
+      "eslint(no-unused-vars)": 4
+    },
+    "test/redteam/full-client-catalog-boundary.test.ts": {
+      "eslint(no-unused-vars)": 6
+    },
+    "test/redteam/ha-split-brain-boundary.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/redteam/ledger-full.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/redteam/m17-stability.test.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "test/redteam/p1-boundaries.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/redteam/readiness-full.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/redteam/structure-intelligence-boundary.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/asset-evidence.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/brief-integrity-regression.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/capabilities-host-scanner.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/capability-asset-catalog.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/capability-asset-lifecycle.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/capability-knowledge-source.test.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "test/unit/capability-tool-runtime.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/client-cloud-ide.test.ts": {
+      "eslint(no-unsafe-optional-chaining)": 3
+    },
+    "test/unit/client-config.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/client-cursor.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/client-enterprise-ai.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/client-ide-coding.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/client-open-agents.test.ts": {
+      "eslint(no-unused-vars)": 4
+    },
+    "test/unit/client-opencode.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/cluster-consistency.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/cluster-policy.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/dashboard-resource.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/dashboard-soak-runner.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/evolution-candidate-registry.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/go-adapter.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/ha-cluster-sync.test.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "test/unit/ha-protocol.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/hook-pre-tool.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/junit-xml.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/knowledge-index.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/leader-lease.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/ledger-hot-open.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/m18-b-consumer.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/m18-c-config-parsing.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/m18-d-memory-surface.test.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "test/unit/memory-consumer.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/memory-replica.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/orchestration-cli.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/orchestration-safety.test.ts": {
+      "eslint(no-unused-vars)": 4
+    },
+    "test/unit/orchestration-state-command.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/owned-files-idempotency.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/probe-store-bitchain.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/probe-store.test.ts": {
+      "eslint(no-unused-vars)": 3
+    },
+    "test/unit/readiness-profile.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/readiness-toml.test.ts": {
+      "eslint(no-useless-escape)": 1
+    },
+    "test/unit/replay-snapshot.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/structure-analysis.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/structure-fresh-warm.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/surface-capabilities.test.ts": {
+      "eslint(no-unused-vars)": 5
+    },
+    "test/unit/surface-doctor.test.ts": {
+      "eslint(no-unused-vars)": 1
+    },
+    "test/unit/tcp-frame-codec-complete.test.ts": {
+      "eslint(no-unused-vars)": 2
+    },
+    "test/unit/tool-descriptions.test.ts": {
+      "eslint(no-unused-vars)": 1
+    }
+  }
+}
