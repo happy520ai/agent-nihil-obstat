@@ -21,7 +21,6 @@ import {
   connectedBriefSummary,
   connectedOnlyBrief,
   existingProjectContext,
-  existingProjectRoot,
   graphRootResolution,
   graphStatusOf,
   ledgerFactKeys,

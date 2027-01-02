@@ -60,7 +60,6 @@ import {
 } from '../../src/clients/config.ts';
 import { installClientConfig, readInstallRecord, type ClientInstallResult } from '../../src/clients/install.ts';
 import {
-  ExternalAdapterRejectedError,
   createUnknownAdapter,
   enforceUnknownReport,
   registerExternalAdapter,
@@ -75,7 +74,7 @@ import {
   mapDoctorReport,
 } from '../../src/clients/capabilities.ts';
 import { CLAUDE_CODE_SERVER_PATH, createClaudeCodeAdapter } from '../../src/clients/claude-code.ts';
-import { CODEX_SERVER_PATH, createCodexAdapter } from '../../src/clients/codex.ts';
+import { CODEX_SERVER_PATH } from '../../src/clients/codex.ts';
 import { CURSOR_SERVER_PATH } from '../../src/clients/cursor.ts';
 import { OPENCODE_SERVER_PATH } from '../../src/clients/opencode.ts';
 import { QODER_CONFIG_CANDIDATES, createQoderAdapter, type QoderFs } from '../../src/clients/qoder.ts';
@@ -89,7 +88,6 @@ import {
 import { roleMatrixForState } from '../../src/connect/capabilities.ts';
 
 const AT = '2026-11-23T00:00:00.000Z';
-const DESIRED: Record<string, unknown> = { command: 'node', args: ['dist/surface/mcp.js'] };
 const SECRET_MARKERS = [
   'ROOT_ENV_SECRET',
   'RSA_PRIVATE_MARKER',

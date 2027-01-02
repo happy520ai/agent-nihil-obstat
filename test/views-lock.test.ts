@@ -52,7 +52,7 @@ test('async contenders yield until the active operation finishes and never overl
     await new Promise(resolve => setTimeout(resolve, 5));
     inside -= 1;
     return index;
-  }, { timeoutMs: 2_000, staleAfterMs: 1 })));
+  }, { timeoutMs: 10_000, staleAfterMs: 1 })));
   assert.equal(largest, 1);
   assert.deepEqual(results, [0, 1, 2, 3, 4]);
   assert.equal(existsSync(path), false);

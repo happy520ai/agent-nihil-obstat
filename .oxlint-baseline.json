@@ -1,6 +1,6 @@
 {
   "schema": "ano.oxlint-baseline/1",
-  "maxTotal": 268,
+  "maxTotal": 264,
   "entries": {
     "scripts/bench-graph.ts": {
       "eslint(no-unused-vars)": 1
@@ -90,9 +90,6 @@
     "src/clients/trae.ts": {
       "eslint(no-unused-vars)": 1
     },
-    "src/clients/unknown.ts": {
-      "eslint(no-unused-vars)": 1
-    },
     "src/clients/zed.ts": {
       "eslint(no-unused-vars)": 1
     },
@@ -139,9 +136,6 @@
       "eslint(no-unused-vars)": 4
     },
     "src/ledger/ledger.ts": {
-      "eslint(no-unused-vars)": 1
-    },
-    "src/ledger/source-read.ts": {
       "eslint(no-unused-vars)": 1
     },
     "src/memory/distributed-probe.ts": {
@@ -294,9 +288,6 @@
     },
     "test/redteam/baseline-proof.test.ts": {
       "eslint(no-unused-vars)": 1
-    },
-    "test/redteam/client-adapters-boundary.test.ts": {
-      "eslint(no-unused-vars)": 2
     },
     "test/redteam/final-security-branches.test.ts": {
       "eslint(no-unused-vars)": 4
