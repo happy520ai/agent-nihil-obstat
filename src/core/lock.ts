@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, fstatSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -96,6 +96,8 @@ function sameSnapshot(left: Snapshot, right: Snapshot): boolean {
   return left.dev === right.dev && left.ino === right.ino && left.mtimeMs === right.mtimeMs && left.size === right.size && left.raw === right.raw;
 }
 interface Lease { release: () => void }
+/** Errno codes indicating the filesystem does not support hard links. */
+const LINK_UNSUPPORTED = new Set(['EXDEV', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EMLINK', 'EINVAL']);
 // Share acquisition/reclamation semantics; only the wait strategy differs.
 function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIdentity | null): Generator<number, Lease, void> {
   const timeout = options.timeoutMs ?? 10_000;
@@ -107,6 +109,43 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
   const ownIdentity = knownIdentity === undefined ? readProcessIdentity(process.pid) : knownIdentity;
   const started = Date.now();
   const token = randomUUID();
+  const stagingPath = `${path}.${token}.tmp`;
+  let stagingCreated = false;
+  let useHardLink = true;
+  const removeStaging = (): void => {
+    if (!stagingCreated) return;
+    stagingCreated = false;
+    try { unlinkSync(stagingPath); } catch { /* best effort */ }
+  };
+  // Stage and fsync complete JSON metadata before linking it into place, so a
+  // SIGKILL between open(wx) and write() can never publish a 0-byte lock file
+  // that deadlocks recovery behind `metadata=invalid`.
+  const ensureStaging = (): void => {
+    if (stagingCreated) return;
+    const payload = JSON.stringify({ version: 2, token, pid: process.pid, startedAt: Date.now(), processIdentity: ownIdentity?.key ?? null });
+    const sfd = openSync(stagingPath, 'wx');
+    stagingCreated = true;
+    try {
+      writeFileSync(sfd, payload);
+      fsyncSync(sfd);
+    } catch (error) {
+      closeSync(sfd);
+      removeStaging();
+      throw error;
+    }
+    closeSync(sfd);
+  };
+  const makeLease = (): Lease => {
+    let owned = true;
+    return { release: () => {
+      if (!owned) return;
+      owned = false;
+      try {
+        const current = JSON.parse(readFileSync(path, 'utf8')) as { token?: string };
+        if (current.token === token) unlinkSync(path);
+      } catch { /* a recovered lease is not ours to delete */ }
+    } };
+  };
   const probes = new Map<string, ProcessIdentity | null>();
   let transientRetries = 0;
   let repairedLease: string | undefined;
@@ -117,74 +156,81 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
     if (!probes.has(raw)) probes.set(raw, readProcessIdentity(pid, Math.min(2_000, Math.max(1, timeout - (Date.now() - started)))));
     return probes.get(raw) ?? null;
   };
-  for (;;) {
-    let fd: number | undefined;
-    try {
-      fd = openSync(path, 'wx');
-      writeFileSync(fd, JSON.stringify({ version: 2, token, pid: process.pid, startedAt: Date.now(), processIdentity: ownIdentity?.key ?? null }));
-      fsyncSync(fd);
-      let owned = true;
-      return { release: () => {
-        if (!owned) return;
-        owned = false;
-        try {
-          const current = JSON.parse(readFileSync(path, 'utf8')) as { token?: string };
-          if (current.token === token) unlinkSync(path);
-        } catch { /* a recovered lease is not ours to delete */ }
-      } };
-    } catch (error) {
-      if (fd !== undefined) closeSync(fd);
-      fd = undefined;
-      const errCode = code(error);
-      if (errCode !== 'EEXIST') {
-        // Windows NTFS briefly reports EPERM/EBUSY for open(..., 'wx') while a
-        // previous owner's unlink is still delete-pending across processes.
-        if (process.platform === 'win32' && (errCode === 'EPERM' || errCode === 'EBUSY') && transientRetries < 100) {
-          const remaining = timeout - (Date.now() - started);
-          if (remaining > 0) {
-            transientRetries += 1;
-            yield Math.min(10, remaining);
-            continue;
-          }
-        }
-        throw error;
-      }
-      let owner: Snapshot | undefined;
-      let diagnostic: LockOwnerDiagnostic;
+  try {
+    for (;;) {
+      let fd: number | undefined;
       try {
-        const current = snapshot(path);
-        owner = current;
-        diagnostic = ownerDiagnostic(current, pid => probe(pid, current.raw));
-      }
-      catch (lockError) {
-        if (code(lockError) === 'ENOENT') continue;
-        diagnostic = { ...unknownOwner };
-      }
-      const waitedMs = Math.max(0, Date.now() - started);
-      // ESRCH proves the recorded owner is gone, regardless of lease age. A
-      // reused PID still needs an old lease before its former instance is reclaimed.
-      const reclaimable = diagnostic.identity === 'dead'
-        || (diagnostic.identity === 'reused' && diagnostic.ageMs !== null && diagnostic.ageMs > staleAfter);
-      if (owner && reclaimable) {
-        if (repairedLease !== owner.raw) {
-          options.beforeReclaim?.();
-          repairedLease = owner.raw;
+        if (useHardLink) {
+          ensureStaging();
+          linkSync(stagingPath, path);
+          removeStaging();
+          return makeLease();
         }
-        try {
-          // OS probing can take time. Never act on metadata that changed while
-          // it ran, and keep the abandoned lease intact as recovery evidence.
-          if (!sameSnapshot(owner, snapshot(path))) continue;
-          renameSync(path, `${path}.${token}.reclaimed`);
+        fd = openSync(path, 'wx');
+        writeFileSync(fd, JSON.stringify({ version: 2, token, pid: process.pid, startedAt: Date.now(), processIdentity: ownIdentity?.key ?? null }));
+        fsyncSync(fd);
+        return makeLease();
+      } catch (error) {
+        if (fd !== undefined) closeSync(fd);
+        fd = undefined;
+        const errCode = code(error);
+        if (useHardLink && errCode !== undefined && LINK_UNSUPPORTED.has(errCode)) {
+          removeStaging();
+          useHardLink = false;
           continue;
-        } catch (lockError) { if (code(lockError) === 'ENOENT') continue; }
+        }
+        if (errCode !== 'EEXIST') {
+          // Windows NTFS briefly reports EPERM/EBUSY for link/open(..., 'wx')
+          // while a previous owner's unlink is still delete-pending across processes.
+          if (process.platform === 'win32' && (errCode === 'EPERM' || errCode === 'EBUSY') && transientRetries < 100) {
+            const remaining = timeout - (Date.now() - started);
+            if (remaining > 0) {
+              transientRetries += 1;
+              yield Math.min(10, remaining);
+              continue;
+            }
+          }
+          throw error;
+        }
+        let owner: Snapshot | undefined;
+        let diagnostic: LockOwnerDiagnostic;
+        try {
+          const current = snapshot(path);
+          owner = current;
+          diagnostic = ownerDiagnostic(current, pid => probe(pid, current.raw));
+        }
+        catch (lockError) {
+          if (code(lockError) === 'ENOENT') continue;
+          diagnostic = { ...unknownOwner };
+        }
+        const waitedMs = Math.max(0, Date.now() - started);
+        // ESRCH proves the recorded owner is gone, regardless of lease age. A
+        // reused PID still needs an old lease before its former instance is reclaimed.
+        const reclaimable = diagnostic.identity === 'dead'
+          || (diagnostic.identity === 'reused' && diagnostic.ageMs !== null && diagnostic.ageMs > staleAfter);
+        if (owner && reclaimable) {
+          if (repairedLease !== owner.raw) {
+            options.beforeReclaim?.();
+            repairedLease = owner.raw;
+          }
+          try {
+            // OS probing can take time. Never act on metadata that changed while
+            // it ran, and keep the abandoned lease intact as recovery evidence.
+            if (!sameSnapshot(owner, snapshot(path))) continue;
+            renameSync(path, `${path}.${token}.reclaimed`);
+            continue;
+          } catch (lockError) { if (code(lockError) === 'ENOENT') continue; }
+        }
+        if (waitedMs >= timeout) throw new FileLockTimeoutError(path, timeout, waitedMs, diagnostic);
+        // Corrupt, unreadable, unsupported-version and identity-unknown locks
+        // remain blocked. Age alone cannot prove that an active writer is gone.
+      } finally {
+        if (fd !== undefined) closeSync(fd);
       }
-      if (waitedMs >= timeout) throw new FileLockTimeoutError(path, timeout, waitedMs, diagnostic);
-      // Corrupt, unreadable, unsupported-version and identity-unknown locks
-      // remain blocked. Age alone cannot prove that an active writer is gone.
-    } finally {
-      if (fd !== undefined) closeSync(fd);
+      yield Math.min(10, Math.max(0, timeout - (Date.now() - started)));
     }
-    yield Math.min(10, Math.max(0, timeout - (Date.now() - started)));
+  } finally {
+    removeStaging();
   }
 }
 export function withFileLockSync<T>(path: string, operation: () => T, options: LockOptions = {}): T {

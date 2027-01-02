@@ -1,0 +1,69 @@
+name: crash-matrix
+
+# ADR-018 S2 forced-kill durability matrix (1,000 rounds each on Linux and macOS).
+# Kept separate from ci.yml so it never enters the required ci-ok gate; runs on
+# manual dispatch, weekly schedule, or PRs that touch the crash matrix or lock.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: 'Number of forced-kill rounds per OS'
+        required: false
+        default: '1000'
+      seed:
+        description: 'Deterministic PRNG seed'
+        required: false
+        default: '20270102'
+  schedule:
+    - cron: '0 20 * * 0'
+  pull_request:
+    paths:
+      - 'scripts/crash-matrix.ts'
+      - '.github/workflows/crash-matrix.yml'
+      - 'src/core/lock.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  crash-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    name: crash-matrix (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      ANO_SELFHOST: '0'
+      ROUNDS: ${{ inputs.rounds || '1000' }}
+      SEED: ${{ inputs.seed || '20270102' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run forced-kill crash matrix
+        run: |
+          node scripts/crash-matrix.ts \
+            --rounds "$ROUNDS" \
+            --seed "$SEED" \
+            --concurrency 4 \
+            --progress \
+            --out "crash-matrix-${{ matrix.os }}.json"
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f "crash-matrix-${{ matrix.os }}.json" ]; then
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat "crash-matrix-${{ matrix.os }}.json" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
