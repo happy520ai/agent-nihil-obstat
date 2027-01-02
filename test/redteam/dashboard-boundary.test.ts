@@ -3,13 +3,14 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { onCleanup } from '../helpers/cleanup.ts';
 import { buildDashboardSnapshot } from '../../src/surface/dashboard-data.ts';
 import { parseDashboardFilters, startDashboardServer } from '../../src/surface/dashboard-server.ts';
 import { renderDashboard } from '../../src/surface/dashboard-ui.ts';
 
 async function fixture(t: { after(callback: () => void | Promise<void>): void }): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'ano-dashboard-redteam-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  onCleanup(t, () => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, '.pm'), { recursive: true });
   await writeFile(join(root, '.pm', 'tasks.json'), JSON.stringify({ seq: 1, tasks: [{
     id: 'T-SEC', title: '</script><script>alert(1)</script>', status: 'in_progress', priority: 'P0', type: 'feature', milestone: 'M24',
@@ -47,9 +48,9 @@ test('malicious PM fields remain inert, bounded display text and visibly unavail
 
 test('dashboard refuses a symlinked PM tasks source rather than following it', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'ano-dashboard-symlink-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  onCleanup(t, () => rm(root, { recursive: true, force: true }));
   const outside = await mkdtemp(join(tmpdir(), 'ano-dashboard-outside-'));
-  t.after(() => rm(outside, { recursive: true, force: true }));
+  onCleanup(t, () => rm(outside, { recursive: true, force: true }));
   await mkdir(join(root, '.pm'), { recursive: true });
   const outsideTasks = join(outside, 'tasks.json');
   await writeFile(outsideTasks, JSON.stringify({ seq: 1, tasks: [{ id: 'T-OUTSIDE', status: 'done' }] }));
@@ -64,7 +65,7 @@ test('read-only dashboard GET requests leave all PM files byte-identical', async
   const files = ['tasks.json', 'sessions.json', 'roadmap.json', 'changelog.md'];
   const before = new Map(await Promise.all(files.map(async (name) => [name, await readFile(join(root, '.pm', name))] as const)));
   const server = await startDashboardServer({ root, port: 0 });
-  t.after(() => server.close());
+  onCleanup(t, () => server.close());
   await fetch(server.url);
   await fetch(`${server.url}api/dashboard?status=in_progress&granularity=day&period=2026-11-30`);
   await fetch(`${server.url}events?status=done`).then((response) => response.body?.cancel());

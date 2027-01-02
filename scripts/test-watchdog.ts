@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { readdirSync, readlinkSync } from 'node:fs';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -37,6 +38,25 @@ export async function listTestProcesses(runnerPid: number): Promise<TestFileProc
 }
 
 /**
+ * Open descriptors of a stuck process, grouped by kind. A leaked server or file
+ * watcher shows up as a socket or inotify entry; a runtime deadlock does not.
+ * Only Linux exposes this without extra tooling.
+ */
+export function describeDescriptors(pid: number): string {
+  if (process.platform !== 'linux') return '';
+  const counts = new Map<string, number>();
+  try {
+    for (const fd of readdirSync(`/proc/${pid}/fd`)) {
+      let target: string;
+      try { target = readlinkSync(`/proc/${pid}/fd/${fd}`); } catch { continue; }
+      const kind = target.replace(/^(socket|pipe):\[\d+\]$/u, '$1').replace(/^anon_inode:/u, '');
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
+  } catch { return ''; }
+  return `; open descriptors: ${[...counts].map(([kind, count]) => `${kind} x${count}`).join(', ')}`;
+}
+
+/**
  * Stop a test file whose process outlives `limitMs`.
  *
  * Node's `--test-timeout` bounds tests, not the process: a file whose tests all
@@ -58,7 +78,7 @@ export function watchTestFiles(runnerPid: number, limitMs: number, report: (mess
         const since = firstSeen.get(pid) ?? now;
         firstSeen.set(pid, since);
         if (now - since < limitMs) continue;
-        report(`WATCHDOG ${file} (pid ${pid}) did not exit within ${limitMs} ms; stopping it so the run can name it`);
+        report(`WATCHDOG ${file} (pid ${pid}) did not exit within ${limitMs} ms; stopping it so the run can name it${describeDescriptors(pid)}`);
         try { process.kill(pid, 'SIGKILL'); } catch { /* it exited between the listing and the signal */ }
       }
     }, (error: unknown) => {

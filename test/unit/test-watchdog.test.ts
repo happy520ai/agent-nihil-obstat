@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parseTestProcesses, watchTestFiles } from '../../scripts/test-watchdog.ts';
+import { onCleanup } from '../helpers/cleanup.ts';
 
 test('the watchdog recognises test files and ignores every other child', () => {
   assert.deepEqual(parseTestProcesses([
@@ -18,7 +19,7 @@ test('the watchdog recognises test files and ignores every other child', () => {
 
 test('a file that passes but never exits is stopped, named and failed while others still run', { timeout: 120_000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'ano-watchdog-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  onCleanup(t, () => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'leaky.test.mjs'), "import test from 'node:test';\ntest('passes but leaks a handle', () => { setInterval(() => {}, 1000); });\n");
   await writeFile(join(root, 'healthy.test.mjs'), "import test from 'node:test';\ntest('healthy file still runs', () => {});\n");
 
@@ -27,7 +28,7 @@ test('a file that passes but never exits is stopped, named and failed while othe
   delete env.NODE_TEST_CONTEXT;
   delete env.NODE_V8_COVERAGE;
   const runner = spawn(process.execPath, ['--test', '--test-reporter=tap', 'leaky.test.mjs', 'healthy.test.mjs'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  t.after(() => { runner.kill('SIGKILL'); });
+  onCleanup(t, () => { runner.kill('SIGKILL'); });
   const messages: string[] = [];
   const stop = watchTestFiles(runner.pid!, 4000, (message) => messages.push(message));
   let output = '';
