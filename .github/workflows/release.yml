@@ -47,8 +47,10 @@ jobs:
       tag: ${{ steps.gate.outputs.tag }}
       version: ${{ steps.gate.outputs.version }}
       prerelease: ${{ steps.gate.outputs.prerelease }}
+      ci_ok_verified: ${{ steps.gate.outputs.ci_ok_verified }}
       ci_ok_sha: ${{ steps.gate.outputs.ci_ok_sha }}
       ci_ok_url: ${{ steps.gate.outputs.ci_ok_url }}
+      ci_ok_note: ${{ steps.gate.outputs.ci_ok_note }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -204,7 +206,7 @@ jobs:
   publish:
     name: Publish GitHub Release (manual approval required)
     needs: [verify, build, smoke, attest]
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.verify.outputs.mode == 'release' }}
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.verify.outputs.mode == 'release' && needs.verify.outputs.ci_ok_verified == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release

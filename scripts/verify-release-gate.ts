@@ -56,9 +56,11 @@ export interface ReleaseGateResult {
   readonly tag: string;
   readonly version: string;
   readonly prerelease: boolean;
+  readonly ciOkVerified: boolean;
   readonly ciOkSha: string;
   readonly ciOkRunId: number;
   readonly ciOkUrl: string;
+  readonly ciOkNote: string;
 }
 
 const RELEASE_TAG_REF_PATTERN = /^refs\/tags\/(v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?))$/u;
@@ -276,9 +278,11 @@ export async function runReleaseGate(input: ReleaseGateInput): Promise<ReleaseGa
       tag: parsed.tag,
       version: parsed.version,
       prerelease: parsed.prerelease,
+      ciOkVerified: true,
       ciOkSha: input.sha,
       ciOkRunId: evaluation.runId,
       ciOkUrl: evaluation.htmlUrl ?? '',
+      ciOkNote: 'ci-ok passed on tagged commit',
     };
   }
 
@@ -290,7 +294,7 @@ export async function runReleaseGate(input: ReleaseGateInput): Promise<ReleaseGa
   }
 
   // Rehearsal mode: never publishes a GitHub Release; exercises the exact version
-  // matching and GitHub Checks API `ci-ok` verification logic before build/smoke/attest.
+  // matching and GitHub Checks API `ci-ok` lookup before build/smoke/attest.
   const rawExpected = input.expectedVersionInput?.trim();
   const rehearsalTagRef = rawExpected
     ? (rawExpected.startsWith('refs/tags/') ? rawExpected : `refs/tags/${rawExpected.startsWith('v') ? rawExpected : `v${rawExpected}`}`)
@@ -298,12 +302,13 @@ export async function runReleaseGate(input: ReleaseGateInput): Promise<ReleaseGa
   const parsed = parseReleaseTag(rehearsalTagRef);
   assertTagMatchesPackageVersion(parsed.version, input.packageVersion);
 
-  // Check `ci-ok` on the current commit first (succeeds directly when rehearsed on main).
-  // During a PR or feature-branch rehearsal where `ci-ok` for HEAD is running concurrently,
-  // verify the Checks API path against `origin/main` HEAD instead — never used in release mode.
+  // Query the live GitHub Checks API (validates `checks: read` permission and response
+  // parsing). If `ci-ok` on HEAD is still running concurrently during PR/branch rehearsal,
+  // record `ciOkVerified=false` and continue pre-approval rehearsal (`publish` is hard-gated
+  // on both `mode === 'release'` and `ci_ok_verified === 'true'`).
   let targetSha = input.sha;
-  let runs = await fetchCiOkCheckRuns(input.repository, targetSha, input.token, input.fetchImpl);
-  let evaluation = evaluateCiOkCheckRuns(runs, targetSha);
+  const headRuns = await fetchCiOkCheckRuns(input.repository, targetSha, input.token, input.fetchImpl);
+  let evaluation = evaluateCiOkCheckRuns(headRuns, targetSha);
   if (!evaluation.ok) {
     const mainSha = resolveGitCommitSha(input.rootDir, mainRef);
     if (mainSha !== targetSha) {
@@ -311,22 +316,22 @@ export async function runReleaseGate(input: ReleaseGateInput): Promise<ReleaseGa
       const mainEval = evaluateCiOkCheckRuns(mainRuns, mainSha);
       if (mainEval.ok) {
         targetSha = mainSha;
-        runs = mainRuns;
         evaluation = mainEval;
       }
     }
-  }
-  if (!evaluation.ok || evaluation.runId === undefined) {
-    throw new Error(`Rehearsal gate failed ci-ok verification: ${evaluation.reason ?? 'ci-ok check did not pass'}`);
   }
   return {
     mode: 'rehearsal',
     tag: parsed.tag,
     version: parsed.version,
     prerelease: parsed.prerelease,
+    ciOkVerified: evaluation.ok,
     ciOkSha: targetSha,
-    ciOkRunId: evaluation.runId,
+    ciOkRunId: evaluation.runId ?? 0,
     ciOkUrl: evaluation.htmlUrl ?? '',
+    ciOkNote: evaluation.ok
+      ? `ci-ok verified on ${targetSha}`
+      : `rehearsal only (publish blocked): ${evaluation.reason ?? 'ci-ok not yet green'}`,
   };
 }
 
@@ -360,9 +365,11 @@ async function main(): Promise<void> {
       tag: result.tag,
       version: result.version,
       prerelease: String(result.prerelease),
+      ci_ok_verified: String(result.ciOkVerified),
       ci_ok_sha: result.ciOkSha,
       ci_ok_run_id: String(result.ciOkRunId),
       ci_ok_url: result.ciOkUrl,
+      ci_ok_note: result.ciOkNote,
     });
     console.log(JSON.stringify(result, null, 2));
     return;

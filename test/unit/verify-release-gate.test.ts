@@ -111,6 +111,7 @@ test('runReleaseGate enforces main ancestry and exact-SHA ci-ok in release mode,
     }),
   });
   assert.equal(okRelease.mode, 'release');
+  assert.equal(okRelease.ciOkVerified, true);
   assert.equal(okRelease.tag, 'v0.1.1');
   assert.equal(okRelease.prerelease, false);
 
@@ -180,7 +181,23 @@ test('runReleaseGate enforces main ancestry and exact-SHA ci-ok in release mode,
     }),
   });
   assert.equal(rehearsal.mode, 'rehearsal');
+  assert.equal(rehearsal.ciOkVerified, true);
   assert.equal(rehearsal.ciOkSha, mainSha);
+
+  // When ci-ok is still pending during a PR rehearsal, rehearsal continues with ciOkVerified=false (publish stays hard-blocked).
+  const rehearsalPending = await runReleaseGate({
+    eventName: 'pull_request',
+    ref: 'refs/pull/47/merge',
+    sha: sideSha,
+    repository: 'happy520ai/agent-nihil-obstat',
+    packageVersion: '0.1.1',
+    token: 'synthetic-token',
+    rootDir: dir,
+    fetchImpl: fakeFetch({ [sideSha]: [], [mainSha]: [] }),
+  });
+  assert.equal(rehearsalPending.mode, 'rehearsal');
+  assert.equal(rehearsalPending.ciOkVerified, false);
+  assert.match(rehearsalPending.ciOkNote, /publish blocked/u);
 });
 
 test('verifyFileSha256, validateCycloneDxSbom, and verifySmokeReport reject mismatches and symlinks', (t) => {
