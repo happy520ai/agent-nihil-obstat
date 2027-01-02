@@ -32,6 +32,18 @@ describe('S4-02 TLS/Token auth & optional MCP-over-HTTP/SSE server', () => {
   it('validates bearer tokens in constant time and enforces requireTls config fail-closed', () => {
     assert.equal(verifyBearerToken('Bearer secret-token-123456', 'secret-token-123456'), true);
     assert.equal(verifyBearerToken('Bearer wrong-token-1234567', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('bearer   secret-token-123456', 'secret-token-123456'), true);
+    assert.equal(verifyBearerToken('Bearer\tsecret-token-123456', 'secret-token-123456'), true);
+    assert.equal(verifyBearerToken(' Bearer secret-token-123456', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer secret-token-123456 ', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer secret-token-123456\r\n', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('\u00a0Bearer secret-token-123456', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer secret-token-123456\u00a0', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer secret token', 'secret token'), false);
+    assert.equal(verifyBearerToken('Bearer', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer   ', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('BearerX secret-token-123456', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken(`Bearer${' '.repeat(50_000)}\n`, 'secret-token-123456'), false);
     assert.equal(verifyBearerToken('Basic abc', 'secret-token-123456'), false);
     assert.equal(verifyBearerToken(undefined, 'secret-token-123456'), false);
 
