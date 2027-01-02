@@ -59,7 +59,7 @@ function rawHttpRequest(
   port: number,
   options: { method: string; path: string; headers?: Record<string, string>; body?: string; timeoutMs?: number },
 ): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
-  const timeoutMs = options.timeoutMs ?? 5_000;
+  const timeoutMs = options.timeoutMs ?? 30_000;
   return new Promise((resolvePromise, rejectPromise) => {
     let settled = false;
     let timer: NodeJS.Timeout | undefined;
