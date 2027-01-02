@@ -67,6 +67,7 @@ interface Snapshot {
   size: number;
   diagnostic: LockOwnerDiagnostic;
   processIdentity: string | null;
+  token: string | null;
   version: unknown;
 }
 const unknownOwner: LockOwnerDiagnostic = { pid: null, startedAt: null, ageMs: null, alive: null, metadata: 'unreadable', identity: 'unknown', recovery: 'manual-verification' };
@@ -78,13 +79,14 @@ function snapshot(path: string): Snapshot {
     let value: unknown;
     try { value = JSON.parse(raw); } catch { value = null; }
     const result: Snapshot = { raw, dev: stat.dev, ino: stat.ino, mtimeMs: stat.mtimeMs, size: stat.size,
-      diagnostic: { ...unknownOwner, metadata: 'invalid' }, processIdentity: null, version: undefined };
+      diagnostic: { ...unknownOwner, metadata: 'invalid' }, processIdentity: null, token: null, version: undefined };
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return result;
-    const metadata = value as { pid?: unknown; startedAt?: unknown; processIdentity?: unknown; version?: unknown };
+    const metadata = value as { pid?: unknown; startedAt?: unknown; processIdentity?: unknown; token?: unknown; version?: unknown };
     const pid = typeof metadata.pid === 'number' && Number.isSafeInteger(metadata.pid) && metadata.pid > 0 ? metadata.pid : null;
     const startedAt = typeof metadata.startedAt === 'number' && Number.isFinite(metadata.startedAt) && metadata.startedAt >= 0 ? metadata.startedAt : null;
     result.diagnostic = { ...unknownOwner, pid, startedAt, ageMs: startedAt === null ? null : Math.max(0, Date.now() - startedAt), metadata: 'readable' };
     result.processIdentity = typeof metadata.processIdentity === 'string' && metadata.processIdentity.length > 0 ? metadata.processIdentity : null;
+    result.token = typeof metadata.token === 'string' && metadata.token.length > 0 ? metadata.token : null;
     result.version = metadata.version;
     return result;
   } finally { closeSync(fd); }
@@ -121,6 +123,8 @@ interface Lease { release: () => void }
 /** Errno codes indicating the filesystem does not support hard links. */
 const LINK_UNSUPPORTED = new Set(['EXDEV', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EMLINK', 'EINVAL']);
 const MAX_RECLAIM_SLOTS = 64;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const RECLAIM_SUFFIX_PATTERN = /^([0-9a-f]{16})\.(\d+)$/u;
 
 /**
  * Publish a fully written and fsynced staging file into `targetPath` atomically
@@ -141,10 +145,12 @@ function linkExclusively(stagingPath: string, targetPath: string, lockPath: stri
 }
 
 /**
- * Opportunistically remove orphaned staging `.tmp` files left behind by killed
- * contenders (and dead `.reclaim.<digest>.<slot>` files once the lock is held).
- * Never removes live owners' staging files, fresh 0-byte staging files, or
- * `.reclaimed` quarantine diagnostics.
+ * Opportunistically remove orphaned staging files (`<lock>.<uuid>.tmp`) and
+ * orphaned reclaim slots (`<lock>.reclaim.<16-hex>.<slot>`) left behind by
+ * killed contenders. Strictly validates exact lock filename patterns and
+ * internal v2 metadata/token match so unrelated same-prefix files (such as
+ * `<lock>.report.tmp` or `<lock>.placeholder.tmp`), live owners' files, fresh
+ * 0-byte staging files, and `.reclaimed` quarantine diagnostics are NEVER deleted.
  */
 function cleanupStaleStagingFiles(
   path: string,
@@ -160,17 +166,30 @@ function cleanupStaleStagingFiles(
   const zeroByteGraceMs = Math.max(staleAfter, 5_000);
   const reclaimPrefix = `${lockBase}.reclaim.`;
   for (const name of entries) {
-    const isStaging = name.startsWith(prefix) && name.endsWith('.tmp') && name !== ownStagingName;
-    const isReclaimSlot = name.startsWith(reclaimPrefix) && /\.\d+$/u.test(name);
-    if (!isStaging && !isReclaimSlot) continue;
+    if (name === ownStagingName) continue;
+    let stagingToken: string | null = null;
+    let isReclaimSlot = false;
+    if (name.startsWith(prefix) && name.endsWith('.tmp')) {
+      const middle = name.slice(prefix.length, -'.tmp'.length);
+      if (UUID_PATTERN.test(middle)) stagingToken = middle;
+    } else if (name.startsWith(reclaimPrefix)) {
+      const match = RECLAIM_SUFFIX_PATTERN.exec(name.slice(reclaimPrefix.length));
+      if (match && Number(match[2]) < MAX_RECLAIM_SLOTS) isReclaimSlot = true;
+    }
+    if (stagingToken === null && !isReclaimSlot) continue;
     const candidate = join(dir, name);
     let snap: Snapshot;
     try { snap = snapshot(candidate); } catch { continue; }
     let removable = false;
     if (snap.diagnostic.metadata === 'readable') {
-      const diag = ownerDiagnostic(snap, pid => probe(pid, snap.raw));
-      removable = isReclaimableOwner(diag, staleAfter);
-    } else if (isStaging && snap.diagnostic.metadata === 'invalid' && snap.size === 0 && (Date.now() - snap.mtimeMs) > zeroByteGraceMs) {
+      const tokenMatches = stagingToken !== null
+        ? snap.version === 2 && snap.token === stagingToken
+        : snap.version === 2 && snap.token !== null && UUID_PATTERN.test(snap.token);
+      if (tokenMatches) {
+        const diag = ownerDiagnostic(snap, pid => probe(pid, snap.raw));
+        removable = isReclaimableOwner(diag, staleAfter);
+      }
+    } else if (stagingToken !== null && snap.diagnostic.metadata === 'invalid' && snap.size === 0 && (Date.now() - snap.mtimeMs) > zeroByteGraceMs) {
       removable = true;
     }
     if (!removable) continue;

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import fs, { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { FileLockUnsupportedError, withFileLock, withFileLockSync } from '../../src/core/lock.ts';
 import { readProcessIdentity } from '../../src/core/process-identity.ts';
@@ -106,7 +107,7 @@ test('B2: two concurrent reclaimers of one dead lock never hold the critical sec
   const root = tempRoot(t, 'ano-lock-b2-race-');
   const lockPath = join(root, '.views.lock');
   const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
-  const deadRaw = JSON.stringify({ version: 2, token: 'dead-b2', pid: deadPid, startedAt: Date.now() - 10_000, processIdentity: 'dead-b2' });
+  const deadRaw = JSON.stringify({ version: 2, token: randomUUID(), pid: deadPid, startedAt: Date.now() - 10_000, processIdentity: 'dead-b2' });
   writeFileSync(lockPath, deadRaw);
 
   let active = 0;
@@ -131,10 +132,8 @@ test('B2: two concurrent reclaimers of one dead lock never hold the critical sec
   assert.equal(reclaimed.length, 1, `expected exactly one .reclaimed quarantine file, got: ${remaining.join(', ')}`);
   assert.equal(remaining.length, 1, `no stray .reclaim or .tmp files may remain, got: ${remaining.join(', ')}`);
 
-  // Deterministic slot-exclusion proof: while contender A is paused inside
-  // beforeReclaim (holding slot 0), contender B attempts to acquire the exact
-  // same dead lock synchronously with short timeout; B MUST see slot 0 live and
-  // refuse to rename/steal the lock, timing out instead of entering.
+  // Deterministic slot-exclusion proof: while contender A holds slot 0 inside
+  // beforeReclaim, contender B must see slot 0 live and time out without stealing.
   const root2 = tempRoot(t, 'ano-lock-b2-slot-guard-');
   const lockPath2 = join(root2, '.views.lock');
   writeFileSync(lockPath2, deadRaw);
@@ -153,14 +152,13 @@ test('B2: two concurrent reclaimers of one dead lock never hold the critical sec
   assert.equal(contenderBTimedOut, true);
   assert.equal(readdirSync(root2).filter((name) => name.endsWith('.reclaimed')).length, 1);
 
-  // Crashed slot-0 reclaimer recovery: if a dead process holds slot 0, the next
-  // contender advances to slot 1, reclaims the dead lock, and cleans up both slots.
+  // Crashed slot-0 reclaimer recovery: next contender advances to slot 1 and cleans up both slots.
   const root3 = tempRoot(t, 'ano-lock-b2-dead-slot0-');
   const lockPath3 = join(root3, '.views.lock');
   writeFileSync(lockPath3, deadRaw);
   const digest = createHash('sha256').update(deadRaw).digest('hex').slice(0, 16);
   const deadSlot0 = `${lockPath3}.reclaim.${digest}.0`;
-  writeFileSync(deadSlot0, JSON.stringify({ version: 2, token: 'dead-slot-0', pid: deadPid, startedAt: Date.now() - 5_000, processIdentity: 'dead-slot-0' }));
+  writeFileSync(deadSlot0, JSON.stringify({ version: 2, token: randomUUID(), pid: deadPid, startedAt: Date.now() - 5_000, processIdentity: 'dead-slot-0' }));
   assert.equal(withFileLockSync(lockPath3, () => 'slot1-recovered', { timeoutMs: 2_000, staleAfterMs: 1_000 }), 'slot1-recovered');
   assert.equal(existsSync(deadSlot0), false, 'dead slot 0 claim must be cleaned up after slot 1 succeeds');
   assert.deepEqual(readdirSync(root3).filter((name) => name.includes('.reclaim.') || name.endsWith('.tmp')), []);
@@ -172,7 +170,7 @@ test('B2: four OS child processes racing to reclaim one dead lock maintain stric
   const tracePath = join(root, 'trace.log');
   const barrierPath = join(root, 'go');
   const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
-  writeFileSync(lockPath, JSON.stringify({ version: 2, token: 'dead-mp', pid: deadPid, startedAt: Date.now() - 10_000, processIdentity: 'dead-mp' }));
+  writeFileSync(lockPath, JSON.stringify({ version: 2, token: randomUUID(), pid: deadPid, startedAt: Date.now() - 10_000, processIdentity: 'dead-mp' }));
 
   const workerCode = `
     import { appendFileSync, existsSync } from 'node:fs';
@@ -186,21 +184,30 @@ test('B2: four OS child processes racing to reclaim one dead lock maintain stric
     }, { timeoutMs: 15_000, staleAfterMs: 1_000 });
   `;
 
-  const children = Array.from({ length: 4 }, (_, index) => spawn(
-    process.execPath,
-    ['--input-type=module', '-e', workerCode, lockPath, tracePath, barrierPath, `P${index}`],
-    { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
-  ));
+  // Register exit and error listeners immediately upon spawn (before waiting on the barrier).
+  const childPromises = Array.from({ length: 4 }, (_, index) => {
+    const child = spawn(
+      process.execPath,
+      ['--input-type=module', '-e', workerCode, lockPath, tracePath, barrierPath, `P${index}`],
+      { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
+    );
+    return new Promise<{ code: number | null; stderr: string; error?: Error }>((resolveExit) => {
+      let stderr = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk: string) => { stderr += chunk; });
+      child.once('error', (error) => resolveExit({ code: null, stderr, error }));
+      child.once('exit', (code) => resolveExit({ code, stderr }));
+    });
+  });
+
   await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
   writeFileSync(barrierPath, 'go');
 
-  const results = await Promise.all(children.map((child) => new Promise<{ code: number | null; stderr: string }>((resolveExit) => {
-    let stderr = '';
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk: string) => { stderr += chunk; });
-    child.once('exit', (code) => resolveExit({ code, stderr }));
-  })));
-  for (const res of results) assert.equal(res.code, 0, res.stderr);
+  const results = await Promise.all(childPromises);
+  for (const res of results) {
+    assert.equal(res.error, undefined, res.error?.message);
+    assert.equal(res.code, 0, res.stderr);
+  }
 
   const lines = readFileSync(tracePath, 'utf8').trim().split(/\r?\n/u);
   assert.equal(lines.length, 8);
@@ -217,36 +224,62 @@ test('B2: four OS child processes racing to reclaim one dead lock maintain stric
   assert.deepEqual(leftovers, [], `no stray reclaim/tmp files may remain, got: ${leftovers.join(', ')}`);
 });
 
-test('M2: stale staging .tmp files are cleaned up while live .tmp, fresh 0-byte .tmp, and .reclaimed files stay intact', (t) => {
+test('M2: stale UUID staging files are cleaned up while unrelated same-prefix .tmp files, live staging, and .reclaimed files stay intact', (t) => {
   const root = tempRoot(t, 'ano-lock-staging-gc-');
-  const lockPath = join(root, '.views.lock');
+  const lockPath = join(root, 'mutex');
   const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
   const ownId = readProcessIdentity(process.pid);
   assert.ok(ownId);
 
-  const deadTmp = join(root, '.views.lock.dead-owner.tmp');
-  const liveTmp = join(root, '.views.lock.live-owner.tmp');
-  const oldZeroTmp = join(root, '.views.lock.old-zero.tmp');
-  const freshZeroTmp = join(root, '.views.lock.fresh-zero.tmp');
-  const reclaimedDiag = join(root, '.views.lock.prev.reclaimed');
+  const deadUuid = randomUUID();
+  const liveUuid = randomUUID();
+  const oldZeroUuid = randomUUID();
+  const freshZeroUuid = randomUUID();
+  const mismatchedUuid = randomUUID();
+  const orphanSlotDigest = '0123456789abcdef';
 
-  writeFileSync(deadTmp, JSON.stringify({ version: 2, token: 'dead-owner', pid: deadPid, startedAt: Date.now() - 10_000, processIdentity: 'dead' }));
-  writeFileSync(liveTmp, JSON.stringify({ version: 2, token: 'live-owner', pid: process.pid, startedAt: Date.now(), processIdentity: ownId.key }));
-  writeFileSync(oldZeroTmp, '');
+  const deadTmp = join(root, `mutex.${deadUuid}.tmp`);
+  const liveTmp = join(root, `mutex.${liveUuid}.tmp`);
+  const oldZeroTmp = join(root, `mutex.${oldZeroUuid}.tmp`);
+  const freshZeroTmp = join(root, `mutex.${freshZeroUuid}.tmp`);
+  const deadOrphanSlot = join(root, `mutex.reclaim.${orphanSlotDigest}.0`);
+  const reclaimedDiag = join(root, 'mutex.prev.reclaimed');
+
+  // Unrelated same-prefix files that MUST NEVER be deleted:
+  const reportTmp = join(root, 'mutex.report.tmp');
+  const placeholderTmp = join(root, 'mutex.placeholder.tmp');
+  const wrongTokenTmp = join(root, `mutex.${mismatchedUuid}.tmp`);
+  const badReclaimFile = join(root, 'mutex.reclaim.nothex.0');
+
   const oldSec = (Date.now() - 120_000) / 1_000;
+  writeFileSync(deadTmp, JSON.stringify({ version: 2, token: deadUuid, pid: deadPid, startedAt: Date.now() - 10_000, processIdentity: 'dead' }));
+  writeFileSync(liveTmp, JSON.stringify({ version: 2, token: liveUuid, pid: process.pid, startedAt: Date.now(), processIdentity: ownId.key }));
+  writeFileSync(oldZeroTmp, '');
   utimesSync(oldZeroTmp, oldSec, oldSec);
   writeFileSync(freshZeroTmp, '');
+  writeFileSync(deadOrphanSlot, JSON.stringify({ version: 2, token: randomUUID(), pid: deadPid, startedAt: Date.now() - 10_000, processIdentity: 'dead' }));
   writeFileSync(reclaimedDiag, '{"diagnostic":true}');
 
+  writeFileSync(reportTmp, JSON.stringify({ version: 2, token: 'report', pid: deadPid, startedAt: Date.now() - 10_000 }));
+  writeFileSync(placeholderTmp, '');
+  utimesSync(placeholderTmp, oldSec, oldSec);
+  writeFileSync(wrongTokenTmp, JSON.stringify({ version: 2, token: randomUUID(), pid: deadPid, startedAt: Date.now() - 10_000 }));
+  writeFileSync(badReclaimFile, JSON.stringify({ version: 2, token: randomUUID(), pid: deadPid, startedAt: Date.now() - 10_000 }));
+
   assert.equal(withFileLockSync(lockPath, () => 'ok', { timeoutMs: 1_000, staleAfterMs: 1_000 }), 'ok');
-  assert.equal(existsSync(deadTmp), false, 'dead-owner staging tmp must be cleaned up');
-  assert.equal(existsSync(oldZeroTmp), false, 'aged 0-byte staging tmp must be cleaned up');
-  assert.equal(existsSync(liveTmp), true, 'live-owner staging tmp must NOT be deleted');
-  assert.equal(existsSync(freshZeroTmp), true, 'fresh 0-byte staging tmp must NOT be deleted');
+  assert.equal(existsSync(deadTmp), false, 'dead-owner UUID staging tmp must be cleaned up');
+  assert.equal(existsSync(oldZeroTmp), false, 'aged 0-byte UUID staging tmp must be cleaned up');
+  assert.equal(existsSync(deadOrphanSlot), false, 'dead orphan reclaim slot must be cleaned up');
+  assert.equal(existsSync(liveTmp), true, 'live-owner UUID staging tmp must NOT be deleted');
+  assert.equal(existsSync(freshZeroTmp), true, 'fresh 0-byte UUID staging tmp must NOT be deleted');
   assert.equal(existsSync(reclaimedDiag), true, '.reclaimed diagnostic file must NEVER be deleted');
+  assert.equal(existsSync(reportTmp), true, 'same-prefix non-UUID file mutex.report.tmp must NEVER be deleted');
+  assert.equal(existsSync(placeholderTmp), true, 'same-prefix non-UUID 0-byte file mutex.placeholder.tmp must NEVER be deleted');
+  assert.equal(existsSync(wrongTokenTmp), true, 'staging file whose internal token mismatches filename UUID must NEVER be deleted');
+  assert.equal(existsSync(badReclaimFile), true, 'non-hex reclaim filename must NEVER be deleted');
 });
 
-test('I2 & M3: verifyRecoveredLedger verifies full historical ACKs + payload digests and flags unreadable ledgers honestly', async (t) => {
+test('I2 & M3: verifyRecoveredLedger verifies historical ACKs, in-flight records across reopen, and SQLite view projections', async (t) => {
   const root = tempRoot(t, 'ano-crash-neg-');
   const ledger = await Ledger.open(root, { sessionId: 'neg-1' });
   let firstEventId = '';
@@ -273,9 +306,10 @@ test('I2 & M3: verifyRecoveredLedger verifies full historical ACKs + payload dig
   assert.equal(missingResult.ok, false);
   assert.equal(missingResult.ledgerReadable, true);
   assert.deepEqual(missingResult.missingKeys, ['CM-R1-S2']);
+  assert.deepEqual(missingResult.verifiedKeys, ['CM-R1-S1']);
   assert.match(missingResult.reason ?? '', /Lost 1 confirmed record/u);
 
-  // 2. Wrong payload digest on a historical record must be caught.
+  // 2. Wrong payload digest on a historical record must be reported in mismatchedKeys (never verifiedKeys).
   const badDigest = new Map<string, ConfirmedRecord>([
     ['CM-R1-S1', { seq: 1, kind: 'task.created', key: 'CM-R1-S1', eventId: firstEventId, idemKey: 'crash-matrix:1:1', payloadSha256: 'f'.repeat(64) }],
   ]);
@@ -287,9 +321,66 @@ test('I2 & M3: verifyRecoveredLedger verifies full historical ACKs + payload dig
   });
   assert.equal(mismatchResult.ok, false);
   assert.equal(mismatchResult.ledgerReadable, true);
+  assert.deepEqual(mismatchResult.verifiedKeys, []);
+  assert.deepEqual(mismatchResult.mismatchedKeys, ['CM-R1-S1']);
   assert.match(mismatchResult.reason ?? '', /mismatch/u);
 
-  // 3. Corrupting committed segment bytes makes the ledger unreadable (ledgerReadable=false).
+  // 3. In-flight record committed in a second segment disappearing right before post-continue reopen MUST be caught!
+  const rootInFlight = tempRoot(t, 'ano-crash-inflight-neg-');
+  const sA = await Ledger.open(rootInFlight, { sessionId: 'ack-sess' });
+  let ackRec!: ConfirmedRecord;
+  try {
+    const r = await sA.createTask('CM-R1-S1', ['src/a.ts'], 'Acked task', 'crash-matrix:1:1');
+    ackRec = { seq: 1, kind: 'task.created', key: 'CM-R1-S1', eventId: r.event!.id, idemKey: 'crash-matrix:1:1', payloadSha256: payloadDigest(r.event!.payload) };
+  } finally { sA.close(); }
+  const sB = await Ledger.open(rootInFlight, { sessionId: 'inflight-sess' });
+  let inFlightSegPath = '';
+  try {
+    await sB.createTask('CM-R1-S2', ['src/b.ts'], 'In-flight task', 'crash-matrix:1:2');
+    inFlightSegPath = sB.segmentPath;
+  } finally { sB.close(); }
+  const inFlightDisappear = await verifyRecoveredLedger(rootInFlight, new Map([[ackRec.key, ackRec]]), {
+    round: 1,
+    workerSessionId: 'inflight-sess',
+    verifierSessionId: 'verify-inflight',
+    continueKey: 'CM-CONT-1',
+    onBeforeContinueReopen: () => {
+      // Remove the in-flight segment and delete views.db so post-continue reopen observes CM-R1-S2 missing!
+      rmSync(inFlightSegPath);
+      const viewsDb = join(rootInFlight, '.ano', 'cache', 'views.db');
+      if (existsSync(viewsDb)) rmSync(viewsDb);
+    },
+  });
+  assert.equal(inFlightDisappear.ok, false);
+  assert.ok(
+    inFlightDisappear.missingKeys.includes('CM-R1-S2') || /observed segment|missing/iu.test(inFlightDisappear.reason ?? ''),
+    `expected in-flight disappearance to be caught, got: ${JSON.stringify(inFlightDisappear)}`,
+  );
+
+  // 4. SQLite view projection tampering (e.g. altered task title in views.db with warm checkpoint) is caught!
+  const rootViewTamper = tempRoot(t, 'ano-crash-view-tamper-');
+  const sV = await Ledger.open(rootViewTamper, { sessionId: 'view-sess' });
+  let viewRec!: ConfirmedRecord;
+  try {
+    const r = await sV.createTask('CM-R1-S1', ['src/v.ts'], 'True title', 'crash-matrix:1:1');
+    viewRec = { seq: 1, kind: 'task.created', key: 'CM-R1-S1', eventId: r.event!.id, idemKey: 'crash-matrix:1:1', payloadSha256: payloadDigest(r.event!.payload) };
+    await sV.saveCheckpoint();
+  } finally { sV.close(); }
+  const db = new DatabaseSync(join(rootViewTamper, '.ano', 'cache', 'views.db'));
+  try {
+    db.prepare('UPDATE tasks SET title = ? WHERE id = ?').run('Corrupted SQLite Title', 'CM-R1-S1');
+  } finally { db.close(); }
+  const viewCheck = await verifyRecoveredLedger(rootViewTamper, new Map([[viewRec.key, viewRec]]), {
+    round: 1,
+    workerSessionId: 'view-sess',
+    verifierSessionId: 'verify-view',
+    continueKey: 'CM-CONT-1',
+  });
+  assert.equal(viewCheck.ok, false);
+  assert.deepEqual(viewCheck.mismatchedKeys, ['CM-R1-S1']);
+  assert.match(viewCheck.reason ?? '', /SQLite task projection mismatch/u);
+
+  // 5. Corrupting committed segment bytes makes the ledger unreadable (ledgerReadable=false).
   const ledgerDir = join(root, '.ano', 'ledger');
   const segment = listSegmentFiles(ledgerDir)[0]!;
   const segmentPath = join(ledgerDir, segment);
@@ -345,14 +436,12 @@ test('I3: own partial tail is counted only after truncation and foreign partial 
   assert.equal(verified.ok, true, verified.reason);
   assert.equal(verified.truncatedOwnTail, true);
   assert.equal(verified.ignoredForeignTails, 1);
-  // Own segment grew only with CM-CONT-1 after truncating the partial tail, never retaining the partial bytes.
   assert.equal(readFileSync(ownSegPath, 'utf8').includes('partial-own'), false);
   assert.ok(statSync(ownSegPath).size > ownCommittedSize);
-  // Foreign segment bytes remained strictly identical.
   assert.deepEqual(readFileSync(foreignSegPath), foreignBeforeBytes);
 });
 
-test('I1 & M3: natural exit, safety timeout, and spawn failures are explicitly rejected and counted honestly', async () => {
+test('I1 & M3: natural exit, safety timeout, and spawn failures are explicitly rejected and preserve verified+lost+unverified===confirmed', async () => {
   // 1. Natural exit before kill must fail with naturalExits=1 and unverifiedConfirmedWrites=confirmedWrites.
   const natural = await runCrashMatrix({
     rounds: 1,
@@ -368,6 +457,7 @@ test('I1 & M3: natural exit, safety timeout, and spawn failures are explicitly r
   assert.equal(natural.roundsFailed, 1);
   assert.equal(natural.verifiedConfirmedWrites, 0);
   assert.equal(natural.unverifiedConfirmedWrites, natural.confirmedWrites);
+  assert.equal(natural.verifiedConfirmedWrites + natural.lostConfirmedWrites + natural.unverifiedConfirmedWrites, natural.confirmedWrites);
   assert.equal(natural.failures[0]?.outcome, 'natural_exit');
 
   // 2. Safety timeout firing must fail with timeoutKills=1 (never counted as passed!).
@@ -384,6 +474,7 @@ test('I1 & M3: natural exit, safety timeout, and spawn failures are explicitly r
   assert.equal(timedOut.timeoutKills, 1);
   assert.equal(timedOut.expectedKills, 0);
   assert.equal(timedOut.roundsFailed, 1);
+  assert.equal(timedOut.verifiedConfirmedWrites + timedOut.lostConfirmedWrites + timedOut.unverifiedConfirmedWrites, timedOut.confirmedWrites);
   assert.equal(timedOut.failures[0]?.outcome, 'timeout_kill');
 
   // 3. Spawn failure must fail cleanly within bounds with spawnFailures=1.
@@ -399,6 +490,7 @@ test('I1 & M3: natural exit, safety timeout, and spawn failures are explicitly r
   assert.equal(badSpawn.spawnFailures, 1);
   assert.equal(badSpawn.expectedKills, 0);
   assert.equal(badSpawn.roundsFailed, 1);
+  assert.equal(badSpawn.verifiedConfirmedWrites + badSpawn.lostConfirmedWrites + badSpawn.unverifiedConfirmedWrites, badSpawn.confirmedWrites);
   assert.equal(badSpawn.failures[0]?.outcome, 'spawn_failed');
 });
 

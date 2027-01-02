@@ -43,6 +43,7 @@ export interface CrashRoundFailure {
   readonly outcome: KillOutcome | 'verify_failed';
   readonly reason: string;
   readonly missingKeys?: readonly string[];
+  readonly mismatchedKeys?: readonly string[];
   readonly stderr?: string;
 }
 
@@ -80,8 +81,14 @@ export interface VerifyLedgerResult {
   readonly ok: boolean;
   /** True when the ledger opened and every record in `expected` was checked against replay+views. */
   readonly ledgerReadable: boolean;
+  /** Keys from `expected` verified present with matching raw payload digest and SQLite projection. */
+  readonly verifiedKeys: readonly string[];
   readonly missingKeys: readonly string[];
+  readonly mismatchedKeys: readonly string[];
+  /** Newly observed in-flight records committed by the killed worker (excludes continue-write probes). */
   readonly inFlightRecords: readonly ConfirmedRecord[];
+  /** Continue-write probe record appended and re-verified during recovery. */
+  readonly continueRecord?: ConfirmedRecord;
   readonly truncatedOwnTail: boolean;
   readonly ignoredForeignTails: number;
   readonly reason?: string;
@@ -176,17 +183,23 @@ interface PreOpenTailSnapshot {
 
 interface FullStateCheckResult {
   readonly ok: boolean;
+  readonly verifiedKeys: readonly string[];
   readonly missingKeys: readonly string[];
+  readonly mismatchedKeys: readonly string[];
   readonly inFlightRecords: readonly ConfirmedRecord[];
   readonly reason?: string;
 }
 
 /**
  * Unified full-set verifier used both immediately after crash recovery and
- * again after the continue-write reopen: checks every segment hash chain,
- * every expected record (event ID, kind, business key, idempotency key, and
- * canonical payload digest) in BOTH raw replay and SQLite views, and exact
- * task/note count parity between views and replay.
+ * again after the continue-write reopen:
+ * 1. Verifies every segment's cryptographic hash chain (`eventChain`).
+ * 2. Verifies every expected record in raw replay (`event.id`, `kind`,
+ *    `idem_key`, business key, and canonical `payloadSha256`).
+ * 3. Verifies every expected record's SQLite view projection matches the raw
+ *    event payload (`id`, `title`, `status`, `files` for tasks; `id`, `kind`,
+ *    `text`, `created_at` for notes).
+ * 4. Verifies exact task and note count parity between SQLite views and raw replay.
  */
 function verifyLedgerFullSet(
   ledger: Ledger,
@@ -198,7 +211,9 @@ function verifyLedgerFullSet(
     if (!eventChain(segment.events)) {
       return {
         ok: false,
+        verifiedKeys: [],
         missingKeys: [],
+        mismatchedKeys: [],
         inFlightRecords: [],
         reason: `Broken event hash chain (${stage}) in segment ${segment.name}`,
       };
@@ -217,7 +232,9 @@ function verifyLedgerFullSet(
     if (derived && !expected.has(derived.key)) inFlightRecords.push(derived);
   }
 
+  const verifiedKeys: string[] = [];
   const missingKeys: string[] = [];
+  const mismatchedKeys: string[] = [];
   const mismatchDetails: string[] = [];
   for (const record of expected.values()) {
     const event = replayByEventId.get(record.eventId);
@@ -236,20 +253,55 @@ function verifyLedgerFullSet(
       || eventBusinessKey !== record.key
       || payloadDigest(event.payload) !== record.payloadSha256
     ) {
-      mismatchDetails.push(`${record.key} (content/metadata mismatch at ${stage})`);
+      mismatchedKeys.push(record.key);
+      mismatchDetails.push(`${record.key} (raw replay mismatch at ${stage})`);
       continue;
     }
     if (record.kind === 'task.created') {
-      if (!ledger.getTask(record.key)) missingKeys.push(record.key);
-    } else if (!ledger.getNote(record.key)) {
-      missingKeys.push(record.key);
+      const viewTask = ledger.getTask(record.key);
+      if (!viewTask) {
+        missingKeys.push(record.key);
+        continue;
+      }
+      const expectedTitle = typeof event.payload['title'] === 'string' ? event.payload['title'] : undefined;
+      const expectedStatus = typeof event.payload['status'] === 'string' ? event.payload['status'] : 'todo';
+      const expectedFiles = Array.isArray(event.payload['declared_files']) ? event.payload['declared_files'] : [];
+      if (
+        viewTask.id !== record.key
+        || viewTask.title !== expectedTitle
+        || viewTask.status !== expectedStatus
+        || JSON.stringify(viewTask.declaredFiles) !== JSON.stringify(expectedFiles)
+      ) {
+        mismatchedKeys.push(record.key);
+        mismatchDetails.push(`${record.key} (SQLite task projection mismatch at ${stage})`);
+        continue;
+      }
+    } else {
+      const viewNote = ledger.getNote(record.key);
+      if (!viewNote) {
+        missingKeys.push(record.key);
+        continue;
+      }
+      if (
+        viewNote.id !== record.key
+        || viewNote.kind !== event.payload['kind']
+        || viewNote.text !== event.payload['text']
+        || viewNote.createdAt !== event.payload['created_at']
+      ) {
+        mismatchedKeys.push(record.key);
+        mismatchDetails.push(`${record.key} (SQLite note projection mismatch at ${stage})`);
+        continue;
+      }
     }
+    verifiedKeys.push(record.key);
   }
 
   if (mismatchDetails.length > 0) {
     return {
       ok: false,
+      verifiedKeys,
       missingKeys,
+      mismatchedKeys,
       inFlightRecords,
       reason: `Confirmed record mismatch (${stage}): ${mismatchDetails.slice(0, 5).join(', ')}`,
     };
@@ -257,7 +309,9 @@ function verifyLedgerFullSet(
   if (missingKeys.length > 0) {
     return {
       ok: false,
+      verifiedKeys,
       missingKeys,
+      mismatchedKeys,
       inFlightRecords,
       reason: `Lost ${missingKeys.length} confirmed record(s) at ${stage}: ${missingKeys.slice(0, 5).join(', ')}`,
     };
@@ -268,13 +322,15 @@ function verifyLedgerFullSet(
   if (viewTasks !== replayTaskCount || viewNotes !== replayNoteCount) {
     return {
       ok: false,
+      verifiedKeys: [],
       missingKeys: [],
+      mismatchedKeys: [],
       inFlightRecords,
       reason: `View/replay divergence at ${stage}: views=(tasks:${viewTasks}, notes:${viewNotes}) vs replay=(tasks:${replayTaskCount}, notes:${replayNoteCount})`,
     };
   }
 
-  return { ok: true, missingKeys: [], inFlightRecords };
+  return { ok: true, verifiedKeys, missingKeys: [], mismatchedKeys: [], inFlightRecords };
 }
 
 /**
@@ -284,10 +340,12 @@ function verifyLedgerFullSet(
  * 2. Ledger.open recovers dead locks, handles own/foreign tails, and syncs views.
  * 3. Post-open verification confirms own tails were truly truncated to
  *    `committedBytes` and foreign tails remain byte-identical before counting them.
- * 4. Every historical confirmed write matches raw segments and SQLite views on
- *    event ID, kind, business key, idempotency key, and canonical payload digest.
+ * 4. Every historical confirmed write matches raw segments and SQLite projected
+ *    fields (event ID, kind, business key, idempotency key, payload digest, and
+ *    view columns).
  * 5. The reopened ledger appends a new record, closes, reopens again, and
- *    re-verifies the FULL set (all historical ACKs + the continued write).
+ *    re-verifies the FULL set (all historical ACKs + newly observed in-flight
+ *    commits + the continued write).
  */
 export async function verifyRecoveredLedger(
   root: string,
@@ -297,6 +355,8 @@ export async function verifyRecoveredLedger(
     readonly workerSessionId: string;
     readonly verifierSessionId: string;
     readonly continueKey: string;
+    /** Test-only hook executed right before the post-continue fresh reopen. */
+    readonly onBeforeContinueReopen?: () => void;
   },
 ): Promise<VerifyLedgerResult> {
   const ledgerDir = join(root, '.ano', 'ledger');
@@ -314,7 +374,9 @@ export async function verifyRecoveredLedger(
           return {
             ok: false,
             ledgerReadable: false,
+            verifiedKeys: [],
             missingKeys: [],
+            mismatchedKeys: [],
             inFlightRecords: [],
             truncatedOwnTail: false,
             ignoredForeignTails: 0,
@@ -350,8 +412,10 @@ export async function verifyRecoveredLedger(
         if (afterSize !== tail.committedBytes || postSeg?.ignoredTail !== false) {
           return {
             ok: false,
-            ledgerReadable: true,
+            ledgerReadable: false,
+            verifiedKeys: [],
             missingKeys: [],
+            mismatchedKeys: [],
             inFlightRecords: [],
             truncatedOwnTail,
             ignoredForeignTails,
@@ -364,8 +428,10 @@ export async function verifyRecoveredLedger(
         if (afterBytes.length !== tail.rawBytes || sha256Hex(afterBytes) !== tail.fullSha256) {
           return {
             ok: false,
-            ledgerReadable: true,
+            ledgerReadable: false,
+            verifiedKeys: [],
             missingKeys: [],
+            mismatchedKeys: [],
             inFlightRecords: [],
             truncatedOwnTail,
             ignoredForeignTails,
@@ -381,7 +447,9 @@ export async function verifyRecoveredLedger(
       return {
         ok: false,
         ledgerReadable: true,
+        verifiedKeys: firstCheck.verifiedKeys,
         missingKeys: firstCheck.missingKeys,
+        mismatchedKeys: firstCheck.mismatchedKeys,
         inFlightRecords: firstCheck.inFlightRecords,
         truncatedOwnTail,
         ignoredForeignTails,
@@ -401,7 +469,9 @@ export async function verifyRecoveredLedger(
       return {
         ok: false,
         ledgerReadable: true,
+        verifiedKeys: firstCheck.verifiedKeys,
         missingKeys: [],
+        mismatchedKeys: [],
         inFlightRecords: firstCheck.inFlightRecords,
         truncatedOwnTail,
         ignoredForeignTails,
@@ -419,18 +489,27 @@ export async function verifyRecoveredLedger(
     verifier.close();
     verifier = undefined;
 
-    // Reopen fresh and re-verify EVERY historical confirmed record + continue-write.
+    options.onBeforeContinueReopen?.();
+
+    // Reopen fresh and re-verify EVERY historical confirmed record, EVERY newly
+    // discovered in-flight committed record, AND the continue-write probe.
     afterContinue = await Ledger.open(root, { sessionId: `post-${options.round}`, lockTimeoutMs: 15_000 });
     const postReplay = replayLedger(ledgerDir);
     const fullExpected = new Map(expected);
+    for (const inFlight of firstCheck.inFlightRecords) {
+      fullExpected.set(inFlight.key, inFlight);
+    }
     fullExpected.set(continueRecord.key, continueRecord);
     const secondCheck = verifyLedgerFullSet(afterContinue, postReplay, fullExpected, 'post-continue-reopen');
     if (!secondCheck.ok) {
       return {
         ok: false,
         ledgerReadable: true,
+        verifiedKeys: secondCheck.verifiedKeys,
         missingKeys: secondCheck.missingKeys,
+        mismatchedKeys: secondCheck.mismatchedKeys,
         inFlightRecords: firstCheck.inFlightRecords,
+        continueRecord,
         truncatedOwnTail,
         ignoredForeignTails,
         ...(secondCheck.reason === undefined ? {} : { reason: secondCheck.reason }),
@@ -440,8 +519,11 @@ export async function verifyRecoveredLedger(
     return {
       ok: true,
       ledgerReadable: true,
+      verifiedKeys: secondCheck.verifiedKeys,
       missingKeys: [],
-      inFlightRecords: [...firstCheck.inFlightRecords, continueRecord],
+      mismatchedKeys: [],
+      inFlightRecords: firstCheck.inFlightRecords,
+      continueRecord,
       truncatedOwnTail,
       ignoredForeignTails,
     };
@@ -449,7 +531,9 @@ export async function verifyRecoveredLedger(
     return {
       ok: false,
       ledgerReadable: false,
+      verifiedKeys: [],
       missingKeys: [],
+      mismatchedKeys: [],
       inFlightRecords: [],
       truncatedOwnTail,
       ignoredForeignTails,
@@ -469,6 +553,8 @@ interface ForceKillOutcome {
   readonly exited: boolean;
 }
 
+const KILL_TEARDOWN_BUDGET_MS = 3_000;
+
 async function forceKillChild(child: ChildProcess): Promise<ForceKillOutcome> {
   if (child.exitCode !== null || child.signalCode !== null) {
     return { attempted: false, killAccepted: false, usedTaskkill: false, taskkillStatus: null, exited: true };
@@ -476,10 +562,15 @@ async function forceKillChild(child: ChildProcess): Promise<ForceKillOutcome> {
   const exited = new Promise<boolean>((resolveExit) => {
     child.once('exit', () => resolveExit(true));
   });
-  const killAccepted = child.kill('SIGKILL');
+  let killAccepted = false;
+  try {
+    killAccepted = child.kill('SIGKILL');
+  } catch {
+    killAccepted = false;
+  }
   const fast = await Promise.race([
     exited,
-    new Promise<boolean>((resolveTimeout) => setTimeout(() => resolveTimeout(false), 3_000)),
+    new Promise<boolean>((resolveTimeout) => setTimeout(() => resolveTimeout(false), KILL_TEARDOWN_BUDGET_MS)),
   ]);
   if (fast) {
     return { attempted: true, killAccepted, usedTaskkill: false, taskkillStatus: null, exited: true };
@@ -489,11 +580,15 @@ async function forceKillChild(child: ChildProcess): Promise<ForceKillOutcome> {
   let finalExited = false;
   if (process.platform === 'win32' && child.pid !== undefined) {
     usedTaskkill = true;
-    const tk = spawnSync('taskkill', ['/PID', String(child.pid), '/F', '/T'], { encoding: 'utf8', windowsHide: true });
+    const tk = spawnSync('taskkill', ['/PID', String(child.pid), '/F', '/T'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: KILL_TEARDOWN_BUDGET_MS,
+    });
     taskkillStatus = tk.status;
     finalExited = await Promise.race([
       exited,
-      new Promise<boolean>((resolveTimeout) => setTimeout(() => resolveTimeout(false), 3_000)),
+      new Promise<boolean>((resolveTimeout) => setTimeout(() => resolveTimeout(false), KILL_TEARDOWN_BUDGET_MS)),
     ]);
   }
   return { attempted: true, killAccepted, usedTaskkill, taskkillStatus, exited: finalExited };
@@ -539,15 +634,19 @@ async function runWriterUntilKilled(
     { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
   );
 
+  let spawned = false;
   let ready = false;
   let killInitiated: 'none' | 'scheduled' | 'safety_timeout' = 'none';
   let killResult: ForceKillOutcome | undefined;
   let spawnError: Error | undefined;
+  let postSpawnError: Error | undefined;
   let stdoutRemainder = '';
   let stderr = '';
   const confirmed: ConfirmedRecord[] = [];
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   let killPromise: Promise<void> | undefined;
+
+  child.once('spawn', () => { spawned = true; });
 
   const startKill = (cause: 'scheduled' | 'safety_timeout'): void => {
     if (killInitiated !== 'none') return;
@@ -630,22 +729,44 @@ async function runWriterUntilKilled(
       resolveExit(info);
     };
     child.once('error', (error) => {
-      spawnError = error;
-      finish({ exitCode: null, signal: null, timedOutWaitingExit: false });
+      if (!spawned) spawnError = error;
+      else postSpawnError = error;
+      finish({ exitCode: child.exitCode, signal: child.signalCode, timedOutWaitingExit: false });
     });
     child.once('exit', (exitCode, signal) => {
       finish({ exitCode, signal, timedOutWaitingExit: false });
     });
-    // Bounded wait guard if child refuses to exit even after safety kill.
+    // Unified bounded wait guard if child refuses to exit even after safety kill.
     setTimeout(() => {
       finish({ exitCode: child.exitCode, signal: child.signalCode, timedOutWaitingExit: true });
-    }, safetyTimeoutMs + 8_000).unref();
+    }, safetyTimeoutMs + KILL_TEARDOWN_BUDGET_MS * 2 + 2_000).unref();
   });
 
   if (killTimer !== undefined) clearTimeout(killTimer);
   clearTimeout(safetyTimer);
-  if (killPromise !== undefined) await killPromise;
-  if (!exitInfo.timedOutWaitingExit) await Promise.all([stdoutClosed, stderrClosed]);
+  if (killPromise !== undefined) {
+    await Promise.race([
+      killPromise,
+      new Promise<void>((resolveTimeout) => setTimeout(resolveTimeout, KILL_TEARDOWN_BUDGET_MS * 2 + 500)),
+    ]);
+  }
+
+  // Unified bounded wait for stdout/stderr pipe closure so inherited FDs can never hang the runner.
+  let pipesTimedOut = false;
+  if (!exitInfo.timedOutWaitingExit) {
+    const pipesClosed = await Promise.race([
+      Promise.all([stdoutClosed, stderrClosed]).then(() => true),
+      new Promise<boolean>((resolveTimeout) => setTimeout(() => resolveTimeout(false), KILL_TEARDOWN_BUDGET_MS)),
+    ]);
+    if (!pipesClosed) {
+      pipesTimedOut = true;
+      child.stdout.destroy();
+      child.stderr.destroy();
+    }
+  } else {
+    child.stdout.destroy();
+    child.stderr.destroy();
+  }
 
   if (spawnError !== undefined) {
     return {
@@ -658,7 +779,7 @@ async function runWriterUntilKilled(
       detail: `Failed to spawn worker: ${spawnError.message}`,
     };
   }
-  if (exitInfo.timedOutWaitingExit || (killResult !== undefined && !killResult.exited)) {
+  if (postSpawnError !== undefined) {
     return {
       outcome: 'kill_failed',
       ready,
@@ -666,7 +787,20 @@ async function runWriterUntilKilled(
       stderr: stderr.trim(),
       exitCode: exitInfo.exitCode,
       signal: exitInfo.signal,
-      detail: `Worker did not exit after forced kill (code=${exitInfo.exitCode}, signal=${exitInfo.signal})`,
+      detail: `Post-spawn child error: ${postSpawnError.message}`,
+    };
+  }
+  if (exitInfo.timedOutWaitingExit || pipesTimedOut || (killResult !== undefined && !killResult.exited)) {
+    return {
+      outcome: 'kill_failed',
+      ready,
+      confirmed,
+      stderr: stderr.trim(),
+      exitCode: exitInfo.exitCode,
+      signal: exitInfo.signal,
+      detail: pipesTimedOut
+        ? `Worker stdio pipes did not close within ${KILL_TEARDOWN_BUDGET_MS}ms after kill`
+        : `Worker did not exit after forced kill (code=${exitInfo.exitCode}, signal=${exitInfo.signal})`,
     };
   }
   if (killInitiated === 'none' || !killResult?.attempted) {
@@ -741,6 +875,8 @@ interface BatchStats {
   failures: CrashRoundFailure[];
 }
 
+type AckState = 'verified' | 'lost' | 'unverified';
+
 async function runBatch(
   execPath: string,
   scriptPath: string,
@@ -756,7 +892,14 @@ async function runBatch(
 ): Promise<BatchStats> {
   const rng = mulberry32(deriveBatchSeed(baseSeed, batchIndex));
   const root = mkdtempSync(join(tmpdir(), `ano-crash-b${batchIndex}-`));
-  const expected = new Map<string, ConfirmedRecord>();
+  // Separate confirmed ACKs (which participate in verified/lost/unverified
+  // accounting) from in-flight commits and continue-write probes (which are
+  // still verified for durability but never inflate confirmedWrites counts).
+  const confirmedExpected = new Map<string, ConfirmedRecord>();
+  const confirmedStatus = new Map<string, AckState>();
+  const inFlightExpected = new Map<string, ConfirmedRecord>();
+  const continueExpected = new Map<string, ConfirmedRecord>();
+
   const stats: BatchStats = {
     roundsCompleted: 0,
     roundsPassed: 0,
@@ -815,18 +958,15 @@ async function runBatch(
       else if (run.outcome === 'spawn_failed') stats.spawnFailures += 1;
       else if (run.outcome === 'kill_failed') stats.killFailures += 1;
 
-      const roundConfirmedKeys = new Set<string>();
       for (const record of run.confirmed) {
-        expected.set(record.key, record);
-        roundConfirmedKeys.add(record.key);
+        confirmedExpected.set(record.key, record);
+        confirmedStatus.set(record.key, 'unverified');
         if (record.seq >= nextSeq) nextSeq = record.seq + 1;
       }
-      stats.confirmedWrites += run.confirmed.length;
 
       if (run.outcome !== 'expected_kill') {
         batchHadFailure = true;
         stats.roundsFailed += 1;
-        stats.unverifiedConfirmedWrites += run.confirmed.length;
         stats.failures.push({
           round,
           batch: batchIndex,
@@ -840,8 +980,13 @@ async function runBatch(
         break;
       }
 
+      const allExpected = new Map<string, ConfirmedRecord>([
+        ...confirmedExpected,
+        ...inFlightExpected,
+        ...continueExpected,
+      ]);
       const continueKey = `CM-CONT-${round}`;
-      const verified = await verifyRecoveredLedger(root, expected, {
+      const verified = await verifyRecoveredLedger(root, allExpected, {
         round,
         workerSessionId: sessionId,
         verifierSessionId,
@@ -856,18 +1001,23 @@ async function runBatch(
         batchHadFailure = true;
         stats.roundsFailed += 1;
         if (!verified.ledgerReadable) {
-          // Ledger could not be opened/replayed: do not guess verified or lost.
-          stats.unverifiedConfirmedWrites += run.confirmed.length;
+          // Ledger could not be opened/replayed: every confirmed ACK's current
+          // on-disk status is now unverified (never guessed as verified or lost).
+          for (const key of confirmedExpected.keys()) {
+            confirmedStatus.set(key, 'unverified');
+          }
         } else {
-          const roundMissing = verified.missingKeys.filter((key) => roundConfirmedKeys.has(key)).length;
-          const historicalMissing = verified.missingKeys.length - roundMissing;
-          stats.lostConfirmedWrites += verified.missingKeys.length;
-          // Only count this round's records that were NOT missing and NOT obscured by a failure.
-          // If historical records were lost or mismatch failed verification, mark non-missing round records conservatively as unverified.
-          if (historicalMissing > 0 || verified.missingKeys.length === 0) {
-            stats.unverifiedConfirmedWrites += Math.max(0, run.confirmed.length - roundMissing);
-          } else {
-            stats.verifiedConfirmedWrites += Math.max(0, run.confirmed.length - roundMissing);
+          const verifiedSet = new Set(verified.verifiedKeys);
+          const missingSet = new Set(verified.missingKeys);
+          const mismatchedSet = new Set(verified.mismatchedKeys);
+          for (const key of confirmedExpected.keys()) {
+            if (missingSet.has(key) || mismatchedSet.has(key)) {
+              confirmedStatus.set(key, 'lost');
+            } else if (verifiedSet.has(key)) {
+              confirmedStatus.set(key, 'verified');
+            } else {
+              confirmedStatus.set(key, 'unverified');
+            }
           }
         }
         stats.failures.push({
@@ -878,20 +1028,26 @@ async function runBatch(
           outcome: 'verify_failed',
           reason: verified.reason ?? 'Unknown verification failure',
           ...(verified.missingKeys.length > 0 ? { missingKeys: verified.missingKeys } : {}),
+          ...(verified.mismatchedKeys.length > 0 ? { mismatchedKeys: verified.mismatchedKeys } : {}),
           ...(run.stderr ? { stderr: run.stderr } : {}),
         });
         onRoundComplete?.(round, false);
         break;
       }
 
-      stats.verifiedConfirmedWrites += run.confirmed.length;
+      for (const key of confirmedExpected.keys()) {
+        confirmedStatus.set(key, 'verified');
+      }
       stats.continueWriteChecks += 1;
-      for (const extra of verified.inFlightRecords) {
-        expected.set(extra.key, extra);
-        if (extra.seq >= 0) {
+      for (const inFlight of verified.inFlightRecords) {
+        if (!confirmedExpected.has(inFlight.key) && !inFlightExpected.has(inFlight.key)) {
+          inFlightExpected.set(inFlight.key, inFlight);
           stats.inFlightCommittedWrites += 1;
-          if (extra.seq >= nextSeq) nextSeq = extra.seq + 1;
+          if (inFlight.seq >= nextSeq) nextSeq = inFlight.seq + 1;
         }
+      }
+      if (verified.continueRecord) {
+        continueExpected.set(verified.continueRecord.key, verified.continueRecord);
       }
       stats.roundsPassed += 1;
       onRoundComplete?.(round, true);
@@ -900,6 +1056,15 @@ async function runBatch(
     if (!batchHadFailure || !keepOnFailure) {
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }
+  }
+
+  // Derive mutually exclusive ACK counters directly from confirmedStatus so
+  // verified + lost + unverified === confirmedWrites always holds.
+  stats.confirmedWrites = confirmedStatus.size;
+  for (const state of confirmedStatus.values()) {
+    if (state === 'verified') stats.verifiedConfirmedWrites += 1;
+    else if (state === 'lost') stats.lostConfirmedWrites += 1;
+    else stats.unverifiedConfirmedWrites += 1;
   }
   return stats;
 }
@@ -1004,6 +1169,15 @@ export async function runCrashMatrix(options: CrashMatrixOptions): Promise<Crash
     continueWriteChecks: 0,
     failures: [],
   });
+
+  if (
+    aggregate.verifiedConfirmedWrites + aggregate.lostConfirmedWrites + aggregate.unverifiedConfirmedWrites
+    !== aggregate.confirmedWrites
+  ) {
+    throw new Error(
+      `CrashMatrixReport accounting invariant violated: verified(${aggregate.verifiedConfirmedWrites}) + lost(${aggregate.lostConfirmedWrites}) + unverified(${aggregate.unverifiedConfirmedWrites}) !== confirmed(${aggregate.confirmedWrites})`,
+    );
+  }
 
   const failures = [...aggregate.failures].sort((a, b) => a.round - b.round);
   const report: CrashMatrixReport = {
