@@ -132,22 +132,31 @@ function isUnquotedValueStop(code: number): boolean {
 }
 
 /**
- * Linear-time PEM private key redaction covering both complete BEGIN..END
- * blocks and truncated excerpts that omit the END footer.
+ * Strictly linear-time O(n) PEM private key redaction covering both complete
+ * BEGIN..END blocks and truncated excerpts that omit the END footer.
+ *
+ * Once a footer search returns `null`, `hasMoreFooters` flips to `false` so
+ * subsequent truncated BEGIN headers never re-scan to EOF.
  */
-function redactPemPrivateKeys(text: string): string {
+export function redactPemPrivateKeys(text: string, stats?: { footerSearches: number }): string {
   if (!text.includes('PRIVATE KEY-----')) return text;
   PEM_PRIVATE_KEY_HEADER.lastIndex = 0;
   let result = '';
   let cursor = 0;
+  let hasMoreFooters = true;
   while (true) {
     PEM_PRIVATE_KEY_HEADER.lastIndex = cursor;
     const header = PEM_PRIVATE_KEY_HEADER.exec(text);
     if (header === null) break;
     result += text.slice(cursor, header.index);
     const bodyStart = header.index + header[0].length;
-    PEM_PRIVATE_KEY_FOOTER.lastIndex = bodyStart;
-    const footer = PEM_PRIVATE_KEY_FOOTER.exec(text);
+    let footer: RegExpExecArray | null = null;
+    if (hasMoreFooters) {
+      if (stats !== undefined) stats.footerSearches += 1;
+      PEM_PRIVATE_KEY_FOOTER.lastIndex = bodyStart;
+      footer = PEM_PRIVATE_KEY_FOOTER.exec(text);
+      if (footer === null) hasMoreFooters = false;
+    }
     if (footer !== null) {
       result += '[redacted-private-key]';
       cursor = footer.index + footer[0].length;

@@ -12,7 +12,13 @@ import {
   resolveSystemGitExecutable,
 } from '../../src/core/git.ts';
 import { validateNodeTestCommand } from '../../src/gate/adapters/node.ts';
-import { buildVerificationEnv, executeEvidence, failureExcerpt, redactSecrets } from '../../src/gate/evidence.ts';
+import {
+  buildVerificationEnv,
+  executeEvidence,
+  failureExcerpt,
+  redactPemPrivateKeys,
+  redactSecrets,
+} from '../../src/gate/evidence.ts';
 import { isGitWorkTree } from '../../src/hooks/session.ts';
 import { runReadinessChecks } from '../../src/readiness/checks.ts';
 import type { Requirement } from '../../src/readiness/types.ts';
@@ -219,6 +225,15 @@ test('T1-G3: read-only git runners enumerate dangerous keys with POSIX ERE, fail
     'invalid git config regex (exit 6) must fail closed instead of returning empty overrides',
   );
 
+  // Exit 0 with non-empty stderr MUST also fail closed (aligned with documented contract).
+  await assert.rejects(
+    () => collectDangerousConfigOverrides(dir, {
+      execImpl: async () => ({ stdout: 'filter.evil.clean\0', stderr: 'warning: corrupted config include\n' }),
+    }),
+    /exit 0 with non-empty stderr/u,
+    'exit 0 with non-empty stderr must fail closed',
+  );
+
   // Drop a bogus project-local git executable to test cwd hijack resistance on Windows.
   writeFileSync(join(dir, process.platform === 'win32' ? 'git.exe' : 'git'), 'not-a-real-git-binary');
 
@@ -365,4 +380,18 @@ test('T3-G2: redactSecrets eliminates quadratic SECRET_ASSIGNMENT quantifier and
   assert.equal(redactSecrets(longAlpha), longAlpha);
   assert.equal(redactSecrets(longEq), longEq);
   assert.equal(redactSecrets(longWord), longWord);
+
+  // Deterministic O(n) bound on repeated truncated PEM headers without any END footer:
+  // footer search must run at most once across 1,000 truncated BEGIN blocks (not 1,000 times).
+  const pemCount = 1_000;
+  const manyTruncatedPems = Array.from(
+    { length: pemCount },
+    (_, i) => `-----BEGIN PRIVATE KEY-----\nMIIE1234567890SECRETBODY${String(i).padStart(4, '0')}\nkeep-line-${i}`,
+  ).join('\n');
+  const stats = { footerSearches: 0 };
+  const redactedPems = redactPemPrivateKeys(manyTruncatedPems, stats);
+  assert.equal(stats.footerSearches, 1, 'truncated PEM scanner must stop searching for END footers after the first miss');
+  assert.equal(redactedPems.includes('MIIE1234567890SECRETBODY'), false, 'every truncated PEM body must be redacted');
+  assert.equal(redactedPems.includes('keep-line-0'), true);
+  assert.equal(redactedPems.includes(`keep-line-${pemCount - 1}`), true);
 });

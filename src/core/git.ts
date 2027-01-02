@@ -105,9 +105,10 @@ export function hardenedGitEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS
  * `credential*.helper`) using pure `git config` (which never invokes filters or
  * hooks) and return `-c <key>=` overrides that neutralize every one of them.
  *
- * Fail-closed contract: exit code 0 parses keys, exit code 1 with empty stderr
- * means zero matching keys, and any other exit code (such as exit 6 invalid
- * regex), signal, or non-empty stderr throws.
+ * Fail-closed contract: exit code 0 with empty stderr parses keys, exit code 1
+ * with empty stderr means zero matching keys, and any other exit code (such as
+ * exit 6 invalid regex), signal, or non-empty stderr (on exit 0 or non-zero)
+ * throws.
  */
 export async function collectDangerousConfigOverrides(
   root: string,
@@ -115,16 +116,22 @@ export async function collectDangerousConfigOverrides(
     readonly gitExecutable?: string;
     readonly env?: NodeJS.ProcessEnv;
     readonly pattern?: string;
+    readonly execImpl?: (
+      file: string,
+      args: readonly string[],
+      execOptions: { cwd: string; encoding: 'utf8'; maxBuffer: number; windowsHide: boolean; env: NodeJS.ProcessEnv },
+    ) => Promise<{ stdout: string; stderr: string }>;
   } = {},
 ): Promise<string[]> {
   const resolvedRoot = resolve(root);
   const gitExecutable = options.gitExecutable ?? resolveSystemGitExecutable(resolvedRoot);
   const env = options.env ?? hardenedGitEnv(process.env);
   const pattern = options.pattern ?? DANGEROUS_REPO_CONFIG_PATTERN;
+  const runExec = options.execImpl ?? ((file, args, execOptions) => executeFile(file, args, execOptions));
 
   let stdout = '';
   try {
-    const result = await executeFile(
+    const result = await runExec(
       gitExecutable,
       [
         '--no-replace-objects',
@@ -144,8 +151,15 @@ export async function collectDangerousConfigOverrides(
         env,
       },
     );
+    const stderr = typeof result.stderr === 'string' ? result.stderr.trim() : '';
+    if (stderr.length > 0) {
+      throw new Error(`Failed to inspect git config for dangerous executable keys (exit 0 with non-empty stderr): ${stderr}`);
+    }
     stdout = result.stdout;
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Failed to inspect git config')) {
+      throw error;
+    }
     const err = error as { code?: number | string; signal?: string | null; stderr?: string; message?: string };
     const stderr = typeof err.stderr === 'string' ? err.stderr.trim() : '';
     // `git config --get-regexp` exits 1 with empty stderr when no keys match.
