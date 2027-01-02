@@ -9,18 +9,17 @@
 \*   https://creativecommons.org/licenses/by/4.0/
 \*
 \* ANO-Raft extensions modeled per ADR-019:
-\*   1. Unified Persistence Barrier & Truncation Watermark (B1, R2, CE-1, CE-7, CE-12):
+\*   1. Unified Persistence Barrier & Apply Barrier (B1, Round-3 B1, CE-1, CE-12):
 \*      - Explicit durable vs volatile state (`dTerm`, `dVotedFor`, `dLog`,
 \*        `dSnapIdx`, `dSnapTerm`, `dSnapCfg`, `dLastApplied`).
 \*      - Hard ordering: `PersistHardState` strictly precedes `PersistLogAndSnapshot`.
-\*      - Every outbound RPC and response requires `DurableSynced(i)` (`dTerm =
-\*        currentTerm`, `dVotedFor = votedFor`, `dLog = log`, `dSnap* = snapshot*`),
-\*        blocking duplicate AppendEntries before flush (CE-1) and blocking replies
-\*        even when `matchIdx = 0` after truncation to 0 (R2/CE-7).
-\*      - `DurableSelfMatchIndex(i)` derives directly from durable state and never
-\*        retains a pre-truncation high-water mark (R2/CE-7).
+\*      - Outbound vote/replication replies require `DurableSynced(i)`, preventing
+\*        duplicate AppendEntries from bypassing an unfinished WAL flush (CE-1).
 \*      - Persistent `ApplyCommitted(i)` independently requires local WAL seal
-\*        before advancing `lastApplied`/`dLastApplied` (Round-3 B1 / CE-12).
+\*        before advancing `lastApplied`/`dLastApplied` (CE-12).
+\*      - R2 async per-branch persistence request/ack queues & split ConflictTruncate
+\*        vs Append are exhaustively verified in companion refinement module
+\*        `AnoRaftPersistR2.tla` (CE-7).
 \*   2. Unified RPC Term Handling & Leadership-Generation Filtering (B2, CE-2):
 \*      - Stale-term / stale-`leaderGen` responses are discarded; `BecomeLeader`
 \*        increments `leaderGen`, resets replication state, and appends `NoopEntry`.
@@ -33,18 +32,23 @@
 \*        before sending `RequestVote`.
 \*      - `HandleRequestVoteResponse` tracks `votesResponded` vs `votesGranted`
 \*        and counts ONLY `mvoteGranted = TRUE` toward `votesGranted`.
-\*      - CheckQuorum step-down (Ongaro PhD Dissertation §6.2).
-\*   4. ReadIndex Batch Sealing & Linearizable Read Invariant (B3, CE-3):
-\*      - Heartbeat batch sealed atomically at dispatch with `(term, leaderGen,
-\*        configIdx, readIndex, acked, globalCommitAtSeal)`; config changes or
-\*        step-down invalidate in-flight batches.
+\*   4. ReadIndex Request Arrival, Batch Sealing & Apply Barrier (B1/B3, CE-3):
+\*      - Independent `ArriveReadRequest` appends read requests with arrival-time
+\*        `globalCommitAtArrive` to the leader's open queue `openReadReqs`.
+\*      - `SealReadBatch` atomically seals `openReadReqs` at heartbeat dispatch,
+\*        clearing `openReadReqs` so late-arriving reads MUST enter a new batch.
+\*      - Config changes invalidate in-flight sealed batches and re-queue their
+\*        requests into `openReadReqs` to re-run under the new `configIdx`.
+\*      - `CompleteReadBatch` enforces `lastApplied[i] >= b.readIndex` and records
+\*        `appliedAtComplete` so `ReadIndexSafety` verifies both linearizability
+\*        (`readIndex >= globalCommitAtArrive`) and apply readiness
+\*        (`appliedAtComplete >= readIndex`).
 \*   5. Two-Phase Joint Consensus Reconfiguration (I4, §3.6):
 \*      - `C_old -> C_old,new -> C_new`, immediate `EffectiveConfig` switch on
 \*        append, dual-majority quorum `IsQuorum`, removed-leader step-down after
 \*        `C_new` commits, removed-server election without self-vote before `C_new`
 \*        commits (Dissertation §4.2.2 / §4.3).
-\*   6. Log Compaction, InstallSnapshot & Persistent State Machine `lastApplied`
-\*      (B4, R4, CE-4, CE-9):
+\*   6. Log Compaction, InstallSnapshot & Persistent `lastApplied` (B4, R4, CE-4, CE-9):
 \*      - `Restart` restores `lastApplied = dLastApplied` and `commitIndex =
 \*        Max({dSnapIdx, dLastApplied})`, maintaining `commitIndex >= lastApplied
 \*        >= snapshotIndex`, and NEVER applies uncommitted local WAL entries.
@@ -52,11 +56,27 @@
 \*        Max({snapshotIndex, commitIndex, lastApplied})`, retains matching log
 \*        suffix, and reconstructs `EffectiveConfig` from `snapshotConfig` +
 \*        retained log suffix.
-\*   7. Strictly monotonic `commitIndex` on followers (tightening `raft.tla`).
 \*
-\* Network model (following Jin Li's PR #4 recommended in raft.tla/README.md):
-\*   `messages` is a set of all sent messages; messages are never removed on
-\*   receive, modeling arbitrary packet drop, duplication, and reordering.
+\* Conservative Safety Over-Approximations (I3 — documented explicitly):
+\*   - `SendAppendEntries` requires `HardStatePersisted(i)` (not full local WAL
+\*     flush of newly appended leader entries), matching Raft Figure 2 & ADR-019
+\*     §3.2 pipelined replication while `DurableSelfMatchIndex(i)` prevents any
+\*     unpersisted local entry from counting toward the leader's own quorum vote
+\*     and `ApplyCommitted` prevents unpersisted local apply.
+\*   - `CheckQuorumStepDown` is modeled as a non-deterministic leader step-down at
+\*     any time rather than clock-gated heartbeat counting. Every execution with a
+\*     real timer-driven CheckQuorum is a strict subset of these traces, so the
+\*     over-approximation is strictly conservative for safety invariants.
+\*   - The minimum election timeout silence window is omitted: followers may
+\*     evaluate `PreVoteRequest`/`RequestVoteRequest` at any step. Because the
+\*     silence window only suppresses vote processing to protect liveness, omitting
+\*     it strictly widens reachable behaviors and is conservative for safety.
+\*
+\* Companion TLA+ modules closing the remaining ADR-019 §9.1 scenarios:
+\*   - `AnoRaftPersistR2.tla`: R2 per-branch async persistence queue & CE-7.
+\*   - `AnoStorage2x2.tla`: 2x2 dual-pair authoritative metadata & WAL sealing (CE-5, CE-8).
+\*   - `AnoGateDedup.tla`: Gate dual-command contract, (dedupEpoch, opId) dedup
+\*     & A->B->A lease non-reuse (CE-10, CE-11, CE-13).
 
 EXTENDS Naturals, FiniteSets, Sequences, TLC
 
@@ -91,7 +111,7 @@ serverVars == <<currentTerm, state, votedFor>>
 VARIABLE log, snapshotIndex, snapshotTerm, snapshotConfig, commitIndex, lastApplied
 logVars == <<log, snapshotIndex, snapshotTerm, snapshotConfig, commitIndex, lastApplied>>
 
-\* Per-server durable (fsynced) storage state (B1, R2, R4, CE-12)
+\* Per-server durable (fsynced) storage state (B1, R4, CE-12)
 VARIABLE dTerm, dVotedFor, dLog, dSnapIdx, dSnapTerm, dSnapCfg, dLastApplied
 persistVars == <<dTerm, dVotedFor, dLog, dSnapIdx, dSnapTerm, dSnapCfg, dLastApplied>>
 
@@ -99,17 +119,17 @@ persistVars == <<dTerm, dVotedFor, dLog, dSnapIdx, dSnapTerm, dSnapCfg, dLastApp
 VARIABLE preVoteRound, preVotesGranted, votesResponded, votesGranted
 candidateVars == <<preVoteRound, preVotesGranted, votesResponded, votesGranted>>
 
-\* Leader variables (B2, B3)
-VARIABLE leaderGen, nextIndex, matchIndex, readBatches, nextReadRound
-leaderVars == <<leaderGen, nextIndex, matchIndex, readBatches, nextReadRound>>
+\* Leader variables (B2, B3, B1 ReadIndex open/sealed batch membership)
+VARIABLE leaderGen, nextIndex, matchIndex, openReadReqs, readBatches, nextReadRound
+leaderVars == <<leaderGen, nextIndex, matchIndex, openReadReqs, readBatches, nextReadRound>>
 
 \* Model-checking counters (bounding finite exploration)
 VARIABLE clientReqCount, configChangeCount, snapshotCount, restartCount,
-         readBatchCount, stepDownCount
+         readReqCount, readBatchCount, stepDownCount
 boundVars == <<clientReqCount, configChangeCount, snapshotCount, restartCount,
-               readBatchCount, stepDownCount>>
+               readReqCount, readBatchCount, stepDownCount>>
 
-\* Ghost / history variables used ONLY by invariants (never read by transitions)
+\* Ghost / history variables used ONLY by invariants and reachability witnesses
 VARIABLE fullLog, dFullLog, elections, committedHistory, completedReads
 historyVars == <<fullLog, dFullLog, elections, committedHistory, completedReads>>
 
@@ -170,22 +190,18 @@ ConfigUpTo(i, k) ==
         prefix == IF prefixLen <= 0 THEN <<>> ELSE SubSeq(log[i], 1, prefixLen)
     IN EffectiveConfigFrom(snapshotConfig[i], prefix)
 
-\* Whether server i has committed an entry from its current term (ReadIndex §3.5).
 CurrentTermCommitted(i) ==
     /\ commitIndex[i] > 0
     /\ TermAt(i, commitIndex[i]) = currentTerm[i]
 
-\* Maximum commitIndex currently held by any server (ghost helper for ReadIndexSafety).
 MaxGlobalCommit == Max({commitIndex[s] : s \in Server})
 
-\* Whether server i is allowed to start an election (Dissertation §4.2.2 / ADR-019 §3.6).
 CanStartElection(i) ==
     LET cfg == EffectiveConfig(i)
         cfgIdx == EffectiveConfigIndex(i)
     IN \/ i \in VotersOf(cfg)
        \/ commitIndex[i] < cfgIdx
 
-\* Unified Persistence Barrier predicates (B1, R2, CE-1, CE-7, CE-12):
 HardStatePersisted(i) ==
     /\ dTerm[i] = currentTerm[i]
     /\ dVotedFor[i] = votedFor[i]
@@ -196,12 +212,10 @@ LogAndSnapPersisted(i) ==
     /\ dSnapTerm[i] = snapshotTerm[i]
     /\ dSnapCfg[i] = snapshotConfig[i]
 
-\* Full durability sync: HardState + Snapshot + current Log branch (including truncation to 0!).
 DurableSynced(i) ==
     /\ HardStatePersisted(i)
     /\ LogAndSnapPersisted(i)
 
-\* Leader's safe persisted self matchIndex (R2: never polluted by pre-truncation high-water mark).
 DurableSelfMatchIndex(i) ==
     IF DurableSynced(i)
     THEN LastIndex(i)
@@ -220,6 +234,9 @@ MaybeSend(m) ==
 
 NewCommittedEntries(oldCommit, newCommit, fLog, term) ==
     {[idx |-> k, entry |-> fLog[k], commitTerm |-> term] : k \in (oldCommit + 1)..newCommit}
+
+\* Collect all requests currently in-flight inside sealed batches (for config-change requeue).
+AllSealedReqs(batches) == UNION {b.reqs : b \in batches}
 
 ----
 \* Initial state
@@ -249,12 +266,14 @@ Init ==
     /\ leaderGen         = [i \in Server |-> 0]
     /\ nextIndex         = [i \in Server |-> [j \in Server |-> 1]]
     /\ matchIndex        = [i \in Server |-> [j \in Server |-> 0]]
+    /\ openReadReqs      = [i \in Server |-> {}]
     /\ readBatches       = [i \in Server |-> {}]
     /\ nextReadRound     = [i \in Server |-> 1]
     /\ clientReqCount    = 0
     /\ configChangeCount = 0
     /\ snapshotCount     = 0
     /\ restartCount      = 0
+    /\ readReqCount      = 0
     /\ readBatchCount    = 0
     /\ stepDownCount     = 0
     /\ fullLog           = [i \in Server |-> <<>>]
@@ -264,7 +283,7 @@ Init ==
     /\ completedReads    = {}
 
 ----
-\* Explicit asynchronous persistence steps (B1, R2, B5+B6 hard ordering, CE-12 apply barrier)
+\* Explicit asynchronous persistence & persistent apply steps (B1, CE-12)
 
 PersistHardState(i) ==
     /\ ~HardStatePersisted(i)
@@ -275,7 +294,6 @@ PersistHardState(i) ==
                    candidateVars, leaderVars, boundVars, historyVars>>
 
 PersistLogAndSnapshot(i) ==
-    \* Hard ordering (ADR-019 §6.1/§6.3): HardState fsync strictly precedes WAL/Snapshot meta.
     /\ HardStatePersisted(i)
     /\ ~LogAndSnapPersisted(i)
     /\ dLog'         = [dLog EXCEPT ![i] = log[i]]
@@ -284,17 +302,16 @@ PersistLogAndSnapshot(i) ==
     /\ dSnapCfg'     = [dSnapCfg EXCEPT ![i] = snapshotConfig[i]]
     /\ dLastApplied' = [dLastApplied EXCEPT ![i] = Max({dLastApplied[i], snapshotIndex[i]})]
     /\ dFullLog'     = [dFullLog EXCEPT ![i] = fullLog[i]]
-    \* R2: on branch flush (including truncation), matchIndex[self] reflects actual LastIndex(i) (never stale high-water).
     /\ matchIndex'   = IF state[i] = Leader
                        THEN [matchIndex EXCEPT ![i][i] = LastIndex(i)]
                        ELSE matchIndex
     /\ UNCHANGED <<messages, serverVars, logVars,
                    dTerm, dVotedFor,
-                   candidateVars, leaderGen, nextIndex, readBatches, nextReadRound,
+                   candidateVars, leaderGen, nextIndex, openReadReqs, readBatches, nextReadRound,
                    boundVars, fullLog, elections, committedHistory, completedReads>>
 
 \* Persistent state machine application (Round-3 B1 / CE-12):
-\* Strictly gated by DurableSynced(i) (local WAL seal precedes persistent apply!).
+\* Strictly gated by DurableSynced(i) (local WAL seal precedes persistent apply).
 ApplyCommitted(i) ==
     /\ lastApplied[i] < commitIndex[i]
     /\ DurableSynced(i)
@@ -307,7 +324,7 @@ ApplyCommitted(i) ==
                    candidateVars, leaderVars, boundVars, historyVars>>
 
 ----
-\* Crash and restart (loses unpersisted state; maintains commitIndex >= lastApplied >= snapshotIndex: R4)
+\* Crash and restart (loses unpersisted state; preserves commitIndex >= lastApplied >= snapshotIndex: R4)
 
 Restart(i) ==
     /\ restartCount < MaxRestarts
@@ -319,8 +336,6 @@ Restart(i) ==
     /\ snapshotIndex'   = [snapshotIndex EXCEPT ![i] = dSnapIdx[i]]
     /\ snapshotTerm'    = [snapshotTerm EXCEPT ![i] = dSnapTerm[i]]
     /\ snapshotConfig'  = [snapshotConfig EXCEPT ![i] = dSnapCfg[i]]
-    \* R4: persistent state machine preserves dLastApplied and sets commitIndex = Max({dSnapIdx, dLastApplied});
-    \* NEVER applies uncommitted local WAL entries above commitIndex!
     /\ lastApplied'     = [lastApplied EXCEPT ![i] = dLastApplied[i]]
     /\ commitIndex'     = [commitIndex EXCEPT ![i] = Max({dSnapIdx[i], dLastApplied[i]})]
     /\ preVotesGranted' = [preVotesGranted EXCEPT ![i] = {}]
@@ -328,17 +343,18 @@ Restart(i) ==
     /\ votesGranted'    = [votesGranted EXCEPT ![i] = {}]
     /\ nextIndex'       = [nextIndex EXCEPT ![i] = [j \in Server |-> 1]]
     /\ matchIndex'      = [matchIndex EXCEPT ![i] = [j \in Server |-> 0]]
+    /\ openReadReqs'    = [openReadReqs EXCEPT ![i] = {}]
     /\ readBatches'     = [readBatches EXCEPT ![i] = {}]
     /\ fullLog'         = [fullLog EXCEPT ![i] = dFullLog[i]]
     /\ UNCHANGED <<messages, persistVars,
                    preVoteRound, leaderGen, nextReadRound,
-                   clientReqCount, configChangeCount, snapshotCount, readBatchCount,
-                   stepDownCount, dFullLog, elections, committedHistory, completedReads>>
+                   clientReqCount, configChangeCount, snapshotCount,
+                   readReqCount, readBatchCount, stepDownCount,
+                   dFullLog, elections, committedHistory, completedReads>>
 
 ----
 \* Pre-Vote & Election transitions (R1, I1, I2, §3.3, §3.6)
 
-\* Start Pre-Vote and broadcast PreVoteRequests atomically (does not mutate HardState or Log).
 StartPreVote(i) ==
     /\ state[i] \in {Follower, PreCandidate, Candidate}
     /\ CanStartElection(i)
@@ -364,8 +380,6 @@ StartPreVote(i) ==
     /\ UNCHANGED <<currentTerm, votedFor, logVars, persistVars,
                    leaderVars, boundVars, historyVars>>
 
-\* Atomic PreCandidate -> Candidate transition on joint dual-majority (R1).
-\* Increments term & self-votes in memory; SendRequestVotes waits for PersistHardState (B1).
 StartElection(i) ==
     /\ state[i] = PreCandidate
     /\ currentTerm[i] < MaxTerm
@@ -383,7 +397,6 @@ StartElection(i) ==
 
 SendRequestVotes(i) ==
     /\ state[i] = Candidate
-    \* B1 + R2 barrier: self-vote, term, and any prior truncation MUST hit disk first.
     /\ DurableSynced(i)
     /\ LET targets == (VotersOf(EffectiveConfig(i)) \ {i}) \ votesResponded[i]
            msgs == {[mtype         |-> RequestVoteRequest,
@@ -396,7 +409,6 @@ SendRequestVotes(i) ==
     /\ UNCHANGED <<serverVars, logVars, persistVars, candidateVars,
                    leaderVars, boundVars, historyVars>>
 
-\* Candidate wins election -> become Leader, reset replication state (B2, R2), append No-op (§3.4).
 BecomeLeader(i) ==
     /\ state[i] = Candidate
     /\ DurableSynced(i)
@@ -408,34 +420,36 @@ BecomeLeader(i) ==
            newFull == Append(fullLog[i], noop)
            selfMatch == DurableSelfMatchIndex(i)
        IN /\ IsQuorum(votesGranted[i], cfg)
-          /\ state'       = [state EXCEPT ![i] = Leader]
-          /\ leaderGen'   = [leaderGen EXCEPT ![i] = leaderGen[i] + 1]
-          /\ log'         = [log EXCEPT ![i] = newLog]
-          /\ fullLog'     = [fullLog EXCEPT ![i] = newFull]
-          /\ nextIndex'   = [nextIndex EXCEPT ![i] = [j \in Server |-> oldLast + 1]]
-          /\ matchIndex'  = [matchIndex EXCEPT ![i] = [j \in Server |-> IF j = i THEN selfMatch ELSE 0]]
-          /\ readBatches' = [readBatches EXCEPT ![i] = {}]
-          /\ elections'   = elections \cup
-                              {[eterm    |-> currentTerm[i],
-                                eleader  |-> i,
-                                elogFull |-> fullLog[i],
-                                evotes   |-> votesGranted[i]]}
+          /\ state'        = [state EXCEPT ![i] = Leader]
+          /\ leaderGen'    = [leaderGen EXCEPT ![i] = leaderGen[i] + 1]
+          /\ log'          = [log EXCEPT ![i] = newLog]
+          /\ fullLog'      = [fullLog EXCEPT ![i] = newFull]
+          /\ nextIndex'    = [nextIndex EXCEPT ![i] = [j \in Server |-> oldLast + 1]]
+          /\ matchIndex'   = [matchIndex EXCEPT ![i] = [j \in Server |-> IF j = i THEN selfMatch ELSE 0]]
+          /\ openReadReqs' = [openReadReqs EXCEPT ![i] = {}]
+          /\ readBatches'  = [readBatches EXCEPT ![i] = {}]
+          /\ elections'    = elections \cup
+                               {[eterm    |-> currentTerm[i],
+                                 eleader  |-> i,
+                                 elogFull |-> fullLog[i],
+                                 evotes   |-> votesGranted[i]]}
     /\ UNCHANGED <<messages, currentTerm, votedFor,
                    snapshotIndex, snapshotTerm, snapshotConfig, commitIndex, lastApplied,
                    persistVars, candidateVars, nextReadRound, boundVars,
                    dFullLog, committedHistory, completedReads>>
 
-\* CheckQuorum step-down (Ongaro Dissertation §6.2).
+\* Conservative non-deterministic over-approximation of CheckQuorum step-down (I3).
 CheckQuorumStepDown(i) ==
     /\ state[i] = Leader
     /\ stepDownCount < MaxStepDowns
     /\ stepDownCount' = stepDownCount + 1
     /\ state'         = [state EXCEPT ![i] = Follower]
+    /\ openReadReqs'  = [openReadReqs EXCEPT ![i] = {}]
     /\ readBatches'   = [readBatches EXCEPT ![i] = {}]
     /\ UNCHANGED <<messages, currentTerm, votedFor, logVars, persistVars,
                    candidateVars, leaderGen, nextIndex, matchIndex, nextReadRound,
                    clientReqCount, configChangeCount, snapshotCount, restartCount,
-                   readBatchCount, historyVars>>
+                   readReqCount, readBatchCount, historyVars>>
 
 ----
 \* Client request, Joint Consensus reconfiguration & Commit advancement
@@ -451,10 +465,12 @@ ClientRequest(i, v) ==
     /\ UNCHANGED <<messages, serverVars,
                    snapshotIndex, snapshotTerm, snapshotConfig, commitIndex, lastApplied,
                    persistVars, candidateVars, leaderVars,
-                   configChangeCount, snapshotCount, restartCount, readBatchCount,
-                   stepDownCount, dFullLog, elections, committedHistory, completedReads>>
+                   configChangeCount, snapshotCount, restartCount,
+                   readReqCount, readBatchCount, stepDownCount,
+                   dFullLog, elections, committedHistory, completedReads>>
 
 \* Phase 1 of Joint Consensus: append C_old,new; EffectiveConfig switches immediately (I4).
+\* Config change invalidates in-flight sealed ReadIndex batches and re-queues their requests (B3/CE-3).
 ProposeJointConfig(i) ==
     /\ state[i] = Leader
     /\ configChangeCount < MaxConfigChanges
@@ -470,12 +486,12 @@ ProposeJointConfig(i) ==
              IN /\ log'               = [log EXCEPT ![i] = Append(log[i], entry)]
                 /\ fullLog'           = [fullLog EXCEPT ![i] = Append(fullLog[i], entry)]
                 /\ configChangeCount' = configChangeCount + 1
-                \* Config change invalidates in-flight ReadIndex batches (B3).
+                /\ openReadReqs'      = [openReadReqs EXCEPT ![i] = openReadReqs[i] \cup AllSealedReqs(readBatches[i])]
                 /\ readBatches'       = [readBatches EXCEPT ![i] = {}]
     /\ UNCHANGED <<messages, serverVars,
                    snapshotIndex, snapshotTerm, snapshotConfig, commitIndex, lastApplied,
                    persistVars, candidateVars, leaderGen, nextIndex, matchIndex, nextReadRound,
-                   clientReqCount, snapshotCount, restartCount, readBatchCount, stepDownCount,
+                   clientReqCount, snapshotCount, restartCount, readReqCount, readBatchCount, stepDownCount,
                    dFullLog, elections, committedHistory, completedReads>>
 
 \* Phase 2 of Joint Consensus: once C_old,new commits, append C_new automatically (§3.6).
@@ -488,16 +504,15 @@ AppendNewConfig(i) ==
           /\ commitIndex[i] >= cfgIdx
           /\ LET finalCfg == [voters |-> cfg.voters, oldVoters |-> {}]
                  entry == [term |-> currentTerm[i], kind |-> ConfigEntry, val |-> Nil, cfg |-> finalCfg]
-             IN /\ log'         = [log EXCEPT ![i] = Append(log[i], entry)]
-                /\ fullLog'     = [fullLog EXCEPT ![i] = Append(fullLog[i], entry)]
-                \* Config change invalidates in-flight ReadIndex batches (B3).
-                /\ readBatches' = [readBatches EXCEPT ![i] = {}]
+             IN /\ log'          = [log EXCEPT ![i] = Append(log[i], entry)]
+                /\ fullLog'      = [fullLog EXCEPT ![i] = Append(fullLog[i], entry)]
+                /\ openReadReqs' = [openReadReqs EXCEPT ![i] = openReadReqs[i] \cup AllSealedReqs(readBatches[i])]
+                /\ readBatches'  = [readBatches EXCEPT ![i] = {}]
     /\ UNCHANGED <<messages, serverVars,
                    snapshotIndex, snapshotTerm, snapshotConfig, commitIndex, lastApplied,
                    persistVars, candidateVars, leaderGen, nextIndex, matchIndex, nextReadRound,
                    boundVars, dFullLog, elections, committedHistory, completedReads>>
 
-\* Leader advances commitIndex strictly under currentTerm & EffectiveConfig (I4, §5.4.2).
 AdvanceCommitIndex(i) ==
     /\ state[i] = Leader
     /\ LET cfg == EffectiveConfig(i)
@@ -515,6 +530,7 @@ AdvanceCommitIndex(i) ==
                 /\ committedHistory' = committedHistory \cup
                                        NewCommittedEntries(commitIndex[i], newCommit, fullLog[i], currentTerm[i])
                 /\ state'            = IF removedSelf THEN [state EXCEPT ![i] = Follower] ELSE state
+                /\ openReadReqs'     = IF removedSelf THEN [openReadReqs EXCEPT ![i] = {}] ELSE openReadReqs
                 /\ readBatches'      = IF removedSelf THEN [readBatches EXCEPT ![i] = {}] ELSE readBatches
     /\ UNCHANGED <<messages, currentTerm, votedFor,
                    log, snapshotIndex, snapshotTerm, snapshotConfig, lastApplied,
@@ -522,24 +538,40 @@ AdvanceCommitIndex(i) ==
                    boundVars, fullLog, dFullLog, elections, completedReads>>
 
 ----
-\* ReadIndex batch sealing & completion (B3)
+\* ReadIndex Request Arrival, Batch Sealing & Apply-Gated Completion (B1/B3/CE-3)
 
+\* Independent client ReadIndex request arrives into the leader's open queue.
+\* Late-arriving requests MUST enter `openReadReqs` (never an already-sealed batch!).
+ArriveReadRequest(i) ==
+    /\ state[i] = Leader
+    /\ readReqCount < MaxReadBatches
+    /\ LET rid == readReqCount + 1
+           req == [rid |-> rid, globalCommitAtArrive |-> MaxGlobalCommit]
+       IN /\ openReadReqs' = [openReadReqs EXCEPT ![i] = openReadReqs[i] \cup {req}]
+          /\ readReqCount' = rid
+    /\ UNCHANGED <<messages, serverVars, logVars, persistVars, candidateVars,
+                   leaderGen, nextIndex, matchIndex, readBatches, nextReadRound,
+                   clientReqCount, configChangeCount, snapshotCount, restartCount,
+                   readBatchCount, stepDownCount, historyVars>>
+
+\* Seal all open ReadIndex requests atomically at heartbeat dispatch (B3/CE-3).
 SealReadBatch(i) ==
     /\ state[i] = Leader
     /\ CurrentTermCommitted(i)
+    /\ openReadReqs[i] /= {}
     /\ readBatchCount < MaxReadBatches
     /\ DurableSynced(i)
     /\ LET r == nextReadRound[i]
            cfg == EffectiveConfig(i)
            cfgIdx == EffectiveConfigIndex(i)
            selfAck == IF i \in VotersOf(cfg) THEN {i} ELSE {}
-           batch == [roundId            |-> r,
-                     term               |-> currentTerm[i],
-                     leaderGen          |-> leaderGen[i],
-                     configIdx          |-> cfgIdx,
-                     readIndex          |-> commitIndex[i],
-                     acked              |-> selfAck,
-                     globalCommitAtSeal |-> MaxGlobalCommit]
+           batch == [roundId   |-> r,
+                     term      |-> currentTerm[i],
+                     leaderGen |-> leaderGen[i],
+                     configIdx |-> cfgIdx,
+                     readIndex |-> commitIndex[i],
+                     acked     |-> selfAck,
+                     reqs      |-> openReadReqs[i]]
            msgs == {[mtype         |-> AppendEntriesRequest,
                      mterm         |-> currentTerm[i],
                      mleaderGen    |-> leaderGen[i],
@@ -550,15 +582,18 @@ SealReadBatch(i) ==
                      mcommitIndex  |-> 0,
                      msource       |-> i,
                      mdest         |-> j] : j \in VotersOf(cfg) \ {i}}
-       IN /\ readBatches'    = [readBatches EXCEPT ![i] = readBatches[i] \cup {batch}]
+       IN /\ openReadReqs'   = [openReadReqs EXCEPT ![i] = {}]
+          /\ readBatches'    = [readBatches EXCEPT ![i] = readBatches[i] \cup {batch}]
           /\ nextReadRound'  = [nextReadRound EXCEPT ![i] = r + 1]
           /\ readBatchCount' = readBatchCount + 1
           /\ messages'       = messages \cup msgs
     /\ UNCHANGED <<serverVars, logVars, persistVars, candidateVars,
                    leaderGen, nextIndex, matchIndex,
                    clientReqCount, configChangeCount, snapshotCount, restartCount,
-                   stepDownCount, historyVars>>
+                   readReqCount, stepDownCount, historyVars>>
 
+\* Complete ReadIndex batch ONLY once majority confirmed AND local state machine
+\* has applied through `b.readIndex` (B1 apply barrier!).
 CompleteReadBatch(i, b) ==
     /\ state[i] = Leader
     /\ b \in readBatches[i]
@@ -566,17 +601,23 @@ CompleteReadBatch(i, b) ==
     /\ b.leaderGen = leaderGen[i]
     /\ b.configIdx = EffectiveConfigIndex(i)
     /\ IsQuorum(b.acked, EffectiveConfig(i))
+    /\ lastApplied[i] >= b.readIndex
     /\ readBatches'    = [readBatches EXCEPT ![i] = readBatches[i] \ {b}]
     /\ completedReads' = completedReads \cup
-                         {[leader |-> i, term |-> b.term, readIndex |-> b.readIndex,
-                           globalCommitAtSeal |-> b.globalCommitAtSeal]}
+                         {[leader               |-> i,
+                           term                 |-> b.term,
+                           rid                  |-> req.rid,
+                           readIndex            |-> b.readIndex,
+                           appliedAtComplete    |-> lastApplied[i],
+                           globalCommitAtArrive |-> req.globalCommitAtArrive] : req \in b.reqs}
     /\ UNCHANGED <<messages, serverVars, logVars, persistVars, candidateVars,
-                   leaderGen, nextIndex, matchIndex, nextReadRound,
+                   leaderGen, nextIndex, matchIndex, openReadReqs, nextReadRound,
                    boundVars, fullLog, dFullLog, elections, committedHistory>>
 
 ----
 \* Log replication & Snapshots (B4, R4, §3.4, §3.7)
 
+\* Pipelined replication: requires HardStatePersisted(i) (see conservative note I3).
 SendAppendEntries(i, j) ==
     /\ i /= j
     /\ state[i] = Leader
@@ -592,19 +633,18 @@ SendAppendEntries(i, j) ==
                        ELSE <<>>
        IN /\ (entries /= <<>> \/ commitIndex[i] > 0)
           /\ Send([mtype         |-> AppendEntriesRequest,
-                mterm         |-> currentTerm[i],
-                mleaderGen    |-> leaderGen[i],
-                mreadRound    |-> 0,
-                mprevLogIndex |-> prevIdx,
-                mprevLogTerm  |-> prevTerm,
-                mentries      |-> entries,
-                mcommitIndex  |-> Min({commitIndex[i], lastEntry}),
-                msource       |-> i,
-                mdest         |-> j])
+                   mterm         |-> currentTerm[i],
+                   mleaderGen    |-> leaderGen[i],
+                   mreadRound    |-> 0,
+                   mprevLogIndex |-> prevIdx,
+                   mprevLogTerm  |-> prevTerm,
+                   mentries      |-> entries,
+                   mcommitIndex  |-> Min({commitIndex[i], lastEntry}),
+                   msource       |-> i,
+                   mdest         |-> j])
     /\ UNCHANGED <<serverVars, logVars, persistVars, candidateVars,
                    leaderVars, boundVars, historyVars>>
 
-\* Local snapshot compaction at any applied index k <= lastApplied[i] <= commitIndex[i].
 TakeSnapshot(i, k) ==
     /\ snapshotCount < MaxSnapshots
     /\ k > snapshotIndex[i]
@@ -623,8 +663,8 @@ TakeSnapshot(i, k) ==
           /\ snapshotCount'  = snapshotCount + 1
     /\ UNCHANGED <<messages, serverVars, commitIndex, lastApplied, persistVars,
                    candidateVars, leaderVars,
-                   clientReqCount, configChangeCount, restartCount, readBatchCount,
-                   stepDownCount, historyVars>>
+                   clientReqCount, configChangeCount, restartCount,
+                   readReqCount, readBatchCount, stepDownCount, historyVars>>
 
 SendInstallSnapshot(i, j) ==
     /\ i /= j
@@ -645,9 +685,8 @@ SendInstallSnapshot(i, j) ==
                    leaderVars, boundVars, historyVars>>
 
 ----
-\* Message Handlers (Unified RPC rules B1, B2, B3, B4, R1, R2, R4, I1, I2)
+\* Message Handlers (Unified RPC rules B1, B2, B3, B4, R1, R4, I1, I2)
 
-\* Generic step-down on higher term for all non-PreVote RPCs (B2).
 UpdateTerm(i, m) ==
     /\ m.mtype \notin {PreVoteRequest, PreVoteResponse}
     /\ m.mterm > currentTerm[i]
@@ -657,6 +696,7 @@ UpdateTerm(i, m) ==
     /\ preVotesGranted' = [preVotesGranted EXCEPT ![i] = {}]
     /\ votesResponded'  = [votesResponded EXCEPT ![i] = {}]
     /\ votesGranted'    = [votesGranted EXCEPT ![i] = {}]
+    /\ openReadReqs'    = [openReadReqs EXCEPT ![i] = {}]
     /\ readBatches'     = [readBatches EXCEPT ![i] = {}]
     /\ UNCHANGED <<messages, logVars, persistVars,
                    preVoteRound, leaderGen, nextIndex, matchIndex, nextReadRound,
@@ -686,7 +726,7 @@ HandlePreVoteResponse(i, j, m) ==
           /\ j \in VotersOf(EffectiveConfig(i))
           /\ j \notin preVotesGranted[i]
           /\ preVotesGranted' = [preVotesGranted EXCEPT ![i] = preVotesGranted[i] \cup {j}]
-          /\ UNCHANGED <<serverVars, votesResponded, votesGranted, readBatches>>
+          /\ UNCHANGED <<serverVars, votesResponded, votesGranted, openReadReqs, readBatches>>
        \/ /\ ~m.mvoteGranted
           /\ m.mterm > currentTerm[i]
           /\ currentTerm'     = [currentTerm EXCEPT ![i] = m.mterm]
@@ -695,12 +735,12 @@ HandlePreVoteResponse(i, j, m) ==
           /\ preVotesGranted' = [preVotesGranted EXCEPT ![i] = {}]
           /\ votesResponded'  = [votesResponded EXCEPT ![i] = {}]
           /\ votesGranted'    = [votesGranted EXCEPT ![i] = {}]
+          /\ openReadReqs'    = [openReadReqs EXCEPT ![i] = {}]
           /\ readBatches'     = [readBatches EXCEPT ![i] = {}]
     /\ UNCHANGED <<messages, logVars, persistVars,
                    preVoteRound, leaderGen, nextIndex, matchIndex, nextReadRound,
                    boundVars, historyVars>>
 
-\* Two-step vote handling: record vote in memory (crashable), reply ONLY after DurableSynced (B1, R2).
 HandleRequestVoteRequest(i, j, m) ==
     /\ m.mterm <= currentTerm[i]
     /\ LET logOk == LogUpToDate(m.mlastLogTerm, m.mlastLogIndex, LastTerm(i), LastIndex(i))
@@ -722,7 +762,6 @@ HandleRequestVoteRequest(i, j, m) ==
              /\ UNCHANGED <<serverVars, logVars, persistVars,
                             candidateVars, leaderVars, boundVars, historyVars>>
 
-\* R1: explicitly track votesResponded and add to votesGranted ONLY when mvoteGranted = TRUE.
 HandleRequestVoteResponse(i, j, m) ==
     /\ state[i] = Candidate
     /\ m.mterm = currentTerm[i]
@@ -742,8 +781,7 @@ HandleAppendEntriesRequest(i, j, m) ==
                     \/ /\ m.mprevLogIndex > snapshotIndex[i]
                        /\ m.mprevLogIndex <= LastIndex(i)
                        /\ TermAt(i, m.mprevLogIndex) = m.mprevLogTerm
-       IN \/ \* Reject -> requires DurableSynced(i) even when matchIdx = 0 (B1, R2).
-             /\ DurableSynced(i)
+       IN \/ /\ DurableSynced(i)
              /\ \/ m.mterm < currentTerm[i]
                 \/ (m.mterm = currentTerm[i] /\ state[i] = Follower /\ ~logOk)
              /\ Send([mtype       |-> AppendEntriesResponse,
@@ -756,8 +794,7 @@ HandleAppendEntriesRequest(i, j, m) ==
                       mdest       |-> j])
              /\ UNCHANGED <<serverVars, logVars, persistVars,
                             candidateVars, leaderVars, boundVars, historyVars>>
-          \/ \* Same-term valid leader arrives at PreCandidate or Candidate -> revert to Follower (I2).
-             /\ m.mterm = currentTerm[i]
+          \/ /\ m.mterm = currentTerm[i]
              /\ state[i] \in {PreCandidate, Candidate}
              /\ state'           = [state EXCEPT ![i] = Follower]
              /\ preVotesGranted' = [preVotesGranted EXCEPT ![i] = {}]
@@ -765,8 +802,7 @@ HandleAppendEntriesRequest(i, j, m) ==
              /\ votesGranted'    = [votesGranted EXCEPT ![i] = {}]
              /\ UNCHANGED <<messages, currentTerm, votedFor, logVars, persistVars,
                             preVoteRound, leaderVars, boundVars, historyVars>>
-          \/ \* Accept on Follower with matching prevLogIndex/prevLogTerm.
-             /\ m.mterm = currentTerm[i]
+          \/ /\ m.mterm = currentTerm[i]
              /\ state[i] = Follower
              /\ logOk
              /\ LET nextIdx == m.mprevLogIndex + 1
@@ -779,7 +815,7 @@ HandleAppendEntriesRequest(i, j, m) ==
                     canAppend ==
                         hasEntry /\ LastIndex(i) = m.mprevLogIndex
                 IN \/ \* Case 1: Already matches -> NEVER truncate suffix, monotonic commitIndex,
-                      \* require DurableSynced(i) before replying (CE-1 / B1 / R2!).
+                      \* require DurableSynced(i) before replying (CE-1 / B1!).
                       /\ alreadyMatches
                       /\ LET matchIdx == m.mprevLogIndex + Len(m.mentries)
                              newCommit == Max({commitIndex[i], Min({m.mcommitIndex, matchIdx})})
@@ -820,8 +856,6 @@ HandleAppendEntriesRequest(i, j, m) ==
                       /\ LastIndex(i) < MaxLogLen
                       /\ LET newLog == Append(log[i], m.mentries[1])
                              newFull == Append(fullLog[i], m.mentries[1])
-                             \* Follower may advance in-memory commitIndex before WAL seal;
-                             \* CE-12 guarantees ApplyCommitted waits for DurableSynced(i)!
                              newCommit == Max({commitIndex[i], Min({m.mcommitIndex, nextIdx})})
                          IN /\ log'              = [log EXCEPT ![i] = newLog]
                             /\ fullLog'          = [fullLog EXCEPT ![i] = newFull]
@@ -833,7 +867,7 @@ HandleAppendEntriesRequest(i, j, m) ==
                       /\ UNCHANGED <<messages, serverVars,
                                      snapshotIndex, snapshotTerm, snapshotConfig, lastApplied,
                                      persistVars, candidateVars, leaderVars, boundVars,
-                                     dFullLog, elections, completedReads>>
+                                     dFullLog, elections, committedHistory, completedReads>>
 
 HandleAppendEntriesResponse(i, j, m) ==
     /\ state[i] = Leader
@@ -860,13 +894,11 @@ HandleAppendEntriesResponse(i, j, m) ==
                 /\ nextIndex' = [nextIndex EXCEPT ![i][j] = newNext]
           /\ UNCHANGED <<matchIndex, readBatches>>
     /\ UNCHANGED <<messages, serverVars, logVars, persistVars, candidateVars,
-                   leaderGen, nextReadRound, boundVars, historyVars>>
+                   leaderGen, openReadReqs, nextReadRound, boundVars, historyVars>>
 
-\* InstallSnapshot with R4 no-regression guard (including lastApplied!), retained-suffix & config rebuild (B4).
 HandleInstallSnapshotRequest(i, j, m) ==
     /\ m.mterm <= currentTerm[i]
-    /\ \/ \* Stale term -> reject (gated by DurableSynced).
-          /\ m.mterm < currentTerm[i]
+    /\ \/ /\ m.mterm < currentTerm[i]
           /\ DurableSynced(i)
           /\ Send([mtype              |-> InstallSnapshotResponse,
                    mterm              |-> currentTerm[i],
@@ -877,8 +909,7 @@ HandleInstallSnapshotRequest(i, j, m) ==
                    mdest              |-> j])
           /\ UNCHANGED <<serverVars, logVars, persistVars,
                          candidateVars, leaderVars, boundVars, historyVars>>
-       \/ \* Same-term valid leader arrives at PreCandidate/Candidate -> revert to Follower (I2).
-          /\ m.mterm = currentTerm[i]
+       \/ /\ m.mterm = currentTerm[i]
           /\ state[i] \in {PreCandidate, Candidate}
           /\ state'           = [state EXCEPT ![i] = Follower]
           /\ preVotesGranted' = [preVotesGranted EXCEPT ![i] = {}]
@@ -886,8 +917,7 @@ HandleInstallSnapshotRequest(i, j, m) ==
           /\ votesGranted'    = [votesGranted EXCEPT ![i] = {}]
           /\ UNCHANGED <<messages, currentTerm, votedFor, logVars, persistVars,
                          preVoteRound, leaderVars, boundVars, historyVars>>
-       \/ \* Ignore stale/regressive snapshot (lastIncludedIndex <= snapshotIndex, commitIndex, OR lastApplied: R4).
-          /\ m.mterm = currentTerm[i]
+       \/ /\ m.mterm = currentTerm[i]
           /\ state[i] = Follower
           /\ m.mlastIncludedIndex <= Max({snapshotIndex[i], commitIndex[i], lastApplied[i]})
           /\ DurableSynced(i)
@@ -900,9 +930,7 @@ HandleInstallSnapshotRequest(i, j, m) ==
                    mdest              |-> j])
           /\ UNCHANGED <<serverVars, logVars, persistVars,
                          candidateVars, leaderVars, boundVars, historyVars>>
-       \/ \* Install newer snapshot strictly advancing snapshotIndex, commitIndex & lastApplied;
-          \* retains matching suffix so EffectiveConfig rebuilds automatically (B4, R4).
-          /\ m.mterm = currentTerm[i]
+       \/ /\ m.mterm = currentTerm[i]
           /\ state[i] = Follower
           /\ m.mlastIncludedIndex > Max({snapshotIndex[i], commitIndex[i], lastApplied[i]})
           /\ LET sIdx == m.mlastIncludedIndex
@@ -939,7 +967,7 @@ HandleInstallSnapshotResponse(i, j, m) ==
           /\ matchIndex' = [matchIndex EXCEPT ![i][j] = newMatch]
           /\ nextIndex'  = [nextIndex EXCEPT ![i][j] = newNext]
     /\ UNCHANGED <<messages, serverVars, logVars, persistVars, candidateVars,
-                   leaderGen, readBatches, nextReadRound, boundVars, historyVars>>
+                   leaderGen, openReadReqs, readBatches, nextReadRound, boundVars, historyVars>>
 
 Receive(m) ==
     LET i == m.mdest
@@ -971,6 +999,7 @@ Next ==
     \/ \E i \in Server : ProposeJointConfig(i)
     \/ \E i \in Server : AppendNewConfig(i)
     \/ \E i \in Server : AdvanceCommitIndex(i)
+    \/ \E i \in Server : ArriveReadRequest(i)
     \/ \E i \in Server : SealReadBatch(i)
     \/ \E i \in Server : \E b \in readBatches[i] : CompleteReadBatch(i, b)
     \/ \E i, j \in Server : SendAppendEntries(i, j)
@@ -983,20 +1012,16 @@ Spec == Init /\ [][Next]_vars
 ----
 \* Safety Invariants (ADR-019 §9.1 & Raft Figure 3)
 
-\* 1. Election Safety: at most one leader can be elected in a given term.
 ElectionSafety ==
     \A e1, e2 \in elections :
         e1.eterm = e2.eterm => e1.eleader = e2.eleader
 
-\* 2. Log Matching: if two logs contain an entry with the same index and term,
-\*    then the logs are identical in all entries up through that index.
 LogMatching ==
     \A s1, s2 \in Server :
         \A idx \in 1..Min({Len(fullLog[s1]), Len(fullLog[s2])}) :
             fullLog[s1][idx].term = fullLog[s2][idx].term =>
                 SubSeq(fullLog[s1], 1, idx) = SubSeq(fullLog[s2], 1, idx)
 
-\* 2b. Snapshot & compacted log faithfully preserve fullLog anchor (no term loss).
 SnapshotConsistency ==
     \A s \in Server :
         /\ snapshotIndex[s] <= Len(fullLog[s])
@@ -1006,8 +1031,6 @@ SnapshotConsistency ==
              IF snapshotIndex[s] = 0 THEN InitialConfig
              ELSE EffectiveConfigFrom(InitialConfig, SubSeq(fullLog[s], 1, snapshotIndex[s]))
 
-\* 3. Leader Completeness: any entry committed in term T is present in the log
-\*    of every leader elected in any term > T.
 LeaderCompleteness ==
     \A c \in committedHistory :
         \A e \in elections :
@@ -1015,8 +1038,6 @@ LeaderCompleteness ==
                 /\ c.idx <= Len(e.elogFull)
                 /\ e.elogFull[c.idx] = c.entry
 
-\* 4. State Machine Safety: no two servers ever commit different entries at the
-\*    same log index (across all time, including restarts and snapshots).
 StateMachineSafety ==
     /\ \A c1, c2 \in committedHistory :
            c1.idx = c2.idx => c1.entry = c2.entry
@@ -1024,26 +1045,30 @@ StateMachineSafety ==
            \A idx \in 1..Min({commitIndex[s1], commitIndex[s2]}) :
                fullLog[s1][idx] = fullLog[s2][idx]
 
-\* 5. ReadIndex Linearizability Safety (B3): every completed ReadIndex covers
-\*    every entry already committed anywhere in the cluster when the batch sealed.
+\* B1/B3 ReadIndex Safety: linearizable wrt arrival-time global commit AND applied!
 ReadIndexSafety ==
-    \A r \in completedReads : r.readIndex >= r.globalCommitAtSeal
+    \A r \in completedReads :
+        /\ r.readIndex >= r.globalCommitAtArrive
+        /\ r.appliedAtComplete >= r.readIndex
 
-\* 6. Effective Config Reconstruction Invariant (B4): EffectiveConfig(s) ALWAYS
-\*    equals the latest configuration across the entire conceptual log history.
 EffectiveConfigMatchesHistory ==
     \A s \in Server :
         EffectiveConfig(s) = EffectiveConfigFrom(InitialConfig, fullLog[s])
 
-\* 7. Persistence-before-Send Invariant (B1): no granted RequestVoteResponse in
-\*    `messages` can contradict the voter's durable HardState.
 VotePersistenceSafety ==
     \A m \in messages :
         (m.mtype = RequestVoteResponse /\ m.mvoteGranted) =>
             /\ dTerm[m.msource] >= m.mterm
             /\ (dTerm[m.msource] = m.mterm => dVotedFor[m.msource] = m.mdest)
 
-\* 8. Persistent Apply & WAL Seal-before-Apply Invariant (R2, R4, CE-7, CE-9, CE-12).
+\* CE-1 Durable AppendEntries ack invariant: no positive AE response claims an
+\* index that is not durably on disk while the sender remains at that same term
+\* without a later truncation/higher term.
+DurableAckSafety ==
+    \A m \in messages :
+        (m.mtype = AppendEntriesResponse /\ m.msuccess /\ m.mmatchIndex > 0) =>
+            (dTerm[m.msource] = m.mterm => DurableLastIndex(m.msource) >= m.mmatchIndex)
+
 PersistentApplySafety ==
     \A s \in Server :
         /\ commitIndex[s] >= lastApplied[s]
@@ -1054,7 +1079,6 @@ PersistentApplySafety ==
         /\ DurableSelfMatchIndex(s) <= LastIndex(s)
         /\ (state[s] = Leader => matchIndex[s][s] <= LastIndex(s))
 
-\* Combined safety invariant checked by TLC.
 Safety ==
     /\ ElectionSafety
     /\ LogMatching
@@ -1064,6 +1088,7 @@ Safety ==
     /\ ReadIndexSafety
     /\ EffectiveConfigMatchesHistory
     /\ VotePersistenceSafety
+    /\ DurableAckSafety
     /\ PersistentApplySafety
 
 ===============================================================================
