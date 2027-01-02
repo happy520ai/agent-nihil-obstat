@@ -219,7 +219,7 @@ export interface ClientRealMatrixReport {
 // Sanitization & metadata helpers (zero conversation text / secrets / tokens)
 // ---------------------------------------------------------------------------
 
-/** Strip ANSI escapes, bearer/API tokens, emails, and local user paths from diagnostic strings. */
+/** Strip ANSI escapes, bearer/API tokens, emails, and all local absolute/UNC/tmp paths from diagnostic strings. */
 export function sanitizeDiagnosticText(input: string): string {
   return input
     .replace(/\x1b\[[0-9;?]*[A-Za-z]/gu, '')
@@ -228,11 +228,32 @@ export function sanitizeDiagnosticText(input: string): string {
     .replace(/\b(?:xoxb|xoxp|AIza)[A-Za-z0-9._-]{8,}\b/gu, '[REDACTED_TOKEN]')
     .replace(/Bearer\s+[A-Za-z0-9._-]{8,}/giu, 'Bearer [REDACTED]')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/gu, '[REDACTED_EMAIL]')
-    .replace(/[A-Za-z]:\\Users\\[^\\\s"']+/gu, '[USER_HOME]')
-    .replace(/\/(?:Users|home)\/[^/\s"']+/gu, '[USER_HOME]')
+    .replace(/\\\\[^\s"'<>|)\],;]+/gu, '[REDACTED_PATH]')
+    .replace(/[A-Za-z]:[\\/][^\s"'<>|)\],;]+/gu, '[REDACTED_PATH]')
+    .replace(/(?<![A-Za-z0-9._~:-])\/(?:Users|home|tmp|var|private|mnt|opt|srv|root|etc)\/[^\s"'<>|)\],;]+/gu, '[REDACTED_PATH]')
     .replace(/\s+/gu, ' ')
     .trim()
     .slice(0, 260);
+}
+
+/** Format an allowlisted metadata-only summary line for stderr diagnostics (zero payloads/body text). */
+export function formatSafeWireEventLine(record: Record<string, unknown>): string | null {
+  if (record['event'] !== 'tools/call') return null;
+  const toolName = typeof record['toolName'] === 'string' ? record['toolName'] : 'unknown';
+  const op = typeof record['op'] === 'string' ? record['op'] : null;
+  const ok = record['ok'] === true;
+  const errorKind = typeof record['errorKind'] === 'string' ? record['errorKind'] : null;
+  const durationMs = typeof record['durationMs'] === 'number' && Number.isFinite(record['durationMs']) ? record['durationMs'] : null;
+  const phase = typeof record['phase'] === 'string' ? record['phase'] : 'unknown';
+  return JSON.stringify({
+    event: 'tools/call',
+    toolName,
+    ...(op !== null ? { op } : {}),
+    ok,
+    ...(errorKind !== null ? { errorKind } : {}),
+    durationMs,
+    phase,
+  });
 }
 
 export function emptyToolCalls(): Record<AnoToolName, ToolCallSummary> {
@@ -390,14 +411,19 @@ export function createTempGitFixture(prefix = 'ano-s44-matrix-'): string {
 }
 
 /**
- * Write a tiny transparent stdio MCP proxy inside `repoDir` that launches the
- * branch's real `dist/surface/mcp.js` and logs ONLY safe JSON-RPC metadata
- * (initialize, tools/list names, tools/call toolName + ok + durationMs).
- * Zero prompts, arguments, response bodies, tokens, or account data are logged.
+ * Build the transparent stdio MCP observer script. Records ONLY safe JSON-RPC
+ * metadata (initialize protocolVersion, tools/list names, tools/call toolName,
+ * fixed operation/scope label, ok boolean, fixed errorKind category, durationMs).
+ * Never reads or logs prompts, arguments, response content, error messages,
+ * tokens, or account data.
  */
-function writeWireObserverProxy(repoDir: string, mcpServerEntry: string, logPath: string, phaseFile: string): string {
-  const proxyPath = join(repoDir, '.ano-matrix-proxy.mjs');
-  const script = `import { spawn } from 'node:child_process';
+export function buildWireObserverProxySource(
+  repoDir: string,
+  mcpServerEntry: string,
+  logPath: string,
+  phaseFile: string,
+): string {
+  return `import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 
 const serverEntry = ${JSON.stringify(mcpServerEntry)};
@@ -423,6 +449,7 @@ const child = spawn(process.execPath, [serverEntry], {
 });
 
 const pending = new Map();
+const ALLOWED_OPS = new Set(['create', 'update', 'complete', 'cancel', 'reopen', 'task', 'release', 'context', 'drift', 'security', 'license', 'governance', 'dependencies']);
 
 function inspectMessage(direction, msg) {
   if (!msg || typeof msg !== 'object') return;
@@ -435,7 +462,8 @@ function inspectMessage(direction, msg) {
     } else if (msg.method === 'tools/call' && idKey !== null) {
       const toolName = msg.params && typeof msg.params.name === 'string' ? msg.params.name : 'unknown';
       const args = msg.params && typeof msg.params.arguments === 'object' && msg.params.arguments !== null ? msg.params.arguments : {};
-      const op = typeof args.operation === 'string' ? args.operation : typeof args.scope === 'string' ? args.scope : undefined;
+      const rawOp = typeof args.operation === 'string' ? args.operation : typeof args.scope === 'string' ? args.scope : undefined;
+      const op = rawOp !== undefined && ALLOWED_OPS.has(rawOp) ? rawOp : undefined;
       pending.set(idKey, { method: 'tools/call', toolName, op, startedAt: Date.now() });
     }
   } else if (direction === 's2c' && msg.id !== undefined && msg.id !== null) {
@@ -451,13 +479,18 @@ function inspectMessage(direction, msg) {
       const names = Array.isArray(msg.result?.tools) ? msg.result.tools.map((t) => String(t.name)) : [];
       record({ event: 'tools/list', toolNames: names, durationMs });
     } else if (req.method === 'tools/call') {
-      const isErr = Boolean(msg.error) || Boolean(msg.result?.isError);
-      let errHint;
-      if (isErr) {
-        const rawErr = msg.error?.message ?? (Array.isArray(msg.result?.content) ? msg.result.content.find((c) => c.type === 'text')?.text : '');
-        errHint = String(rawErr ?? '').replace(/\\s+/g, ' ').slice(0, 100);
-      }
-      record({ event: 'tools/call', toolName: req.toolName, ...(req.op ? { op: req.op } : {}), ok: !isErr, durationMs, ...(errHint ? { errHint } : {}) });
+      const hasRpcError = Boolean(msg.error);
+      const hasToolError = Boolean(msg.result?.isError);
+      const isErr = hasRpcError || hasToolError;
+      const errorKind = hasRpcError ? 'jsonrpc_error' : hasToolError ? 'tool_error' : null;
+      record({
+        event: 'tools/call',
+        toolName: req.toolName,
+        ...(req.op ? { op: req.op } : {}),
+        ok: !isErr,
+        ...(errorKind !== null ? { errorKind } : {}),
+        durationMs,
+      });
     }
   }
 }
@@ -507,7 +540,11 @@ child.on('exit', (code) => {
   process.exit(code ?? 0);
 });
 `;
-  writeFileSync(proxyPath, script, 'utf8');
+}
+
+function writeWireObserverProxy(repoDir: string, mcpServerEntry: string, logPath: string, phaseFile: string): string {
+  const proxyPath = join(repoDir, '.ano-matrix-proxy.mjs');
+  writeFileSync(proxyPath, buildWireObserverProxySource(repoDir, mcpServerEntry, logPath, phaseFile), 'utf8');
   return proxyPath;
 }
 
@@ -824,7 +861,13 @@ async function runSingleClient(
       const wireLines = readFileSync(wireLogPath, 'utf8').trim().split(/\r?\n/u).filter(Boolean);
       process.stderr.write(`[client-matrix] ${spec.clientId} wire events (${wireLines.length}), ledger=${ledger.diag}\n`);
       for (const wl of wireLines) {
-        if (wl.includes('"tools/call"')) process.stderr.write(`  ${wl}\n`);
+        try {
+          const parsed = JSON.parse(wl) as Record<string, unknown>;
+          const safe = formatSafeWireEventLine(parsed);
+          if (safe !== null) process.stderr.write(`  ${safe}\n`);
+        } catch {
+          /* ignore non-JSON lines */
+        }
       }
     }
     const allSevenOk = EXPECTED_ANO_TOOLS.every((name) => wireSummary.toolCalls[name].ok);
