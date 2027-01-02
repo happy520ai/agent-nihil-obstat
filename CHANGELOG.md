@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.1 — Trustworthy main
+
+Scope and gates are defined by `docs/adr/ADR-018-production-readiness.md`. This is still a pre-1.0 early-access package: it makes no production-readiness or service-level claim.
+
+### Included since 0.1.0
+- The M39–M43 integration merged in #33: business knowledge ingest and hybrid recall, capability inventory, evidence-first retrieval and the opt-in knowledge compiler. Retrieval results are measured on synthetic corpora only.
+- The seven MCP tools are unchanged. `brief` accepts a standalone `context_budget`, which now enables memory context instead of being rejected.
+
+### Fixed
+- Absolute `sqlite://` sources are accepted when an ancestor directory is a link, as with `/var` and `/tmp` on macOS. A linked database file is still refused.
+- A degraded structure graph is no longer reported as fresh on a cache hit, and verification errors list the degraded reasons.
+- Go standard library and third-party imports are external nodes instead of semantic gaps.
+
+### Development
+- CI runs the full suite once per OS/Node lane with Windows split into shards, measures coverage separately and nightly, and exposes `ci-ok` as the single required check.
+- A test file whose process never exits is stopped and reported by name.
+- The dashboard plugin's `npm test` runs the real installed-plugin smoke. It previously printed a fixed passing summary without testing anything.
+
 ## 0.1.0 — Public early-access alpha
 
 - Add the Go language pack for single-`go.mod` projects: L0/L1 structure discovery, import edges, conservative unknown/degraded handling, and fail-closed native Go test evidence.
