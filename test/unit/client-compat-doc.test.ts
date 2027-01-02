@@ -40,8 +40,13 @@ test('S4.5 compatibility matrix is generated from real evidence and check-docs f
   assert.equal(opencode?.realSession?.status, 'passed');
 
   const codex = generatedJson.clients.find((c) => c.clientId === 'codex');
-  assert.notEqual(codex?.mcp, 'validated', 'partial run must not claim validated');
-  assert.equal(codex?.realSession?.status, 'partial');
+  assert.equal(codex?.mcp, 'validated');
+  assert.equal(codex?.supportStatus, 'tested');
+  assert.equal(codex?.realSession?.status, 'passed');
+
+  const claudeCode = generatedJson.clients.find((c) => c.clientId === 'claude-code');
+  assert.notEqual(claudeCode?.mcp, 'validated', 'partial run must not claim validated');
+  assert.equal(claudeCode?.realSession?.status, 'partial');
 
   // Hand-editing either the Markdown matrix or JSON matrix must fail verification!
   const scratch = await mkdtemp(join(tmpdir(), 'ano-s45-drift-'));

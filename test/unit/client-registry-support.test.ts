@@ -91,9 +91,9 @@ test('S4.2 removes CodeGeeX, Tabnine and Replit support claims and marks them un
     now: () => WITHIN_90_DAYS,
   });
   assert.equal(plan.summary.unsupported, 3);
-  assert.equal(plan.summary.tested, 2);
+  assert.equal(plan.summary.tested, 3);
   assert.equal(plan.summary.needsRetest, 0);
-  assert.equal(plan.summary.untested, 19);
+  assert.equal(plan.summary.untested, 18);
   for (const id of ['codegeex', 'tabnine', 'replit-agent'] as const) {
     const entry = plan.clients.find((client) => client.clientId === id);
     assert.ok(entry);

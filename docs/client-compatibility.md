@@ -7,8 +7,8 @@
 
 - 实测数据源：`docs/evidence/client-real-matrix.json`（日期：2027-01-02，环境：`win32/x64` / Node `v24.14.0`，被测服务：`dist/surface/mcp.js`）
 - 机器可读矩阵：`docs/evidence/client-support-matrix.json`（schema `ano.client-support-matrix/1`）
-- 24 客户端汇总：**已实测 2** / 需重测 0 / 待实测 19 / 不支持 3（超过 90 天自动转为需重测）
-- 10 个本机已安装客户端当轮结果：通过 **1**、部分通过 **2**、失败 **1**、跳过 **6**；仅用户级配置客户端：`hermes-agent`
+- 24 客户端汇总：**已实测 3** / 需重测 0 / 待实测 18 / 不支持 3（超过 90 天自动转为需重测）
+- 10 个本机已安装客户端当轮结果：通过 **2**、部分通过 **1**、失败 **1**、跳过 **6**；仅用户级配置客户端：`hermes-agent`
 - 图形界面客户端人工验收清单见：`docs/client-gui-checklist.md`；免费版核实见：`docs/client-free-tiers.md`。
 
 ### 0.1 本机已安装 10 客户端真实会话实测明细
@@ -17,7 +17,7 @@
 |---|---|---|---|---|---|---|---|---|
 | ZCode (`zcode`) | 0.18.4 | `project` | `failed` | 否 | 0/7 | 未通过 | 是 | Phase 1 exit=1, handshake=false, stderr=ZCode Built-in skipped (not-due) Error: Turn execution failed |
 | Claude Code (`claude-code`) | 2.1.326 (Claude Code) | `project` | `partial` | 是 | 1/7 | 未通过 | 是 | tools not ok: explore, recall, track, note, verify, audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=false) |
-| Codex (`codex`) | codex-cli 0.167.2 | `session-override` | `partial` | 是 | 6/7 | 未通过 | 否 | tools not ok: audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=true, p2Exit=1, p2Err=2027-01-02T13:24:16.829364Z ERROR codex_core::session::session: failed to initialize thread persiste); user-home note: codex exec itself appends a [projects] trust entry (~101B) to ~/.codex/config.toml in any new Git repo (scripts/client-matrix.ts now gates live codex runs behind --allow-user-home-side-effects) |
+| Codex (`codex`) | codex-cli 0.167.2 | `session-override` | `passed` | 是 | 7/7 | 通过 | 否 | 模型 default (ChatGPT login) |
 | OpenCode (`opencode`) | 1.19.6 | `project` | `passed` | 是 | 7/7 | 通过 | 是 | 模型 opencode/deepseek-v4.1-flash-free |
 | CodeBuddy (`codebuddy`) | 2.191.0 | `project` | `skipped` | 否 | 0/7 | 未通过 | 是 | Not logged in (codebuddy: Authentication required. Please use /login) |
 | OpenClaw (`openclaw`) | 0.2.0 | `none` | `skipped` | 否 | 0/7 | 未通过 | 是 | Installed package (0.2.0) has no 'mcp' subcommand and local gateway is unreachable |
@@ -33,7 +33,7 @@
 | `claude-code` (cloudcode) | `untested`（待实测） | — | — | `unavailable` | `mcp` | partial（1/7 工具，中断恢复 未通过） |
 | `github-copilot` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
 | `cursor` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
-| `codex` | `untested`（待实测） | — | — | `unavailable` | `mcp` | partial（6/7 工具，中断恢复 未通过） |
+| `codex` | `tested`（已实测） | 2027-01-02 | codex-cli 0.167.2 | `validated` | `mcp` | passed（7/7 工具，中断恢复 通过） |
 | `trae` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
 | `antigravity` | `untested`（待实测） | — | — | `unavailable` | `mcp` | skipped（0/7 工具，中断恢复 未通过） |
 | `replit-agent` | `unsupported`（不支持） | — | — | `unavailable` | `skip` | 已放弃 / 不支持 |

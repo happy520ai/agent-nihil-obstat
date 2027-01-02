@@ -1,7 +1,7 @@
 {
   "schema": "ano.client-real-matrix/1",
   "date": "2027-01-02",
-  "generatedAt": "2027-01-02T13:17:24.428Z",
+  "generatedAt": "2027-01-02T15:55:55.959Z",
   "platform": "win32",
   "arch": "x64",
   "nodeVersion": "v24.14.0",
@@ -14,8 +14,8 @@
   ],
   "summary": {
     "total": 10,
-    "passed": 1,
-    "partial": 2,
+    "passed": 2,
+    "partial": 1,
     "failed": 1,
     "skipped": 6
   },
@@ -162,11 +162,11 @@
       "version": "codex-cli 0.167.2",
       "os": "win32/x64",
       "testedAt": "2027-01-02",
-      "status": "partial",
+      "status": "passed",
       "configScope": "session-override",
       "model": "default (ChatGPT login)",
       "skipReason": null,
-      "failureReason": "tools not ok: audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=true, p2Exit=1, p2Err=2027-01-02T13:24:16.829364Z ERROR codex_core::session::session: failed to initialize thread persiste); user-home note: codex exec itself appends a [projects] trust entry (~101B) to ~/.codex/config.toml in any new Git repo (scripts/client-matrix.ts now gates live codex runs behind --allow-user-home-side-effects)",
+      "failureReason": null,
       "mcpHandshake": {
         "ok": true,
         "protocolVersion": "2025-06-18",
@@ -177,7 +177,7 @@
         "brief": {
           "called": true,
           "ok": true,
-          "calls": 1
+          "calls": 2
         },
         "explore": {
           "called": true,
@@ -192,7 +192,7 @@
         "track": {
           "called": true,
           "ok": true,
-          "calls": 2
+          "calls": 3
         },
         "note": {
           "called": true,
@@ -205,21 +205,21 @@
           "calls": 1
         },
         "audit": {
-          "called": false,
-          "ok": false,
-          "calls": 0
+          "called": true,
+          "ok": true,
+          "calls": 1
         }
       },
       "interruptResume": {
         "attempted": true,
-        "sessionResumed": false,
-        "phase2BriefOk": false,
-        "phase2TrackOk": false,
+        "sessionResumed": true,
+        "phase2BriefOk": true,
+        "phase2TrackOk": true,
         "ledgerTaskCompleted": true,
-        "ok": false
+        "ok": true
       },
-      "durationMs": 166317,
-      "userHomeUnmodified": false
+      "userHomeUnmodified": false,
+      "durationMs": 205731
     },
     {
       "clientId": "opencode",

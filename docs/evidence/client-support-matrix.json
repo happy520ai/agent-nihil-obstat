@@ -1,6 +1,6 @@
 {
   "schema": "ano.client-support-matrix/1",
-  "generatedAt": "2027-01-02T13:17:24.428Z",
+  "generatedAt": "2027-01-02T15:55:55.959Z",
   "generatedFrom": "docs/evidence/client-real-matrix.json",
   "task": "ADR-018 S4 item 5: generated client compatibility matrix",
   "contract": "docs/adr/ADR-018-production-readiness.md",
@@ -45,14 +45,14 @@
   },
   "summary": {
     "total": 24,
-    "tested": 2,
+    "tested": 3,
     "needsRetest": 0,
-    "untested": 19,
+    "untested": 18,
     "unsupported": 3,
     "realSessionSummary": {
       "total": 10,
-      "passed": 1,
-      "partial": 2,
+      "passed": 2,
+      "partial": 1,
       "failed": 1,
       "skipped": 6
     }
@@ -186,17 +186,17 @@
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
-      "supportStatus": "untested",
-      "supportLabel": "待实测",
-      "testedAt": null,
-      "clientVersion": null,
-      "mcp": "unavailable",
+      "supportStatus": "tested",
+      "supportLabel": "已实测",
+      "testedAt": "2027-01-02",
+      "clientVersion": "codex-cli 0.167.2",
+      "mcp": "validated",
       "rules": "degraded",
       "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
       "columnEvidence": {
-        "mcp": "absent",
+        "mcp": "measured",
         "rules": "assumed",
         "dag": "assumed",
         "history": "absent",
@@ -209,22 +209,22 @@
       "localMeasurement": {
         "executable": "codex-cli 0.167.2",
         "configPath": "~/.codex/config.toml",
-        "tier": "assumed",
-        "detail": "2027-01-02 本机已安装（codex-cli 0.167.2），实测结果：partial（tools not ok: audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=true, p2Exit=1, p2Err=2027-01-02T13:24:16.829364Z ERROR codex_core::session::session: failed to initialize thread persiste); user-home note: codex exec itself appends a [projects] trust entry (~101B) to ~/.codex/config.toml in any new Git repo (scripts/client-matrix.ts now gates live codex runs behind --allow-user-home-side-effects)）"
+        "tier": "measured",
+        "detail": "2027-01-02 实测通过（codex-cli 0.167.2，default (ChatGPT login)，7/7 工具 + 中断恢复完成）"
       },
       "route": "mcp",
       "realSession": {
         "testedAt": "2027-01-02",
         "version": "codex-cli 0.167.2",
         "os": "win32/x64",
-        "status": "partial",
+        "status": "passed",
         "configScope": "session-override",
         "model": "default (ChatGPT login)",
         "handshakeOk": true,
-        "toolsOkCount": 6,
-        "interruptResumeOk": false,
+        "toolsOkCount": 7,
+        "interruptResumeOk": true,
         "userHomeUnmodified": false,
-        "reason": "tools not ok: audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=true, p2Exit=1, p2Err=2027-01-02T13:24:16.829364Z ERROR codex_core::session::session: failed to initialize thread persiste); user-home note: codex exec itself appends a [projects] trust entry (~101B) to ~/.codex/config.toml in any new Git repo (scripts/client-matrix.ts now gates live codex runs behind --allow-user-home-side-effects)"
+        "reason": null
       },
       "evidence": [
         "docs/evidence/client-real-matrix.json"
