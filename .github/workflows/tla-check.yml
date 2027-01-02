@@ -1,0 +1,142 @@
+name: tla-check
+
+# Independent TLA+ model checking workflow for ADR-019 (docs/cluster/).
+# Kept separate from ci.yml / ci-ok so PRs outside docs/cluster/ do not pay
+# TLC runtime while every change to the formal models is exhaustively verified.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/cluster/**'
+      - '.github/workflows/tla-check.yml'
+  pull_request:
+    paths:
+      - 'docs/cluster/**'
+      - '.github/workflows/tla-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TLA_VERSION: 'v1.8.0'
+  TLA_SHA256: '31fe0a81bb10c68f42b1a3fbfb9b3134122e866bfe6191869291b4d41a55191c'
+
+jobs:
+  sany-witnesses-mutations:
+    name: sany, 21 reachability witnesses & 14 mutations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download and verify tla2tools.jar
+        run: |
+          curl -fsSL "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar" -o /tmp/tla2tools.jar
+          echo "${TLA_SHA256}  /tmp/tla2tools.jar" | sha256sum -c -
+      - name: Run SANY, 21 reachability witnesses and 14 planted mutations
+        env:
+          ANO_TLC_JAR: /tmp/tla2tools.jar
+          ANO_TLC_WORKERS: '2'
+          ANO_TLC_HEAP: '2048m'
+          ANO_TLC_ARTIFACTS: tla-artifacts
+        run: |
+          node docs/cluster/run-tlc.mjs witnesses
+          node docs/cluster/run-tlc.mjs mutations
+      - name: Upload shortest counterexample & witness traces
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tla-counterexample-traces
+          path: tla-artifacts/
+          retention-days: 14
+
+  bfs-core:
+    name: exhaustive BFS (core, snapshots, ReadIndex, 5-node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download and verify tla2tools.jar
+        run: |
+          curl -fsSL "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar" -o /tmp/tla2tools.jar
+          echo "${TLA_SHA256}  /tmp/tla2tools.jar" | sha256sum -c -
+      - name: Run core exhaustive BFS suites
+        env:
+          ANO_TLC_JAR: /tmp/tla2tools.jar
+          ANO_TLC_WORKERS: '2'
+          ANO_TLC_HEAP: '2048m'
+        run: node docs/cluster/run-tlc.mjs bfs dual_candidate figure8 election_persist snapshot_read five_nodes five_nodes_ce2
+
+  bfs-joint:
+    name: exhaustive BFS (4-node joint consensus & snapshots)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download and verify tla2tools.jar
+        run: |
+          curl -fsSL "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar" -o /tmp/tla2tools.jar
+          echo "${TLA_SHA256}  /tmp/tla2tools.jar" | sha256sum -c -
+      - name: Run 4-node joint consensus exhaustive BFS suites
+        env:
+          ANO_TLC_JAR: /tmp/tla2tools.jar
+          ANO_TLC_WORKERS: '2'
+          ANO_TLC_HEAP: '2048m'
+        run: node docs/cluster/run-tlc.mjs bfs joint_consensus joint_snapshot joint_snapshot_restart joint_election joint_dual_race
+
+  bfs-focused-companions:
+    name: exhaustive BFS (ReadIndex CE-3, R2 CE-7, Storage 2x2, Gate/Dedup)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download and verify tla2tools.jar
+        run: |
+          curl -fsSL "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar" -o /tmp/tla2tools.jar
+          echo "${TLA_SHA256}  /tmp/tla2tools.jar" | sha256sum -c -
+      - name: Run ReadIndex CE-3 and companion TLA+ exhaustive BFS suites
+        env:
+          ANO_TLC_JAR: /tmp/tla2tools.jar
+          ANO_TLC_WORKERS: '2'
+          ANO_TLC_HEAP: '2048m'
+        run: node docs/cluster/run-tlc.mjs bfs readindex_ce3 readindex_config_ce3 persist_r2 storage_2x2 gate_dedup
