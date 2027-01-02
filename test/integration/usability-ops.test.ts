@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -151,13 +151,14 @@ test('ano doctor --bundle lists included items before generating and strips path
     },
   }), 'utf8');
 
-  // 1. --dry-run lists included/excluded sections before generating and writes nothing.
-  const outPath = join(home, 'diag-bundle.json');
+  // 1. --dry-run lists included/excluded sections before generating, writes nothing, and leaks no local paths.
+  const outPath = join(home, 'nested', 'diag-bundle.json');
   const dryRun = await runCli(['doctor', '--bundle', '--dry-run', '--out', outPath, '--root', root, '--home', home]);
   assert.equal(dryRun.code, 0, dryRun.output);
   assert.equal(existsSync(outPath), false, '--dry-run must not write the bundle file');
-  const dryParsed = JSON.parse(dryRun.output) as { included: unknown[]; excluded: string[]; dryRun: boolean };
+  const dryParsed = JSON.parse(dryRun.output) as { included: unknown[]; excluded: string[]; dryRun: boolean; output: string };
   assert.equal(dryParsed.dryRun, true);
+  assert.equal(dryParsed.output, '<OUTPUT>');
   assert.ok(Array.isArray(dryParsed.included) && dryParsed.included.length >= 4);
   assert.ok(dryParsed.excluded.length >= 3);
 
@@ -180,15 +181,75 @@ test('ano doctor --bundle lists included items before generating and strips path
   assert.ok(inlineParsed.bundle.project.ledgerSegments >= 1);
   assert.equal(inlineParsed.bundle.tools.count, 7);
 
-  // 3. --out writes the redacted bundle file and prints the included manifest first.
+  // 3. --out writes the redacted bundle file safely and prints only redacted manifest on stdout.
   const written = await runCli(['doctor', '--bundle', '--out', outPath, '--root', root, '--home', home]);
   assert.equal(written.code, 0, written.output);
   assert.equal(existsSync(outPath), true);
+  const writtenParsed = JSON.parse(written.output) as { written: boolean; output: string };
+  assert.equal(writtenParsed.written, true);
+  assert.equal(writtenParsed.output, '<OUTPUT>');
   const fileText = await readFile(outPath, 'utf8');
-  const combined = inline.output + fileText;
 
-  // Must not leak absolute paths, project/home folder names, task/note/source bodies, or secrets.
-  for (const forbidden of [root, root.replaceAll('\\', '/'), home, home.replaceAll('\\', '/'), secretTitle, secretNote, secretCode, secretToken]) {
-    assert.equal(combined.includes(forbidden), false, `diagnostic bundle leaked sensitive value: ${forbidden}`);
+  // Every stdout output (dryRun, inline, written) and the written file must not leak local paths, folder names, content, or secrets.
+  const forbiddenValues = [
+    root,
+    root.replaceAll('\\', '/'),
+    basename(root),
+    home,
+    home.replaceAll('\\', '/'),
+    basename(home),
+    outPath,
+    outPath.replaceAll('\\', '/'),
+    secretTitle,
+    secretNote,
+    secretCode,
+    secretToken,
+  ];
+  for (const [label, payload] of [
+    ['dryRun.output', dryRun.output],
+    ['inline.output', inline.output],
+    ['written.output', written.output],
+    ['fileText', fileText],
+  ] as const) {
+    for (const forbidden of forbiddenValues) {
+      assert.equal(payload.includes(forbidden), false, `${label} leaked sensitive value: ${forbidden}`);
+    }
+  }
+
+  // 4. --out refuses overwriting an existing file without truncating it.
+  const existingTarget = join(home, 'keep-me.json');
+  const sentinel = '{"keep":"untouched"}\n';
+  await writeFile(existingTarget, sentinel, 'utf8');
+  const overwriteAttempt = await runCli(['doctor', '--bundle', '--out', existingTarget, '--root', root, '--home', home]);
+  assert.equal(overwriteAttempt.code, 1);
+  assert.match(overwriteAttempt.output, /overwrite/iu);
+  assert.equal(await readFile(existingTarget, 'utf8'), sentinel);
+
+  // 5. --out refuses symlinked parent directory (and symlinked file target when supported), leaving victim untouched.
+  const victimDir = await mkdtemp(join(tmpdir(), 'ano-bundle-victim-'));
+  onCleanup(t, () => rm(victimDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const victimFile = join(victimDir, 'victim.txt');
+  await writeFile(victimFile, 'VICTIM_ORIGINAL_BYTES', 'utf8');
+
+  const linkDir = join(home, 'linked-out-dir');
+  symlinkSync(victimDir, linkDir, process.platform === 'win32' ? 'junction' : 'dir');
+  const dirLinkAttempt = await runCli(['doctor', '--bundle', '--out', join(linkDir, 'sub', 'bundle.json'), '--root', root, '--home', home]);
+  assert.equal(dirLinkAttempt.code, 1);
+  assert.match(dirLinkAttempt.output, /symlink/iu);
+  assert.equal(existsSync(join(victimDir, 'sub', 'bundle.json')), false);
+
+  const fileLink = join(home, 'linked-bundle.json');
+  let fileLinkCreated = false;
+  try {
+    symlinkSync(victimFile, fileLink, 'file');
+    fileLinkCreated = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+  }
+  if (fileLinkCreated) {
+    const fileLinkAttempt = await runCli(['doctor', '--bundle', '--out', fileLink, '--root', root, '--home', home]);
+    assert.equal(fileLinkAttempt.code, 1);
+    assert.match(fileLinkAttempt.output, /symlink/iu);
+    assert.equal(await readFile(victimFile, 'utf8'), 'VICTIM_ORIGINAL_BYTES');
   }
 });

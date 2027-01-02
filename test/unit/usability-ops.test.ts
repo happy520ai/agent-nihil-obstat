@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, symlinkSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -93,6 +93,15 @@ test('ensureAnoGitignore creates only on first .ano/ creation and doctor CLI val
   await writeFile(join(dir, '.ano', '.gitignore'), 'custom\n', 'utf8');
   assert.equal(ensureAnoGitignore(dir), false);
   assert.equal(await readFile(join(dir, '.ano', '.gitignore'), 'utf8'), 'custom\n');
+
+  // Symlinked .ano directory must never be followed or written into.
+  const linkedProject = await mkdtemp(join(tmpdir(), 'ano-gi-link-proj-'));
+  const outsideDir = await mkdtemp(join(tmpdir(), 'ano-gi-link-out-'));
+  onCleanup(t, () => rm(linkedProject, { recursive: true, force: true }));
+  onCleanup(t, () => rm(outsideDir, { recursive: true, force: true }));
+  symlinkSync(outsideDir, join(linkedProject, '.ano'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(ensureAnoGitignore(linkedProject), false);
+  assert.equal(existsSync(join(outsideDir, '.gitignore')), false);
 
   const badDry = await runCli(['doctor', '--dry-run', '--root', dir]);
   assert.equal(badDry.code, 2);

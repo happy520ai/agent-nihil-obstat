@@ -1,5 +1,6 @@
+import { closeSync, constants, lstatSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { doctor, type DoctorCheck, type DoctorReport, type InstallationInput } from './doctor.ts';
 
 export const DOCTOR_BUNDLE_SCHEMA = 'ano.doctor-bundle.v1' as const;
@@ -227,4 +228,101 @@ export async function buildDoctorBundle(
       ],
     },
   };
+}
+
+const DARWIN_SYSTEM_SYMLINKS = new Set(['/var', '/tmp', '/etc']);
+
+function assertNoSymlinkedAncestors(directory: string): void {
+  let current = resolve(directory);
+  for (;;) {
+    const stat = lstatSync(current);
+    if (stat.isSymbolicLink()) {
+      if (!(process.platform === 'darwin' && DARWIN_SYSTEM_SYMLINKS.has(current))) {
+        throw new Error('Refusing to write doctor bundle through a symlinked parent directory');
+      }
+    } else if (!stat.isDirectory()) {
+      throw new Error('Doctor bundle parent path is not a directory');
+    }
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+}
+
+/**
+ * Safely write a diagnostic bundle to a new file without following symlinks
+ * along the target or parent directory chain and without overwriting/truncating
+ * an existing file. Compatible with macOS `/var` -> `/private/var` temp paths.
+ */
+export function writeDoctorBundleFile(outPath: string, bundleDoc: DoctorBundleDocument): void {
+  const targetPath = resolve(outPath);
+  try {
+    const existing = lstatSync(targetPath);
+    if (existing.isSymbolicLink()) {
+      throw new Error('Refusing to write doctor bundle through a symlink target');
+    }
+    throw new Error('Refusing to overwrite existing doctor bundle target; choose a new file path');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+
+  // Locate the deepest existing parent directory and collect missing segments.
+  const missingSegments: string[] = [];
+  let cursor = dirname(targetPath);
+  for (;;) {
+    try {
+      const stat = lstatSync(cursor);
+      if (stat.isSymbolicLink()) {
+        if (!(process.platform === 'darwin' && DARWIN_SYSTEM_SYMLINKS.has(cursor))) {
+          throw new Error('Refusing to write doctor bundle through a symlinked parent directory');
+        }
+      } else if (!stat.isDirectory()) {
+        throw new Error('Doctor bundle parent path is not a directory');
+      }
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      const parent = dirname(cursor);
+      if (parent === cursor) {
+        throw new Error('Doctor bundle parent directory does not exist');
+      }
+      missingSegments.push(cursor.slice(parent.length).replace(/^[\\/]+/u, ''));
+      cursor = parent;
+    }
+  }
+
+  assertNoSymlinkedAncestors(cursor);
+
+  let createdDir = cursor;
+  for (const segment of missingSegments.reverse()) {
+    createdDir = join(createdDir, segment);
+    try {
+      mkdirSync(createdDir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    const stat = lstatSync(createdDir);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      throw new Error('Refusing to write doctor bundle through a symlinked parent directory');
+    }
+  }
+
+  const content = `${JSON.stringify(bundleDoc, null, 2)}\n`;
+  const flags = constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0);
+  let fd: number | undefined;
+  try {
+    fd = openSync(targetPath, flags, 0o600);
+    writeFileSync(fd, content, 'utf8');
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') {
+      throw new Error('Refusing to overwrite existing doctor bundle target; choose a new file path');
+    }
+    if (code === 'ELOOP') {
+      throw new Error('Refusing to write doctor bundle through a symlink target');
+    }
+    throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, lstatSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
@@ -19,19 +19,46 @@ export const ANO_GITIGNORE_CONTENT = [
 
 /**
  * Create `.ano/.gitignore` only when `.ano/` is created for the first time.
- * Never modifies an existing `.ano/.gitignore` and never writes into a
- * pre-existing `.ano/` directory.
+ * Uses `lstatSync`, exclusive `mkdirSync`, and `O_CREAT | O_EXCL | O_NOFOLLOW`
+ * to close the check-to-write race and never follow symlinks or modify an
+ * existing `.ano/` directory or `.ano/.gitignore` file.
  */
 export function ensureAnoGitignore(root: string): boolean {
   const anoDir = join(root, '.ano');
-  const gitignorePath = join(anoDir, '.gitignore');
-  if (existsSync(anoDir) || existsSync(gitignorePath)) return false;
-  mkdirSync(anoDir, { recursive: true });
   try {
-    writeFileSync(gitignorePath, ANO_GITIGNORE_CONTENT, { encoding: 'utf8', flag: 'wx' });
-    return true;
+    lstatSync(anoDir);
+    // `.ano` already exists (directory, file, or symlink): never touch it.
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+
+  try {
+    mkdirSync(anoDir);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
     throw error;
+  }
+
+  try {
+    const stat = lstatSync(anoDir);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
+  } catch {
+    return false;
+  }
+
+  const gitignorePath = join(anoDir, '.gitignore');
+  const flags = constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0);
+  let fd: number | undefined;
+  try {
+    fd = openSync(gitignorePath, flags, 0o644);
+    writeFileSync(fd, ANO_GITIGNORE_CONTENT, 'utf8');
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST' || code === 'ELOOP') return false;
+    throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
 }

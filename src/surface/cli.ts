@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
+import { isAbsolute, resolve } from 'node:path';
 import { auditSurface, brief, clientAccessPlanReport, clientDoctorReport, clientDoctorSingle, clientInstallSurface, clientRestoreSurface, createClientAuthorization, cutoverConfirmSurface, cutoverStatusSurface, defaultRoot, explore, migrateApplySurface, migrateBackupSurface, migrateBackupsSurface, migratePlanSurface, migrateReconcileSurface, migrateRestoreSurface, note, noteRelate, noteRevise, recall, recallProbe, rebuildGraph, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface, type ClientSurfaceEnvironment, type RecallProbeSurfaceInput } from './service.ts';
 import { createOsvOnlineScanner } from '../audit/osv.ts';
 import type { OnlineScanner } from '../audit/types.ts';
 import { debugLog } from './debug-log.ts';
 import { doctor } from './doctor.ts';
-import { buildDoctorBundle, describeDoctorBundle } from './doctor-bundle.ts';
+import { buildDoctorBundle, describeDoctorBundle, writeDoctorBundleFile } from './doctor-bundle.ts';
 import { decidePreTool } from '../hooks/pre-tool.ts';
 import { readConfig } from '../core/config.ts';
 import { isDirectInvocation } from '../core/paths.ts';
@@ -1340,7 +1340,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         return json({
           ...manifest,
           dryRun: true,
-          ...(outRaw === undefined ? {} : { targetPath: resolve(outRaw) }),
+          output: outRaw === undefined ? 'stdout' : '<OUTPUT>',
         });
       }
       const bundleDoc = await buildDoctorBundle(root, {
@@ -1348,14 +1348,16 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         ...(homeRaw === undefined ? {} : { home: resolve(homeRaw) }),
       });
       if (outRaw !== undefined) {
-        const targetPath = resolve(outRaw);
-        await mkdir(dirname(targetPath), { recursive: true });
-        await writeFile(targetPath, `${JSON.stringify(bundleDoc, null, 2)}\n`, 'utf8');
+        try {
+          writeDoctorBundleFile(outRaw, bundleDoc);
+        } catch (error) {
+          return { code: 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
+        }
         return json({
           ...manifest,
           generatedAt: bundleDoc.generatedAt,
           written: true,
-          outputPath: targetPath,
+          output: '<OUTPUT>',
         });
       }
       return json(bundleDoc);
