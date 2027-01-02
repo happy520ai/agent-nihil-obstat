@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { canonicalJson } from '../core/canonical.ts';
 import {
@@ -102,7 +102,8 @@ function resolveInsideRoot(root: string, relativePath: string): string {
     throw new KnowledgeIngestError('INGEST_INVALID', 'source path must be non-empty and NUL-free');
   }
   const absolute = resolve(root, trimmed);
-  const within = absolute === root || absolute.startsWith(root + sep);
+  // A filesystem root (`/`, `C:\`) already ends with a separator.
+  const within = absolute === root || absolute.startsWith(root.endsWith(sep) ? root : root + sep);
   if (!within) {
     throw new KnowledgeIngestError('INGEST_BLOCKED', 'source path escapes the configured ingest root');
   }
@@ -126,6 +127,24 @@ function resolveInsideRoot(root: string, relativePath: string): string {
     throw new KnowledgeIngestError('INGEST_BLOCKED', 'source paths must not be symlinks');
   }
   return realAbsolute;
+}
+
+/**
+ * Resolve an absolute source file. The boundary is the file itself, so its
+ * directory is canonicalized first: an ancestor may legitimately be a link
+ * (macOS serves /var and /tmp from /private), and comparing the unresolved path
+ * with its realpath would refuse every file below such a directory. The file
+ * itself must still not be a symlink.
+ */
+function resolveAbsoluteFile(path: string): string {
+  const target = resolve(path);
+  let directory: string;
+  try {
+    directory = realpathSync(dirname(target));
+  } catch {
+    throw new KnowledgeIngestError('INGEST_UNAVAILABLE', 'source path does not exist');
+  }
+  return resolveInsideRoot(directory, basename(target));
 }
 
 /** Decode a local file as UTF-8 text; refuse binary content honestly. */
@@ -299,7 +318,7 @@ export async function ingestSqliteSource(options: SqliteIngestOptions): Promise<
     if (relative.includes('\0')) {
       throw new KnowledgeIngestError('INGEST_INVALID', 'source path must be NUL-free');
     }
-    absolute = resolveInsideRoot(resolve(relative), '.');
+    absolute = resolveAbsoluteFile(relative);
   } else {
     absolute = resolveInsideRoot(configuredRoot(options.roots[0]!), relative);
   }

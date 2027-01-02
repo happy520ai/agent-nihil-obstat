@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -673,6 +673,55 @@ test('M39-02 sqlite ingest rejects non-SELECT statements and reports failures wi
     assert.equal(badQuery.slice_count, 0);
     assert.match(badQuery.error ?? '', /read failed/u);
     assert.ok(!badQuery.error!.includes('x'), 'failure text must not leak row payloads');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M39-02 sqlite ingest accepts an absolute source below a linked ancestor but refuses a linked file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ano-m39-sqlite-ancestor-'));
+  const real = join(dir, 'real');
+  const linked = join(dir, 'linked');
+  const nested = join(real, 'nested');
+  mkdirSync(nested, { recursive: true });
+  // A junction needs no privilege on Windows and is a plain symlink elsewhere,
+  // so every platform exercises the macOS /var -> /private/var layout.
+  symlinkSync(real, linked, 'junction');
+  const dbPath = join(nested, 'catalog.db');
+  const sqlite = await import('node:sqlite');
+  const writer = new sqlite.DatabaseSync(dbPath);
+  writer.exec('CREATE TABLE t (a TEXT)');
+  writer.exec("INSERT INTO t VALUES ('x')");
+  writer.close();
+
+  try {
+    const source = `sqlite://${join(linked, 'nested', 'catalog.db')}`;
+    const report = await ingestSqliteSource({ source, roots: [dir], query: 'SELECT a FROM t' });
+    assert.equal(report.status, 'ok');
+    assert.equal(report.slice_count, 1);
+    assert.equal(report.source_ref, source, 'the report keeps the configured path, not the resolved one');
+
+    await assert.rejects(
+      () => ingestSqliteSource({ source: `sqlite://${join(linked, 'absent', 'catalog.db')}`, roots: [dir], query: 'SELECT a FROM t' }),
+      toErrorCode('INGEST_UNAVAILABLE'),
+    );
+
+    const inside = join(nested, 'link-inside.db');
+    const outside = join(dir, 'link-outside.db');
+    try {
+      symlinkSync(dbPath, inside, 'file');
+      symlinkSync(dbPath, outside, 'file');
+    } catch (error) {
+      // File symlinks need a privilege on Windows; POSIX lanes always run this.
+      if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') return;
+      throw error;
+    }
+    for (const link of [inside, outside]) {
+      await assert.rejects(
+        () => ingestSqliteSource({ source: `sqlite://${link}`, roots: [dir], query: 'SELECT a FROM t' }),
+        toErrorCode('INGEST_BLOCKED'),
+      );
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
