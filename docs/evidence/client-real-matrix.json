@@ -1,0 +1,694 @@
+{
+  "schema": "ano.client-real-matrix/1",
+  "date": "2027-01-02",
+  "generatedAt": "2027-01-02T13:17:24.428Z",
+  "platform": "win32",
+  "arch": "x64",
+  "nodeVersion": "v24.14.0",
+  "anoBranch": "prod/s4-real-matrix",
+  "anoCommit": "a7d53e2",
+  "mcpServerEntry": "dist/surface/mcp.js",
+  "userHomeUnmodified": false,
+  "userLevelOnlyClients": [
+    "hermes-agent"
+  ],
+  "summary": {
+    "total": 10,
+    "passed": 1,
+    "partial": 2,
+    "failed": 1,
+    "skipped": 6
+  },
+  "clients": [
+    {
+      "clientId": "zcode",
+      "displayName": "ZCode",
+      "command": "zcode",
+      "installed": true,
+      "version": "0.18.4",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "failed",
+      "configScope": "project",
+      "model": "default (ZCode login)",
+      "skipReason": null,
+      "failureReason": "Phase 1 exit=1, handshake=false, stderr=ZCode Built-in skipped (not-due) Error: Turn execution failed",
+      "mcpHandshake": {
+        "ok": false,
+        "protocolVersion": null,
+        "toolsListedCount": 0,
+        "expectedToolsPresent": false
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "explore": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "recall": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "track": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "note": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "verify": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "audit": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        }
+      },
+      "interruptResume": {
+        "attempted": false,
+        "sessionResumed": false,
+        "phase2BriefOk": false,
+        "phase2TrackOk": false,
+        "ledgerTaskCompleted": false,
+        "ok": false
+      },
+      "userHomeUnmodified": true,
+      "durationMs": 87151
+    },
+    {
+      "clientId": "claude-code",
+      "displayName": "Claude Code",
+      "command": "claude",
+      "installed": true,
+      "version": "2.1.326 (Claude Code)",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "partial",
+      "configScope": "project",
+      "model": "default",
+      "skipReason": null,
+      "failureReason": "tools not ok: explore, recall, track, note, verify, audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=false)",
+      "mcpHandshake": {
+        "ok": true,
+        "protocolVersion": "2025-11-25",
+        "toolsListedCount": 7,
+        "expectedToolsPresent": true
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "explore": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "recall": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "track": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "note": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "verify": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "audit": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        }
+      },
+      "interruptResume": {
+        "attempted": false,
+        "sessionResumed": false,
+        "phase2BriefOk": false,
+        "phase2TrackOk": false,
+        "ledgerTaskCompleted": false,
+        "ok": false
+      },
+      "durationMs": 159365,
+      "userHomeUnmodified": true
+    },
+    {
+      "clientId": "codex",
+      "displayName": "Codex",
+      "command": "codex",
+      "installed": true,
+      "version": "codex-cli 0.167.2",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "partial",
+      "configScope": "session-override",
+      "model": "default (ChatGPT login)",
+      "skipReason": null,
+      "failureReason": "tools not ok: audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=true, p2Exit=1, p2Err=2027-01-02T13:24:16.829364Z ERROR codex_core::session::session: failed to initialize thread persiste); user-home note: codex exec itself appends a [projects] trust entry (~101B) to ~/.codex/config.toml in any new Git repo (scripts/client-matrix.ts now gates live codex runs behind --allow-user-home-side-effects)",
+      "mcpHandshake": {
+        "ok": true,
+        "protocolVersion": "2025-06-18",
+        "toolsListedCount": 7,
+        "expectedToolsPresent": true
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "explore": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "recall": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "track": {
+          "called": true,
+          "ok": true,
+          "calls": 2
+        },
+        "note": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "verify": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "audit": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        }
+      },
+      "interruptResume": {
+        "attempted": true,
+        "sessionResumed": false,
+        "phase2BriefOk": false,
+        "phase2TrackOk": false,
+        "ledgerTaskCompleted": true,
+        "ok": false
+      },
+      "durationMs": 166317,
+      "userHomeUnmodified": false
+    },
+    {
+      "clientId": "opencode",
+      "displayName": "OpenCode",
+      "command": "opencode",
+      "installed": true,
+      "version": "1.19.6",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "passed",
+      "configScope": "project",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "skipReason": null,
+      "failureReason": null,
+      "mcpHandshake": {
+        "ok": true,
+        "protocolVersion": "2025-11-25",
+        "toolsListedCount": 7,
+        "expectedToolsPresent": true
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": true,
+          "ok": true,
+          "calls": 2
+        },
+        "explore": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "recall": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "track": {
+          "called": true,
+          "ok": true,
+          "calls": 3
+        },
+        "note": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "verify": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        },
+        "audit": {
+          "called": true,
+          "ok": true,
+          "calls": 1
+        }
+      },
+      "interruptResume": {
+        "attempted": true,
+        "sessionResumed": true,
+        "phase2BriefOk": true,
+        "phase2TrackOk": true,
+        "ledgerTaskCompleted": true,
+        "ok": true
+      },
+      "durationMs": 61758,
+      "userHomeUnmodified": true
+    },
+    {
+      "clientId": "codebuddy",
+      "displayName": "CodeBuddy",
+      "command": "codebuddy",
+      "installed": true,
+      "version": "2.191.0",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "skipped",
+      "configScope": "project",
+      "model": "fast-model",
+      "skipReason": "Not logged in (codebuddy: Authentication required. Please use /login)",
+      "failureReason": null,
+      "mcpHandshake": {
+        "ok": false,
+        "protocolVersion": null,
+        "toolsListedCount": 0,
+        "expectedToolsPresent": false
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "explore": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "recall": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "track": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "note": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "verify": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "audit": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        }
+      },
+      "interruptResume": {
+        "attempted": false,
+        "sessionResumed": false,
+        "phase2BriefOk": false,
+        "phase2TrackOk": false,
+        "ledgerTaskCompleted": false,
+        "ok": false
+      },
+      "durationMs": 2342,
+      "userHomeUnmodified": true
+    },
+    {
+      "clientId": "openclaw",
+      "displayName": "OpenClaw",
+      "command": "openclaw",
+      "installed": true,
+      "version": "0.2.0",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "skipped",
+      "configScope": "none",
+      "model": null,
+      "skipReason": "Installed package (0.2.0) has no 'mcp' subcommand and local gateway is unreachable",
+      "failureReason": null,
+      "mcpHandshake": {
+        "ok": false,
+        "protocolVersion": null,
+        "toolsListedCount": 0,
+        "expectedToolsPresent": false
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "explore": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "recall": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "track": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "note": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "verify": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "audit": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        }
+      },
+      "interruptResume": {
+        "attempted": false,
+        "sessionResumed": false,
+        "phase2BriefOk": false,
+        "phase2TrackOk": false,
+        "ledgerTaskCompleted": false,
+        "ok": false
+      },
+      "durationMs": 5734,
+      "userHomeUnmodified": true
+    },
+    {
+      "clientId": "hermes-agent",
+      "displayName": "Hermes Agent",
+      "command": "hermes",
+      "installed": true,
+      "version": "Hermes Agent v0.15.2 (2026.5.29.2)",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "skipped",
+      "configScope": "user-only",
+      "model": null,
+      "skipReason": "User-level config only (~/.hermes/config.yaml; --ignore-user-config disables custom MCP); also no model/provider logged in per hermes status",
+      "failureReason": null,
+      "mcpHandshake": {
+        "ok": false,
+        "protocolVersion": null,
+        "toolsListedCount": 0,
+        "expectedToolsPresent": false
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "explore": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "recall": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "track": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "note": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "verify": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "audit": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        }
+      },
+      "interruptResume": {
+        "attempted": false,
+        "sessionResumed": false,
+        "phase2BriefOk": false,
+        "phase2TrackOk": false,
+        "ledgerTaskCompleted": false,
+        "ok": false
+      },
+      "durationMs": 11533,
+      "userHomeUnmodified": true
+    },
+    {
+      "clientId": "antigravity",
+      "displayName": "Antigravity",
+      "command": "agy",
+      "installed": true,
+      "version": "1.5.29",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "skipped",
+      "configScope": "project",
+      "model": null,
+      "skipReason": "Not logged in (agy models: Please sign in to view available models)",
+      "failureReason": null,
+      "mcpHandshake": {
+        "ok": false,
+        "protocolVersion": null,
+        "toolsListedCount": 0,
+        "expectedToolsPresent": false
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "explore": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "recall": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "track": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "note": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "verify": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "audit": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        }
+      },
+      "interruptResume": {
+        "attempted": false,
+        "sessionResumed": false,
+        "phase2BriefOk": false,
+        "phase2TrackOk": false,
+        "ledgerTaskCompleted": false,
+        "ok": false
+      },
+      "durationMs": 772,
+      "userHomeUnmodified": true
+    },
+    {
+      "clientId": "pi",
+      "displayName": "Pi",
+      "command": "pi",
+      "installed": true,
+      "version": "1.10.0",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "skipped",
+      "configScope": "project",
+      "model": null,
+      "skipReason": "Not logged in (pi --list-models: No models available; requires /login)",
+      "failureReason": null,
+      "mcpHandshake": {
+        "ok": false,
+        "protocolVersion": null,
+        "toolsListedCount": 0,
+        "expectedToolsPresent": false
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "explore": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "recall": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "track": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "note": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "verify": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "audit": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        }
+      },
+      "interruptResume": {
+        "attempted": false,
+        "sessionResumed": false,
+        "phase2BriefOk": false,
+        "phase2TrackOk": false,
+        "ledgerTaskCompleted": false,
+        "ok": false
+      },
+      "durationMs": 531,
+      "userHomeUnmodified": true
+    },
+    {
+      "clientId": "deepseek-harness",
+      "displayName": "DeepSeek Harness",
+      "command": "dsh",
+      "installed": true,
+      "version": "0.2.2-rc.1",
+      "os": "win32/x64",
+      "testedAt": "2027-01-02",
+      "status": "skipped",
+      "configScope": "none",
+      "model": null,
+      "skipReason": "No custom local MCP client plugin in 0.2.2-rc.1 (@deepseek-ai/dsh-mcp-resources is absent/disabled in headless profile)",
+      "failureReason": null,
+      "mcpHandshake": {
+        "ok": false,
+        "protocolVersion": null,
+        "toolsListedCount": 0,
+        "expectedToolsPresent": false
+      },
+      "toolsCalled": {
+        "brief": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "explore": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "recall": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "track": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "note": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "verify": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        },
+        "audit": {
+          "called": false,
+          "ok": false,
+          "calls": 0
+        }
+      },
+      "interruptResume": {
+        "attempted": false,
+        "sessionResumed": false,
+        "phase2BriefOk": false,
+        "phase2TrackOk": false,
+        "ledgerTaskCompleted": false,
+        "ok": false
+      },
+      "durationMs": 242,
+      "userHomeUnmodified": true
+    }
+  ]
+}
