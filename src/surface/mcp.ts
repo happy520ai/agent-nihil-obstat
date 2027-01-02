@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { toolCatalogForProfile } from './tool-catalog.ts';
 import { isDirectInvocation } from '../core/paths.ts';
 import { readConfig } from '../core/config.ts';
+import { debugLog } from './debug-log.ts';
 import { auditSurface, assertLegacyConnectWriteAllowed, brief, capabilityListSurface, capabilityLoadSurface, capabilityRecallSurface, capabilitySyncSurface, defaultRoot, explore, migrateApplySurface, migratePlanSurface, migrateReconcileSurface, note, noteRelate, noteRevise, recall, recallProbe, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface } from './service.ts';
 
 const loadConnect = () => import('../connect/index.ts');
@@ -42,7 +43,21 @@ function withGraphStatus(value: unknown): unknown {
 
 export function createMcpServer(root = defaultRoot()): McpServer {
   const server = new McpServer({ name: 'ano', version: packageManifest.version });
-  for (const tool of toolCatalogForProfile(readConfig(root).profile)) server.registerTool(tool.name, { description: tool.summary, inputSchema: tool.input }, async (args: unknown) => {
+  const profile = readConfig(root).profile;
+  debugLog('mcp', 'server.create', { version: packageManifest.version, profile });
+  for (const tool of toolCatalogForProfile(profile)) server.registerTool(tool.name, { description: tool.summary, inputSchema: tool.input }, async (args: unknown) => {
+    const startedMs = performance.now();
+    debugLog('mcp', 'tool.start', { tool: tool.name });
+    const done = <T extends { content: { type: 'text'; text: string }[]; isError?: true }>(outcome: T): T => {
+      debugLog('mcp', 'tool.done', {
+        tool: tool.name,
+        durationMs: Math.round(performance.now() - startedMs),
+        isError: outcome.isError === true,
+      });
+      return outcome;
+    };
+    const emit = (value: unknown, compact = false) => done(result(value, compact));
+    const fail = (cause: unknown) => done(error(cause));
     try {
       const input = args as Record<string, unknown>;
       const projectRoot = typeof input.root === 'string' ? resolve(input.root) : root;
@@ -81,13 +96,13 @@ export function createMcpServer(root = defaultRoot()): McpServer {
         if (typeof input.source_newest_first === 'boolean') briefInput.source_newest_first = input.source_newest_first;
         const capabilityRoots = Array.isArray(input.capability_roots) ? input.capability_roots.filter((root): root is string => typeof root === 'string' && root.length > 0) : undefined;
         const response = await brief(projectRoot, briefInput, { ...(capabilityRoots === undefined ? {} : { capabilityRoots }) });
-        return result(withGraphStatus(response), input.source_read === true);
+        return emit(withGraphStatus(response), input.source_read === true);
       }
-      if (tool.name === 'explore') return result(withGraphStatus(await explore(projectRoot, String(input.query), typeof input.budget === 'number' ? input.budget : 100)));
-      if (tool.name === 'track' && input.kind === 'task' && input.operation === 'create') return result(await trackTask(projectRoot, input.payload as Record<string, unknown>, String(input.idem_key)));
+      if (tool.name === 'explore') return emit(withGraphStatus(await explore(projectRoot, String(input.query), typeof input.budget === 'number' ? input.budget : 100)));
+      if (tool.name === 'track' && input.kind === 'task' && input.operation === 'create') return emit(await trackTask(projectRoot, input.payload as Record<string, unknown>, String(input.idem_key)));
       if (tool.name === 'track' && input.kind === 'task') {
         const payload = isRecord(input.payload) ? input.payload : {};
-        return result(await trackTaskUpdate(projectRoot, { ...payload, operation: input.operation }, String(input.idem_key)));
+        return emit(await trackTaskUpdate(projectRoot, { ...payload, operation: input.operation }, String(input.idem_key)));
       }
       if (tool.name === 'track' && input.kind === 'takeover') {
         const operation = typeof input.operation === 'string' ? input.operation : '';
@@ -96,7 +111,7 @@ export function createMcpServer(root = defaultRoot()): McpServer {
         switch (operation) {
           case 'grant': {
             const scope = Array.isArray(payload.scope) ? payload.scope : [];
-            return result(await takeoverGrant(projectRoot, {
+            return emit(await takeoverGrant(projectRoot, {
               scope: scope.map((entry) => String(entry)),
               grantedBy: String(payload.granted_by ?? ''),
               role: String(payload.role ?? ''),
@@ -104,25 +119,25 @@ export function createMcpServer(root = defaultRoot()): McpServer {
             }));
           }
           case 'apply': {
-            if (!confirm) return error('takeover apply requires payload.confirm=true');
-            return result(await takeoverApply(projectRoot, { authorizationId: String(payload.authorization_id ?? '') }));
+            if (!confirm) return fail('takeover apply requires payload.confirm=true');
+            return emit(await takeoverApply(projectRoot, { authorizationId: String(payload.authorization_id ?? '') }));
           }
           case 'status':
-            return result(takeoverStatusSurface(projectRoot));
+            return emit(takeoverStatusSurface(projectRoot));
           case 'recover': {
-            if (!confirm) return error('takeover recover requires payload.confirm=true');
-            return result(await takeoverRecover(projectRoot));
+            if (!confirm) return fail('takeover recover requires payload.confirm=true');
+            return emit(await takeoverRecover(projectRoot));
           }
           case 'disable': {
-            if (!confirm) return error('takeover disable requires payload.confirm=true');
-            return result(await takeoverDisable(projectRoot));
+            if (!confirm) return fail('takeover disable requires payload.confirm=true');
+            return emit(await takeoverDisable(projectRoot));
           }
           case 'revoke': {
-            if (!confirm) return error('takeover revoke requires payload.confirm=true');
-            return result(await takeoverRevoke(projectRoot));
+            if (!confirm) return fail('takeover revoke requires payload.confirm=true');
+            return emit(await takeoverRevoke(projectRoot));
           }
           default:
-            return error(`track takeover operation ${operation} is not implemented; no mutation was performed.`);
+            return fail(`track takeover operation ${operation} is not implemented; no mutation was performed.`);
         }
       }
       if (tool.name === 'track' && input.kind === 'connection') {
@@ -130,37 +145,37 @@ export function createMcpServer(root = defaultRoot()): McpServer {
         const payload = isRecord(input.payload) ? input.payload : {};
         const expectedDigest = payload.expected_digest;
         if (expectedDigest !== undefined && (typeof expectedDigest !== 'string' || expectedDigest.length === 0)) {
-          return error('track connection payload.expected_digest must be a non-empty string');
+          return fail('track connection payload.expected_digest must be a non-empty string');
         }
         const options = typeof expectedDigest === 'string' ? { expectedDigest } : {};
         switch (operation) {
           case 'plan':
-            return result(await (await loadConnect()).planConnection(projectRoot));
+            return emit(await (await loadConnect()).planConnection(projectRoot));
           case 'connect': {
             const outcome = await (await loadConnect()).connectProject(projectRoot, options);
             if (!outcome.report.connected) {
-              return error(`track connection connect did not complete (${outcome.report.reason ?? 'source-changed'}); nothing was written.`);
+              return fail(`track connection connect did not complete (${outcome.report.reason ?? 'source-changed'}); nothing was written.`);
             }
-            return result(outcome);
+            return emit(outcome);
           }
           case 'status':
-            return result(await (await loadConnect()).connectionStatus(projectRoot));
+            return emit(await (await loadConnect()).connectionStatus(projectRoot));
           case 'export':
-            return result(await (await loadConnect()).exportConnection(projectRoot));
+            return emit(await (await loadConnect()).exportConnection(projectRoot));
           case 'handoff':
-            return result(await (await loadConnect()).handoffReadiness(projectRoot));
+            return emit(await (await loadConnect()).handoffReadiness(projectRoot));
           case 'migrate_plan':
-            return result(await migratePlanSurface(projectRoot));
+            return emit(await migratePlanSurface(projectRoot));
           case 'migrate_apply':
             // T-072: explicit legacy-write assertion for the MCP branch; the
             // service applies the same gate, so enforced refuses the legacy
             // PM→ANO migration while recovery/disabled keep their semantics.
             assertLegacyConnectWriteAllowed(projectRoot);
-            return result(await migrateApplySurface(projectRoot, payload, String(input.idem_key)));
+            return emit(await migrateApplySurface(projectRoot, payload, String(input.idem_key)));
           case 'reconcile':
-            return result(await migrateReconcileSurface(projectRoot));
+            return emit(await migrateReconcileSurface(projectRoot));
           default:
-            return error(`track connection operation ${operation} is not implemented; no mutation was performed.`);
+            return fail(`track connection operation ${operation} is not implemented; no mutation was performed.`);
         }
       }
       if (tool.name === 'track' && input.kind === 'capability') {
@@ -179,24 +194,24 @@ export function createMcpServer(root = defaultRoot()): McpServer {
           ...(payload.allow_public_network === true ? { allow_public_network: true } : {}),
         };
         switch (operation) {
-          case 'list': return result(await capabilityListSurface(projectRoot, capabilityInput as never));
-          case 'load': return result(await capabilityLoadSurface(projectRoot, capabilityInput as never));
-          case 'sync': return result(await capabilitySyncSurface(projectRoot, capabilityInput as never));
-          case 'recall': return result(await capabilityRecallSurface(projectRoot, capabilityInput as never));
+          case 'list': return emit(await capabilityListSurface(projectRoot, capabilityInput as never));
+          case 'load': return emit(await capabilityLoadSurface(projectRoot, capabilityInput as never));
+          case 'sync': return emit(await capabilitySyncSurface(projectRoot, capabilityInput as never));
+          case 'recall': return emit(await capabilityRecallSurface(projectRoot, capabilityInput as never));
           default:
-            return error(`track capability operation ${operation} is not implemented; no mutation was performed.`);
+            return fail(`track capability operation ${operation} is not implemented; no mutation was performed.`);
         }
       }
       if (tool.name === 'note' && input.operation === 'revise') {
         const { root: _root, operation: _operation, ...body } = input;
-        return result(await noteRevise(projectRoot, body as never));
+        return emit(await noteRevise(projectRoot, body as never));
       }
       if (tool.name === 'note' && input.operation === 'relate') {
         const { root: _root, operation: _operation, ...body } = input;
-        return result(await noteRelate(projectRoot, body as never));
+        return emit(await noteRelate(projectRoot, body as never));
       }
-      if (tool.name === 'note') return result(await note(projectRoot, input as never));
-      if (tool.name === 'recall' && input.mode === 'probe') return result(await recallProbe(projectRoot, input as never));
+      if (tool.name === 'note') return emit(await note(projectRoot, input as never));
+      if (tool.name === 'recall' && input.mode === 'probe') return emit(await recallProbe(projectRoot, input as never));
       if (tool.name === 'recall' && input.capability_hybrid === true) {
         const capabilityInput = {
           ...(input.query === undefined ? {} : { query: String(input.query) }),
@@ -210,16 +225,16 @@ export function createMcpServer(root = defaultRoot()): McpServer {
           ...(typeof input.candidate_budget === 'number' ? { candidate_budget: input.candidate_budget } : {}),
           ...(typeof input.token_budget === 'number' ? { token_budget: input.token_budget } : {}),
         };
-        return result(await capabilityRecallSurface(projectRoot, capabilityInput as never));
+        return emit(await capabilityRecallSurface(projectRoot, capabilityInput as never));
       }
-      if (tool.name === 'recall') return result(await recall(projectRoot, input as never));
-      if (tool.name === 'verify' && input.scope === 'task') return result(await verifySurface(projectRoot, input));
-      if (tool.name === 'verify' && input.scope === 'release') return result(await releaseVerification(projectRoot, input));
-      if (tool.name === 'verify' && input.scope === 'context') return result(await verifyContext(projectRoot, input as never));
-      if (tool.name === 'audit' && typeof input.scope === 'string') return result(await auditSurface(projectRoot, input));
+      if (tool.name === 'recall') return emit(await recall(projectRoot, input as never));
+      if (tool.name === 'verify' && input.scope === 'task') return emit(await verifySurface(projectRoot, input));
+      if (tool.name === 'verify' && input.scope === 'release') return emit(await releaseVerification(projectRoot, input));
+      if (tool.name === 'verify' && input.scope === 'context') return emit(await verifyContext(projectRoot, input as never));
+      if (tool.name === 'audit' && typeof input.scope === 'string') return emit(await auditSurface(projectRoot, input));
       const scope = typeof input.scope === 'string' ? ` scope=${input.scope}` : typeof input.kind === 'string' ? ` kind=${input.kind}` : '';
-      return error(`${tool.name}:${scope} this scope is not implemented; no mutation was performed.`);
-    } catch (cause) { return error(cause); }
+      return fail(`${tool.name}:${scope} this scope is not implemented; no mutation was performed.`);
+    } catch (cause) { return fail(cause); }
   });
   return server;
 }

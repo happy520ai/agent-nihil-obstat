@@ -6,6 +6,7 @@ import { Ledger } from '../ledger/ledger.ts';
 import type { CoverageClassification, FileImpact, FileOutline } from '../structure/analysis.ts';
 import type { RiskPlan } from '../structure/risk.ts';
 import type { Freshness } from '../structure/types.ts';
+import { ensureAnoGitignore } from './ano-gitignore.ts';
 import { assertTakeoverAllowsNativeWrite } from './memory.ts';
 import {
   existingProjectRoot,
@@ -294,6 +295,7 @@ function wantsStructureRisk(input: Record<string, unknown>): boolean {
 export async function trackTask(root: string, input: Record<string, unknown>, idemKey: string): Promise<Record<string, unknown>> {
   const projectRoot = await existingProjectRoot(root);
   const takeover = assertTakeoverAllowsNativeWrite(projectRoot);
+  ensureAnoGitignore(projectRoot);
   const ledger = await Ledger.open(projectRoot);
   try {
     const id = typeof input.id === 'string' && input.id ? input.id : `T-${Date.now().toString(36)}`;
@@ -327,6 +329,7 @@ export async function trackTaskUpdate(root: string, input: Record<string, unknow
   }
   const takeover = assertTakeoverAllowsNativeWrite(projectRoot);
   const takeoverField = takeover === null ? {} : { takeover };
+  ensureAnoGitignore(projectRoot);
   const ledger = await Ledger.open(projectRoot);
   const structureField = async (): Promise<Record<string, unknown>> =>
     wantsStructureRisk(input) ? { structureRisk: await structureRiskPlan(projectRoot) } : {};

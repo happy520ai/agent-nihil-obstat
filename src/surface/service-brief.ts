@@ -10,7 +10,9 @@ import { ANCHOR_PROBE_REQUEST_SCHEMA_VERSION, anchorProbeDefaultBudget } from '.
 import { ProbeManifestStore } from '../memory/probe-manifest.ts';
 import { buildSessionContinuity } from '../memory/session-continuity.ts';
 import type { GraphStore } from '../structure/store.ts';
+import { ensureAnoGitignore } from './ano-gitignore.ts';
 import { BRIEF_MAX_TASKS, enforceBriefByteBudget, prioritizeBriefTasks } from './brief-bounds.ts';
+import { debugLog } from './debug-log.ts';
 import { memoryProbeSurface, takeoverSurfaceField } from './memory.ts';
 import { readPmTaskSourcePage } from './pm-source-read.ts';
 import { readProjectSourcePage } from './source-read.ts';
@@ -174,6 +176,8 @@ export async function brief(
     } finally { ledger?.close(); }
   }
   // A standalone budget opts into memory context unless micro_protocol owns it.
+  const briefStartedMs = performance.now();
+  ensureAnoGitignore(projectRoot);
   const includeMemoryContext = input.include_memory_context === true || (input.context_budget !== undefined && input.micro_protocol !== true);
   const scan = input.scan === undefined ? projectScan : await traceAsync('explicit-graph-scan', internal.phaseTrace, () => resolveGraphScan(projectRoot, input.scan));
   const Store = await loadGraphStore();
@@ -296,6 +300,13 @@ export async function brief(
     if (capabilityRoots !== undefined && capabilityRoots.length > 0) {
       base.capabilities = await capabilityOverview(projectRoot, capabilityRoots);
     }
+    debugLog('brief', 'completed', {
+      durationMs: Math.round(performance.now() - briefStartedMs),
+      tasks: briefTasks.length,
+      graphFiles,
+      graphStatus: graphStatusOf(outcome.status, graphFiles),
+      cache: outcome.cache,
+    });
     if (input.micro_protocol === true) {
       return toMicroProtocolBrief(base, {
         ...(typeof input.context_budget === 'number' ? { budgetChars: input.context_budget } : {}),
@@ -353,8 +364,10 @@ export async function briefCompact(
 }
 
 export async function explore(root: string, query: string, budget = 100, scanInput?: ProjectScanOptions): Promise<Record<string, unknown>> {
+  const startedMs = performance.now();
   const projectRoot = await existingProjectRoot(root);
   const scan = await resolveGraphScan(projectRoot, scanInput);
+  ensureAnoGitignore(projectRoot);
   const Store = await loadGraphStore();
   const graph = await Store.open(projectRoot, scan !== undefined ? { scan } : {});
   try {
@@ -365,6 +378,12 @@ export async function explore(root: string, query: string, budget = 100, scanInp
     const files = [...new Set(symbols.map((symbol) => symbol.file))];
     const graphFiles = Object.keys(snapshot.files).length;
     const impactList = files.length ? (await loadGateBlast()).impact(snapshot, files) : [];
+    debugLog('explore', 'completed', {
+      durationMs: Math.round(performance.now() - startedMs),
+      total: matches.length,
+      returned: symbols.length,
+      truncated: matches.length > budget,
+    });
     return {
       query,
       total: matches.length,
