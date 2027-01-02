@@ -292,6 +292,11 @@ function renderClientReport(report: ClientReport): string[] {
   lines.push(`client: ${report.clientId}${report.alias === null ? '' : ` (alias ${report.alias})`}`);
   lines.push(`schema: ${report.schema}`);
   lines.push(`status: ${report.status}  coreVerdict: ${report.coreVerdict}`);
+  if (report.support !== undefined) {
+    lines.push(
+      `support: ${report.support.effectiveStatus} (${report.support.label})  testedAt: ${report.support.testedAt ?? 'null'}  clientVersion: ${report.support.clientVersion ?? 'null'}`,
+    );
+  }
   lines.push(`generatedAt: ${report.generatedAt}`);
   for (const layer of CAPABILITY_LAYERS) {
     const entry = report.layers[layer];
@@ -338,6 +343,11 @@ function renderClientSingleReport(report: ClientReport, descriptor: ClientDescri
   lines.push(`client: ${report.clientId}${report.alias === null ? '' : ` (alias ${report.alias})`}`);
   lines.push(`schema: ${report.schema}`);
   lines.push(`status: ${report.status}  coreVerdict: ${report.coreVerdict}`);
+  if (report.support !== undefined) {
+    lines.push(
+      `support: ${report.support.effectiveStatus} (${report.support.label})  testedAt: ${report.support.testedAt ?? 'null'}  clientVersion: ${report.support.clientVersion ?? 'null'}`,
+    );
+  }
   lines.push(`generatedAt: ${report.generatedAt}`);
   lines.push('public sources:');
   if (descriptor.officialSources.length === 0) lines.push('  - (none declared)');
@@ -378,12 +388,12 @@ function renderClientAccessPlan(report: ClientAccessPlanReport): string {
     'ano client access plan',
     `schema: ${report.schema}`,
     `generatedAt: ${report.generatedAt}`,
-    `summary: total=${report.summary.total} mcp=${report.summary.mcp} rules=${report.summary.rules} cli=${report.summary.cli} explicitWorkflow=${report.summary.explicitWorkflow} skip=${report.summary.skip} writable=${report.summary.writable} requireAuthorization=${report.summary.requireAuthorization}`,
+    `summary: total=${report.summary.total} mcp=${report.summary.mcp} rules=${report.summary.rules} cli=${report.summary.cli} explicitWorkflow=${report.summary.explicitWorkflow} skip=${report.summary.skip} writable=${report.summary.writable} requireAuthorization=${report.summary.requireAuthorization} tested=${report.summary.tested} needsRetest=${report.summary.needsRetest} untested=${report.summary.untested} unsupported=${report.summary.unsupported}`,
     '',
   ];
   for (const client of report.clients) {
     lines.push(
-      `  ${client.clientId}${client.alias === null ? '' : ` (alias ${client.alias})`} route=${client.route} verdict=${client.verdict} evidence=${client.evidence} status=${client.status} target=${client.target?.path ?? '-'} authorization=${client.needsAuthorization}`,
+      `  ${client.clientId}${client.alias === null ? '' : ` (alias ${client.alias})`} route=${client.route} support=${client.support.effectiveStatus}(${client.support.label}) testedAt=${client.support.testedAt ?? '-'} clientVersion=${client.support.clientVersion ?? '-'} verdict=${client.verdict} evidence=${client.evidence} status=${client.status} target=${client.target?.path ?? '-'} authorization=${client.needsAuthorization}`,
     );
     for (const action of client.actions) lines.push(`    action: ${action}`);
     if (client.reason !== null) lines.push(`    reason: ${client.reason}`);

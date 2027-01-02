@@ -1,4 +1,65 @@
-# 客户端兼容性矩阵与验收框架（M11 / MC-01~MC-06）
+# 客户端兼容性矩阵与验收框架（M11 / MC-01~MC-06；S4 实测驱动）
+
+<!-- BEGIN GENERATED: client-compatibility-matrix -->
+## 0. 自动生成的实时兼容矩阵（S4 实测驱动，禁止手工修改）
+
+<!-- 由 `npm run gen-docs` 根据 `docs/evidence/client-real-matrix.json` 与 `src/clients/registry.ts` 生成；`npm run check-docs` 发现不一致时失败。 -->
+
+- 实测数据源：`docs/evidence/client-real-matrix.json`（日期：2027-01-02，环境：`win32/x64` / Node `v24.14.0`，被测服务：`dist/surface/mcp.js`）
+- 机器可读矩阵：`docs/evidence/client-support-matrix.json`（schema `ano.client-support-matrix/1`）
+- 24 客户端汇总：**已实测 2** / 需重测 0 / 待实测 19 / 不支持 3（超过 90 天自动转为需重测）
+- 10 个本机已安装客户端当轮结果：通过 **2**、部分通过 **1**、失败 **1**、跳过 **6**；仅用户级配置客户端：`hermes-agent`
+- 图形界面客户端人工验收清单见：`docs/client-gui-checklist.md`；免费版核实见：`docs/client-free-tiers.md`。
+
+### 0.1 本机已安装 10 客户端真实会话实测明细
+
+| 客户端 | 版本 | 配置作用域 | 实测结论 | 握手 | 七工具通过 | 中断恢复 | 主目录未改 | 原因 / 说明 |
+|---|---|---|---|---|---|---|---|---|
+| ZCode (`zcode`) | 0.18.4 | `project` | `failed` | 否 | 0/7 | 未通过 | 是 | Phase 1 exit=1, handshake=false, stderr=ZCode Built-in skipped (not-due) Error: Turn execution failed |
+| Claude Code (`claude-code`) | 2.1.326 (Claude Code) | `project` | `partial` | 是 | 1/7 | 未通过 | 是 | tools not ok: explore, recall, track, note, verify, audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=false) |
+| Codex (`codex`) | codex-cli 0.167.2 | `session-override` | `passed` | 是 | 7/7 | 通过 | 否 | 模型 default (ChatGPT login) |
+| OpenCode (`opencode`) | 1.19.6 | `project` | `passed` | 是 | 7/7 | 通过 | 是 | 模型 opencode/deepseek-v4.1-flash-free |
+| CodeBuddy (`codebuddy`) | 2.191.0 | `project` | `skipped` | 否 | 0/7 | 未通过 | 是 | Not logged in (codebuddy: Authentication required. Please use /login) |
+| OpenClaw (`openclaw`) | 0.2.0 | `none` | `skipped` | 否 | 0/7 | 未通过 | 是 | Installed package (0.2.0) has no 'mcp' subcommand and local gateway is unreachable |
+| Hermes Agent (`hermes-agent`) | Hermes Agent v0.15.2 (2026.5.29.2) | `user-only` | `skipped` | 否 | 0/7 | 未通过 | 是 | User-level config only (~/.hermes/config.yaml; --ignore-user-config disables custom MCP); also no model/provider logged in per hermes status |
+| Antigravity (`antigravity`) | 1.5.29 | `project` | `skipped` | 否 | 0/7 | 未通过 | 是 | Not logged in (agy models: Please sign in to view available models) |
+| Pi (`pi`) | 1.10.0 | `project` | `skipped` | 否 | 0/7 | 未通过 | 是 | Not logged in (pi --list-models: No models available; requires /login) |
+| DeepSeek Harness (`deepseek-harness`) | 0.2.2-rc.1 | `none` | `skipped` | 否 | 0/7 | 未通过 | 是 | No custom local MCP client plugin in 0.2.2-rc.1 (@deepseek-ai/dsh-mcp-resources is absent/disabled in headless profile) |
+
+### 0.2 全目录 24 客户端支持状态总表
+
+| 客户端 | 支持状态 | 实测日期 | 实测版本 | MCP 列 | 接入路线 | 最新实测摘要 |
+|---|---|---|---|---|---|---|
+| `claude-code` (cloudcode) | `untested`（待实测） | — | — | `unavailable` | `mcp` | partial（1/7 工具，中断恢复 未通过） |
+| `github-copilot` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `cursor` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `codex` | `tested`（已实测） | 2027-01-02 | codex-cli 0.167.2 | `validated` | `mcp` | passed（7/7 工具，中断恢复 通过） |
+| `trae` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `antigravity` | `untested`（待实测） | — | — | `unavailable` | `mcp` | skipped（0/7 工具，中断恢复 未通过） |
+| `replit-agent` | `unsupported`（不支持） | — | — | `unavailable` | `skip` | 已放弃 / 不支持 |
+| `cline` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `kilo-code` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `hermes-agent` | `untested`（待实测） | — | — | `unavailable` | `mcp` | skipped（0/7 工具，中断恢复 未通过） |
+| `openclaw` | `untested`（待实测） | — | — | `unavailable` | `explicit-workflow` | skipped（0/7 工具，中断恢复 未通过） |
+| `zed` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `tabnine` | `unsupported`（不支持） | — | — | `unavailable` | `skip` | 已放弃 / 不支持 |
+| `amazon-q` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `jetbrains-ai` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `codegeex` | `unsupported`（不支持） | — | — | `unavailable` | `skip` | 已放弃 / 不支持 |
+| `tongyi-lingma` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `comate` | `untested`（待实测） | — | — | `unavailable` | `mcp` | 未在本机实测 |
+| `qoder` | `untested`（待实测） | — | — | `unavailable` | `cli` | 未在本机实测 |
+| `codebuddy` | `untested`（待实测） | — | — | `unavailable` | `mcp` | skipped（0/7 工具，中断恢复 未通过） |
+| `deepseek-harness` (dsh) | `untested`（待实测） | — | — | `unavailable` | `explicit-workflow` | skipped（0/7 工具，中断恢复 未通过） |
+| `opencode` | `tested`（已实测） | 2027-01-02 | 1.19.6 | `validated` | `mcp` | passed（7/7 工具，中断恢复 通过） |
+| `pi` | `untested`（待实测） | — | — | `unavailable` | `mcp` | skipped（0/7 工具，中断恢复 未通过） |
+| `zcode` | `untested`（待实测） | — | — | `unavailable` | `mcp` | failed（0/7 工具，中断恢复 未通过） |
+
+<!-- END GENERATED: client-compatibility-matrix -->
+
+---
+
+> 以下 §1–§11 为 M11/M12 历史契约、红队边界与收口留痕；当前权威支持状态与 24 客户端兼容矩阵以上方 §0 自动生成段落和 `docs/evidence/client-support-matrix.json` 为准。
 
 - 日期：2026-11-22
 - 任务：T-079 / MC-01（M11）；下游 T-080~T-090

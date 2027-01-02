@@ -1,18 +1,19 @@
 {
   "schema": "ano.client-support-matrix/1",
-  "generatedAt": "2026-11-23T05:52:12.468Z",
-  "task": "T-101 / CX-11 (M12) 集成验收复测（矩阵结构沿用 T-099）",
-  "contract": "docs/adr/ADR-008-full-client-catalog.md",
+  "generatedAt": "2027-01-02T15:55:55.959Z",
+  "generatedFrom": "docs/evidence/client-real-matrix.json",
+  "task": "ADR-018 S4 item 5: generated client compatibility matrix",
+  "contract": "docs/adr/ADR-018-production-readiness.md",
   "machine": {
     "platform": "win32",
     "arch": "x64",
     "node": "v24.14.0"
   },
   "evidenceTiers": {
-    "measured": "真实探测/调用成功（E3/E4），含时间/版本/来源；仅 ZCode 达到（真实 stdio 七工具握手）。",
-    "assumed": "仅本机存在性（E2）或公开文档（E1），未运行命令/未握手；不得写成支持。",
-    "declared": "客户端级身份已由公开来源核实（registry identityStatus=declared）；只证明身份，不证明接口实测。",
-    "absent": "无证据/未安装/前置不成立。"
+    "measured": "真实会话或真实 stdio 七工具握手实测通过，含日期/版本/来源。",
+    "assumed": "已安装但实测未完全通过/跳过，或仅有公开文档/候选路径；不得宣称已支持。",
+    "declared": "客户端身份已由公开来源核实（registry identityStatus=declared）；只证明身份，不证明实测通过。",
+    "absent": "无实测证据、未安装或不支持。"
   },
   "verdictTerms": {
     "layers": [
@@ -35,14 +36,26 @@
       "declared",
       "unknown"
     ],
-    "note": "unknown 仅用于客户端身份状态；verdict 三值不用于身份。"
+    "supportStatus": [
+      "tested",
+      "needs-retest",
+      "untested",
+      "unsupported"
+    ]
   },
-  "columns": {
-    "mcp": "ADR-008 §4.6：MCP 列＝核心五层 detected/configured/mcp/tools/brief 的最弱值；只表示 ANO 包可被发现、配置并调用七工具，不等于完整接管。未做真实 stdio 握手者 mcp/tools/brief=unavailable，故该列最弱值=unavailable（不得记 degraded）。ZCode 是该列唯一 measured/validated：来自独立真实 stdio 握手（T-099 现场 + T-101 复测），doctor inspect 不握手故探针层仍为 unavailable。",
-    "rules": "规则接管（instructions 层）；只读探测上限 degraded，写入需显式授权。",
-    "dag": "DAG（orchestration 层）；无公开派发接口时为 degraded + explicit-workflow，不宣称自动派发。",
-    "history": "历史（history 层）；无授权样本或公开格式时 unavailable，合成 fixture 不升级。",
-    "outputInterception": "输出拦截（output-interception 层）；全客户端 unavailable，工具级 hooks 不算。"
+  "summary": {
+    "total": 24,
+    "tested": 2,
+    "needsRetest": 0,
+    "untested": 19,
+    "unsupported": 3,
+    "realSessionSummary": {
+      "total": 10,
+      "passed": 2,
+      "partial": 1,
+      "failed": 1,
+      "skipped": 6
+    }
   },
   "clients": [
     {
@@ -50,6 +63,11 @@
       "alias": "cloudcode",
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "degraded",
       "dag": "degraded",
@@ -57,7 +75,7 @@
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
-        "rules": "absent",
+        "rules": "assumed",
         "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
@@ -67,16 +85,27 @@
         "https://code.claude.com/docs"
       ],
       "localMeasurement": {
-        "executable": "not-found",
-        "configPath": "exists",
+        "executable": "2.1.326 (Claude Code)",
+        "configPath": "~/.claude/settings.json",
         "tier": "assumed",
-        "detail": "claude 不在 PATH；~/.claude/ 与 ~/.claude.json 存在（E2 存在性，未读内容）"
+        "detail": "2027-01-02 本机已安装（2.1.326 (Claude Code)），实测结果：partial（tools not ok: explore, recall, track, note, verify, audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=false)）"
       },
       "route": "mcp",
-      "mcpScope": "detected=degraded（仅配置目录/文件，无 executablePath/version）；configured 未实测；mcp/tools/brief 真实未实测=unavailable。",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "2.1.326 (Claude Code)",
+        "os": "win32/x64",
+        "status": "partial",
+        "configScope": "project",
+        "model": "default",
+        "handshakeOk": true,
+        "toolsOkCount": 1,
+        "interruptResumeOk": false,
+        "userHomeUnmodified": true,
+        "reason": "tools not ok: explore, recall, track, note, verify, audit; interrupt/resume incomplete (resumed=false, phase2Brief=false, phase2Track=false, ledgerCompleted=false)"
+      },
       "evidence": [
-        "docs/evidence/client-claude-codex.md",
-        "test/unit/client-claude-code.test.ts"
+        "docs/evidence/client-real-matrix.json"
       ]
     },
     {
@@ -84,75 +113,11 @@
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
-      "mcp": "unavailable",
-      "rules": "unavailable",
-      "dag": "degraded",
-      "history": "unavailable",
-      "outputInterception": "unavailable",
-      "columnEvidence": {
-        "mcp": "absent",
-        "rules": "absent",
-        "dag": "assumed",
-        "history": "absent",
-        "outputInterception": "absent"
-      },
-      "identityEvidence": "declared",
-      "publicSources": [
-        "https://docs.github.com/en/copilot",
-        "https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-cli"
-      ],
-      "localMeasurement": {
-        "executable": "not-found",
-        "configPath": "missing",
-        "tier": "absent",
-        "detail": "copilot 不在 PATH；~/.copilot 与 mcp-config.json 缺失"
-      },
-      "route": "mcp",
-      "mcpScope": "本机未安装；E1 公开配置格式已核实，能力层未实测。",
-      "evidence": [
-        "docs/evidence/client-ide-coding.md",
-        "test/unit/client-ide-coding.test.ts"
-      ]
-    },
-    {
-      "clientId": "cursor",
-      "alias": null,
-      "clientStatus": "declared",
-      "catalog": "adr-008-21",
-      "mcp": "unavailable",
-      "rules": "unavailable",
-      "dag": "unavailable",
-      "history": "unavailable",
-      "outputInterception": "unavailable",
-      "columnEvidence": {
-        "mcp": "absent",
-        "rules": "absent",
-        "dag": "absent",
-        "history": "absent",
-        "outputInterception": "absent"
-      },
-      "identityEvidence": "declared",
-      "publicSources": [
-        "https://cursor.com/docs"
-      ],
-      "localMeasurement": {
-        "executable": "not-found",
-        "configPath": "missing",
-        "tier": "absent",
-        "detail": "cursor 不在 PATH；~/.cursor 与 ~/.cursor/mcp.json 缺失"
-      },
-      "route": "mcp",
-      "mcpScope": "本机未安装，detected=unavailable，下游前置不成立；配置格式仍为 assumed。",
-      "evidence": [
-        "docs/evidence/client-cursor-opencode.md",
-        "test/unit/client-cursor.test.ts"
-      ]
-    },
-    {
-      "clientId": "codex",
-      "alias": null,
-      "clientStatus": "declared",
-      "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "degraded",
       "dag": "degraded",
@@ -160,7 +125,83 @@
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
-        "rules": "measured",
+        "rules": "assumed",
+        "dag": "assumed",
+        "history": "absent",
+        "outputInterception": "absent"
+      },
+      "identityEvidence": "declared",
+      "publicSources": [
+        "https://docs.github.com/en/copilot",
+        "https://docs.github.com/en/copilot/concepts/copilot-surfaces/copilot-cli",
+        "https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers"
+      ],
+      "localMeasurement": {
+        "executable": "not-found",
+        "configPath": "~/.copilot/mcp-config.json",
+        "tier": "absent",
+        "detail": "本机未实测（待实测）"
+      },
+      "route": "mcp",
+      "realSession": null,
+      "evidence": []
+    },
+    {
+      "clientId": "cursor",
+      "alias": null,
+      "clientStatus": "declared",
+      "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
+      "mcp": "unavailable",
+      "rules": "degraded",
+      "dag": "degraded",
+      "history": "unavailable",
+      "outputInterception": "unavailable",
+      "columnEvidence": {
+        "mcp": "absent",
+        "rules": "assumed",
+        "dag": "assumed",
+        "history": "absent",
+        "outputInterception": "absent"
+      },
+      "identityEvidence": "declared",
+      "publicSources": [
+        "https://cursor.com/docs",
+        "https://docs.grok.com/build/agents-window/mcp",
+        "https://grok.com/news/cursor-is-now-grok-build"
+      ],
+      "localMeasurement": {
+        "executable": "not-found",
+        "configPath": "~/.cursor/mcp.json",
+        "tier": "absent",
+        "detail": "本机未实测（待实测）"
+      },
+      "route": "mcp",
+      "realSession": null,
+      "evidence": []
+    },
+    {
+      "clientId": "codex",
+      "alias": null,
+      "clientStatus": "declared",
+      "catalog": "adr-008-21",
+      "supportStatus": "tested",
+      "supportLabel": "已实测",
+      "testedAt": "2027-01-02",
+      "clientVersion": "codex-cli 0.167.2",
+      "historicalTested": null,
+      "mcp": "validated",
+      "rules": "degraded",
+      "dag": "degraded",
+      "history": "unavailable",
+      "outputInterception": "unavailable",
+      "columnEvidence": {
+        "mcp": "measured",
+        "rules": "assumed",
         "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
@@ -170,16 +211,27 @@
         "https://developers.openai.com/codex/cli/"
       ],
       "localMeasurement": {
-        "executable": "not-found",
-        "configPath": "exists",
-        "tier": "assumed",
-        "detail": "codex 不在 PATH；~/.codex/ 与 config.toml 存在（E2，未读内容）"
+        "executable": "codex-cli 0.167.2",
+        "configPath": "~/.codex/config.toml",
+        "tier": "measured",
+        "detail": "2027-01-02 实测通过（codex-cli 0.167.2，default (ChatGPT login)，7/7 工具 + 中断恢复完成）"
       },
       "route": "mcp",
-      "mcpScope": "detected=degraded；configured 未实测；TOML v1 只读，apply 一律 dry-run 零写。",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "codex-cli 0.167.2",
+        "os": "win32/x64",
+        "status": "passed",
+        "configScope": "session-override",
+        "model": "default (ChatGPT login)",
+        "handshakeOk": true,
+        "toolsOkCount": 7,
+        "interruptResumeOk": true,
+        "userHomeUnmodified": false,
+        "reason": null
+      },
       "evidence": [
-        "docs/evidence/client-claude-codex.md",
-        "test/unit/client-codex.test.ts"
+        "docs/evidence/client-real-matrix.json"
       ]
     },
     {
@@ -187,15 +239,20 @@
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
-      "dag": "unavailable",
+      "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
         "rules": "absent",
-        "dag": "absent",
+        "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
       },
@@ -207,58 +264,24 @@
       ],
       "localMeasurement": {
         "executable": "not-found",
-        "configPath": "missing",
+        "configPath": "<root>/.trae/mcp.json",
         "tier": "absent",
-        "detail": "trae 不在 PATH；~/.trae 缺失"
+        "detail": "本机未实测（待实测）"
       },
       "route": "mcp",
-      "mcpScope": "本机未安装；项目级 .trae/mcp.json 为 E1 声明候选，未实测。",
-      "evidence": [
-        "docs/evidence/client-cloud-ide.md",
-        "test/unit/client-cloud-ide.test.ts"
-      ]
+      "realSession": null,
+      "evidence": []
     },
     {
       "clientId": "antigravity",
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
-      "mcp": "unavailable",
-      "rules": "unavailable",
-      "dag": "unavailable",
-      "history": "unavailable",
-      "outputInterception": "unavailable",
-      "columnEvidence": {
-        "mcp": "absent",
-        "rules": "absent",
-        "dag": "absent",
-        "history": "absent",
-        "outputInterception": "absent"
-      },
-      "identityEvidence": "declared",
-      "publicSources": [
-        "https://antigravity.google/",
-        "https://antigravity.google/docs/mcp/",
-        "https://antigravity.google/docs/plugins/"
-      ],
-      "localMeasurement": {
-        "executable": "not-found",
-        "configPath": "missing",
-        "tier": "absent",
-        "detail": "agy 不在 PATH；~/.gemini 缺失"
-      },
-      "route": "mcp",
-      "mcpScope": "本机未安装；E1 配置格式已核实，能力层未实测。",
-      "evidence": [
-        "docs/evidence/client-cloud-ide.md",
-        "test/unit/client-cloud-ide.test.ts"
-      ]
-    },
-    {
-      "clientId": "replit-agent",
-      "alias": null,
-      "clientStatus": "declared",
-      "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
       "dag": "degraded",
@@ -273,20 +296,73 @@
       },
       "identityEvidence": "declared",
       "publicSources": [
-        "https://replit.com/site/agent",
-        "https://docs.replit.com/replitai/agent"
+        "https://antigravity.google/",
+        "https://antigravity.google/docs/mcp/",
+        "https://antigravity.google/docs/plugins/"
       ],
       "localMeasurement": {
-        "executable": "not-declared",
-        "configPath": "not-applicable",
+        "executable": "1.5.29",
+        "configPath": "~/.gemini/config/mcp_config.json",
+        "tier": "assumed",
+        "detail": "2027-01-02 本机已安装（1.5.29），实测结果：skipped（Not logged in (agy models: Please sign in to view available models)）"
+      },
+      "route": "mcp",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "1.5.29",
+        "os": "win32/x64",
+        "status": "skipped",
+        "configScope": "project",
+        "model": null,
+        "handshakeOk": false,
+        "toolsOkCount": 0,
+        "interruptResumeOk": false,
+        "userHomeUnmodified": true,
+        "reason": "Not logged in (agy models: Please sign in to view available models)"
+      },
+      "evidence": [
+        "docs/evidence/client-real-matrix.json"
+      ]
+    },
+    {
+      "clientId": "replit-agent",
+      "alias": null,
+      "clientStatus": "declared",
+      "catalog": "adr-008-21",
+      "supportStatus": "unsupported",
+      "supportLabel": "不支持",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
+      "mcp": "unavailable",
+      "rules": "unavailable",
+      "dag": "unavailable",
+      "history": "unavailable",
+      "outputInterception": "unavailable",
+      "columnEvidence": {
+        "mcp": "absent",
+        "rules": "absent",
+        "dag": "absent",
+        "history": "absent",
+        "outputInterception": "absent"
+      },
+      "identityEvidence": "declared",
+      "publicSources": [
+        "https://replit.com/site/agent",
+        "https://docs.replit.com/features/mcp/overview",
+        "https://docs.replit.com/build/connect-via-mcp",
+        "https://docs.replit.com/billing/plans/starter-plan"
+      ],
+      "localMeasurement": {
+        "executable": "not-found",
+        "configPath": "none",
         "tier": "absent",
-        "detail": "cloud-only，无本地接口；不探测 Web 登录"
+        "detail": "不支持：official custom MCP is remote URL-only (no local stdio process) and free Starter tier closed to new builders in 2026-11; dropped under ADR-018"
       },
       "route": "skip",
-      "mcpScope": "cloud-only；核心五层与 instructions/history/output-interception 全 unavailable，不生成无效配置。",
+      "realSession": null,
       "evidence": [
-        "docs/evidence/client-cloud-ide.md",
-        "test/unit/client-cloud-ide.test.ts"
+        "docs/client-free-tiers.md"
       ]
     },
     {
@@ -294,85 +370,96 @@
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
-      "dag": "unavailable",
+      "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
         "rules": "absent",
-        "dag": "absent",
+        "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
       },
       "identityEvidence": "declared",
       "publicSources": [
         "https://cline.bot/",
-        "https://docs.cline.bot/mcp/mcp-overview"
+        "https://docs.cline.bot/mcp/mcp-overview",
+        "https://docs.cline.bot/joining-replit"
       ],
       "localMeasurement": {
         "executable": "not-found",
-        "configPath": "missing",
+        "configPath": "~/.cline/data/settings/cline_mcp_settings.json",
         "tier": "absent",
-        "detail": "cline 不在 PATH；~/.cline 与 cline_mcp_settings.json 缺失"
+        "detail": "本机未实测（待实测）"
       },
       "route": "mcp",
-      "mcpScope": "本机未安装；E1 配置格式已核实，能力层未实测。",
-      "evidence": [
-        "docs/evidence/client-open-agents.md",
-        "test/unit/client-open-agents.test.ts"
-      ]
+      "realSession": null,
+      "evidence": []
     },
     {
       "clientId": "kilo-code",
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
-      "dag": "unavailable",
+      "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
         "rules": "absent",
-        "dag": "absent",
+        "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
       },
       "identityEvidence": "declared",
       "publicSources": [
         "https://kilo.ai/",
-        "https://github.com/Kilo-Org/kilocode"
+        "https://github.com/Kilo-Org/kilocode",
+        "https://kilo.ai/docs/automate/mcp/using-in-kilo-code"
       ],
       "localMeasurement": {
         "executable": "not-found",
-        "configPath": "missing",
+        "configPath": "~/.config/kilo/kilo.jsonc",
         "tier": "absent",
-        "detail": "kilo 不在 PATH；~/.config/kilo 缺失"
+        "detail": "本机未实测（待实测）"
       },
       "route": "mcp",
-      "mcpScope": "本机未安装；E1 配置格式已核实，能力层未实测。",
-      "evidence": [
-        "docs/evidence/client-open-agents.md",
-        "test/unit/client-open-agents.test.ts"
-      ]
+      "realSession": null,
+      "evidence": []
     },
     {
       "clientId": "hermes-agent",
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
-      "rules": "unavailable",
-      "dag": "unavailable",
+      "rules": "degraded",
+      "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
-        "rules": "absent",
-        "dag": "absent",
+        "rules": "assumed",
+        "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
       },
@@ -382,16 +469,27 @@
         "https://github.com/NousResearch/hermes-agent"
       ],
       "localMeasurement": {
-        "executable": "not-found",
-        "configPath": "missing",
-        "tier": "absent",
-        "detail": "hermes 不在 PATH；~/.hermes 缺失"
+        "executable": "Hermes Agent v0.15.2 (2026.5.29.2)",
+        "configPath": "~/.hermes/config.yaml",
+        "tier": "assumed",
+        "detail": "2027-01-02 本机已安装（Hermes Agent v0.15.2 (2026.5.29.2)），实测结果：skipped（User-level config only (~/.hermes/config.yaml; --ignore-user-config disables custom MCP); also no model/provider logged in per hermes status）"
       },
-      "route": "rules",
-      "mcpScope": "本机未安装；YAML 载体 v1 不可写，rule 路径只读检测。",
+      "route": "mcp",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "Hermes Agent v0.15.2 (2026.5.29.2)",
+        "os": "win32/x64",
+        "status": "skipped",
+        "configScope": "user-only",
+        "model": null,
+        "handshakeOk": false,
+        "toolsOkCount": 0,
+        "interruptResumeOk": false,
+        "userHomeUnmodified": true,
+        "reason": "User-level config only (~/.hermes/config.yaml; --ignore-user-config disables custom MCP); also no model/provider logged in per hermes status"
+      },
       "evidence": [
-        "docs/evidence/client-open-agents.md",
-        "test/unit/client-open-agents.test.ts"
+        "docs/evidence/client-real-matrix.json"
       ]
     },
     {
@@ -399,8 +497,13 @@
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
-      "rules": "degraded",
+      "rules": "unavailable",
       "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
@@ -418,16 +521,27 @@
         "https://docs.openclaw.ai/"
       ],
       "localMeasurement": {
-        "executable": "found",
-        "configPath": "exists",
+        "executable": "0.2.0",
+        "configPath": "~/.openclaw/openclaw.json",
         "tier": "assumed",
-        "detail": "openclaw.cmd 存在（Git Bash alias → D:\\DevTools\\Installs\\node_global\\openclaw.cmd）；~/.openclaw/openclaw.json 存在（E2 存在性，未读内容）；未授权实测，未运行 CLI/未握手"
+        "detail": "2027-01-02 本机已安装（0.2.0），实测结果：skipped（Installed package (0.2.0) has no 'mcp' subcommand and local gateway is unreachable）"
       },
       "route": "explicit-workflow",
-      "mcpScope": "E2 存在性仅支持 detected=degraded（无版本）；未授权实测，mcp/tools/brief 不升级；官方未明示 MCP，route=explicit-workflow。",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "0.2.0",
+        "os": "win32/x64",
+        "status": "skipped",
+        "configScope": "none",
+        "model": null,
+        "handshakeOk": false,
+        "toolsOkCount": 0,
+        "interruptResumeOk": false,
+        "userHomeUnmodified": true,
+        "reason": "Installed package (0.2.0) has no 'mcp' subcommand and local gateway is unreachable"
+      },
       "evidence": [
-        "docs/evidence/client-open-agents.md",
-        "test/unit/client-open-agents.test.ts"
+        "docs/evidence/client-real-matrix.json"
       ]
     },
     {
@@ -435,6 +549,11 @@
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
       "dag": "degraded",
@@ -450,61 +569,29 @@
       "identityEvidence": "declared",
       "publicSources": [
         "https://zed.dev/",
-        "https://zed.dev/docs/ai/mcp"
+        "https://zed.dev/docs/ai/mcp",
+        "https://zed.dev/docs/account/plans-and-pricing"
       ],
       "localMeasurement": {
         "executable": "not-found",
-        "configPath": "missing",
+        "configPath": "~/.config/zed/settings.json",
         "tier": "absent",
-        "detail": "zed 不在 PATH；三平台 settings 候选均缺失"
+        "detail": "本机未实测（待实测）"
       },
       "route": "mcp",
-      "mcpScope": "本机未安装；settings 路径待核实，容器键 context_servers 为 E1。",
-      "evidence": [
-        "docs/evidence/client-ide-coding.md",
-        "test/unit/client-ide-coding.test.ts"
-      ]
+      "realSession": null,
+      "evidence": []
     },
     {
       "clientId": "tabnine",
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
-      "mcp": "unavailable",
-      "rules": "unavailable",
-      "dag": "degraded",
-      "history": "unavailable",
-      "outputInterception": "unavailable",
-      "columnEvidence": {
-        "mcp": "absent",
-        "rules": "absent",
-        "dag": "assumed",
-        "history": "absent",
-        "outputInterception": "absent"
-      },
-      "identityEvidence": "declared",
-      "publicSources": [
-        "https://www.tabnine.com/",
-        "https://docs.tabnine.com/"
-      ],
-      "localMeasurement": {
-        "executable": "not-declared",
-        "configPath": "not-applicable",
-        "tier": "absent",
-        "detail": "IDE 插件 + 云端 Agent，无本地接口"
-      },
-      "route": "skip",
-      "mcpScope": "IDE 插件-only；无公开 MCP 接口，不冒充本地接管。",
-      "evidence": [
-        "docs/evidence/client-ide-coding.md",
-        "test/unit/client-ide-coding.test.ts"
-      ]
-    },
-    {
-      "clientId": "amazon-q",
-      "alias": null,
-      "clientStatus": "declared",
-      "catalog": "adr-008-21",
+      "supportStatus": "unsupported",
+      "supportLabel": "不支持",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
       "dag": "unavailable",
@@ -519,27 +606,70 @@
       },
       "identityEvidence": "declared",
       "publicSources": [
-        "https://aws.amazon.com/q/developer/",
-        "https://kiro.dev/docs/cli"
+        "https://www.tabnine.com/",
+        "https://docs.tabnine.com/"
       ],
       "localMeasurement": {
         "executable": "not-found",
-        "configPath": "missing",
+        "configPath": "none",
         "tier": "absent",
-        "detail": "kiro/kiro-cli 不在 PATH；~/.kiro 缺失"
+        "detail": "不支持：no free tier available; support claim removed under ADR-018"
+      },
+      "route": "skip",
+      "realSession": null,
+      "evidence": [
+        "docs/client-free-tiers.md"
+      ]
+    },
+    {
+      "clientId": "amazon-q",
+      "alias": null,
+      "clientStatus": "declared",
+      "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
+      "mcp": "unavailable",
+      "rules": "degraded",
+      "dag": "degraded",
+      "history": "unavailable",
+      "outputInterception": "unavailable",
+      "columnEvidence": {
+        "mcp": "absent",
+        "rules": "assumed",
+        "dag": "assumed",
+        "history": "absent",
+        "outputInterception": "absent"
+      },
+      "identityEvidence": "declared",
+      "publicSources": [
+        "https://aws.amazon.com/q/developer/",
+        "https://kiro.dev/docs/cli",
+        "https://kiro.dev/docs/mcp/configuration/",
+        "https://kiro.dev/docs/billing/"
+      ],
+      "localMeasurement": {
+        "executable": "not-found",
+        "configPath": "~/.kiro/settings/mcp.json",
+        "tier": "absent",
+        "detail": "本机未实测（待实测）"
       },
       "route": "mcp",
-      "mcpScope": "本机未安装；E1 配置格式已核实，能力层未实测。",
-      "evidence": [
-        "docs/evidence/client-enterprise-ai.md",
-        "test/unit/client-enterprise-ai.test.ts"
-      ]
+      "realSession": null,
+      "evidence": []
     },
     {
       "clientId": "jetbrains-ai",
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
       "dag": "degraded",
@@ -555,26 +685,30 @@
       "identityEvidence": "declared",
       "publicSources": [
         "https://www.jetbrains.com/ai/",
-        "https://www.jetbrains.com/help/ai-assistant/"
+        "https://www.jetbrains.com/help/ai-assistant/mcp.html",
+        "https://www.jetbrains.com/help/ai-assistant/licensing-and-subscriptions.html",
+        "https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html"
       ],
       "localMeasurement": {
-        "executable": "not-declared",
-        "configPath": "not-applicable",
+        "executable": "not-found",
+        "configPath": "<root>/.junie/mcp/mcp.json",
         "tier": "absent",
-        "detail": "IDE 插件，配置在 IDE 设置内，无公开接口"
+        "detail": "本机未实测（待实测）"
       },
-      "route": "skip",
-      "mcpScope": "IDE 插件-only；无公开 MCP 接口，不冒充本地接管。",
-      "evidence": [
-        "docs/evidence/client-ide-coding.md",
-        "test/unit/client-ide-coding.test.ts"
-      ]
+      "route": "mcp",
+      "realSession": null,
+      "evidence": []
     },
     {
       "clientId": "codegeex",
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "unsupported",
+      "supportLabel": "不支持",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
       "dag": "unavailable",
@@ -594,16 +728,15 @@
         "https://github.com/CodeGeeX/codegeex-vscode-extension"
       ],
       "localMeasurement": {
-        "executable": "not-declared",
-        "configPath": "not-applicable",
+        "executable": "not-found",
+        "configPath": "none",
         "tier": "absent",
-        "detail": "IDE 插件（VS Code/JetBrains），无公开本地接口"
+        "detail": "不支持：no open MCP interface found; support claim removed under ADR-018"
       },
       "route": "skip",
-      "mcpScope": "IDE 插件-only；官方仓库/插件页无 MCP 记载，不生成无效配置。",
+      "realSession": null,
       "evidence": [
-        "docs/evidence/client-enterprise-ai.md",
-        "test/unit/client-enterprise-ai.test.ts"
+        "docs/client-free-tiers.md"
       ]
     },
     {
@@ -611,6 +744,11 @@
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "degraded",
       "dag": "degraded",
@@ -618,7 +756,7 @@
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
-        "rules": "measured",
+        "rules": "assumed",
         "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
@@ -631,31 +769,33 @@
       ],
       "localMeasurement": {
         "executable": "not-found",
-        "configPath": "exists",
-        "tier": "assumed",
-        "detail": "qodercn 不在 PATH；~/.qoder-cn/settings.json 存在（E2，未读内容）"
+        "configPath": "~/.qoder-cn/settings.json",
+        "tier": "absent",
+        "detail": "本机未实测（待实测）"
       },
       "route": "mcp",
-      "mcpScope": "detected=degraded（仅配置存在性）；configured 未实测；E1 配置格式已核实。",
-      "evidence": [
-        "docs/evidence/client-enterprise-ai.md",
-        "test/unit/client-enterprise-ai.test.ts"
-      ]
+      "realSession": null,
+      "evidence": []
     },
     {
       "clientId": "comate",
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
-      "rules": "unavailable",
-      "dag": "unavailable",
+      "rules": "degraded",
+      "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
-        "rules": "absent",
-        "dag": "absent",
+        "rules": "assumed",
+        "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
       },
@@ -666,31 +806,33 @@
       ],
       "localMeasurement": {
         "executable": "not-found",
-        "configPath": "missing",
+        "configPath": "~/.comate/mcp.json",
         "tier": "absent",
-        "detail": "comatecli 不在 PATH；~/.comate 缺失"
+        "detail": "本机未实测（待实测）"
       },
       "route": "mcp",
-      "mcpScope": "本机未安装；E1 配置格式已核实，能力层未实测。",
-      "evidence": [
-        "docs/evidence/client-enterprise-ai.md",
-        "test/unit/client-enterprise-ai.test.ts"
-      ]
+      "realSession": null,
+      "evidence": []
     },
     {
       "clientId": "qoder",
       "alias": null,
       "clientStatus": "unverified",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
-      "dag": "unavailable",
+      "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
         "rules": "absent",
-        "dag": "absent",
+        "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
       },
@@ -702,31 +844,33 @@
       ],
       "localMeasurement": {
         "executable": "not-found",
-        "configPath": "exists",
-        "tier": "assumed",
-        "detail": "qoder 不在 PATH；~/.qoder/settings.json 存在（E2，未读内容，顶层含 mcpServers、无 ano）"
+        "configPath": "none",
+        "tier": "absent",
+        "detail": "本机未实测（待实测）"
       },
       "route": "cli",
-      "mcpScope": "detected/configured=degraded（无版本、未握手）；route=cli（qoder mcp add|list|remove）。",
-      "evidence": [
-        "docs/evidence/client-unknowns.md",
-        "test/unit/client-unknown.test.ts"
-      ]
+      "realSession": null,
+      "evidence": []
     },
     {
       "clientId": "codebuddy",
       "alias": null,
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
-      "rules": "unavailable",
-      "dag": "unavailable",
+      "rules": "degraded",
+      "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
-        "rules": "absent",
-        "dag": "absent",
+        "rules": "assumed",
+        "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
       },
@@ -737,16 +881,27 @@
         "https://copilot.tencent.com/ide/"
       ],
       "localMeasurement": {
-        "executable": "not-found",
-        "configPath": "exists",
+        "executable": "2.191.0",
+        "configPath": "~/.codebuddy/.mcp.json",
         "tier": "assumed",
-        "detail": "codebuddy/cbc 不在 PATH；~/.codebuddy 目录存在（E2，未读），声明的 .mcp.json/mcp.json 候选缺失"
+        "detail": "2027-01-02 本机已安装（2.191.0），实测结果：skipped（Not logged in (codebuddy: Authentication required. Please use /login)）"
       },
       "route": "mcp",
-      "mcpScope": "适配器声明来源未命中（detected=unavailable）；~/.codebuddy 目录存在性保留为 E2 证据，不写成支持。",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "2.191.0",
+        "os": "win32/x64",
+        "status": "skipped",
+        "configScope": "project",
+        "model": "fast-model",
+        "handshakeOk": false,
+        "toolsOkCount": 0,
+        "interruptResumeOk": false,
+        "userHomeUnmodified": true,
+        "reason": "Not logged in (codebuddy: Authentication required. Please use /login)"
+      },
       "evidence": [
-        "docs/evidence/client-cloud-ide.md",
-        "test/unit/client-cloud-ide.test.ts"
+        "docs/evidence/client-real-matrix.json"
       ]
     },
     {
@@ -754,15 +909,20 @@
       "alias": "dsh",
       "clientStatus": "declared",
       "catalog": "adr-008-21",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
       "mcp": "unavailable",
       "rules": "unavailable",
-      "dag": "unavailable",
+      "dag": "degraded",
       "history": "unavailable",
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "absent",
         "rules": "absent",
-        "dag": "absent",
+        "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
       },
@@ -773,16 +933,27 @@
         "https://deepseek-harness.github.io/deepseek-harness/"
       ],
       "localMeasurement": {
-        "executable": "not-found",
-        "configPath": "missing",
-        "tier": "absent",
-        "detail": "dsh 不在 PATH；DSH_HOME 未设置；~/.dsh/~/.deepseek/~/.config/dsh 缺失"
+        "executable": "0.2.2-rc.1",
+        "configPath": "none",
+        "tier": "assumed",
+        "detail": "2027-01-02 本机已安装（0.2.2-rc.1），实测结果：skipped（No custom local MCP client plugin in 0.2.2-rc.1 (@deepseek-ai/dsh-mcp-resources is absent/disabled in headless profile)）"
       },
       "route": "explicit-workflow",
-      "mcpScope": "身份 declared（E1）；本机未探测到声明来源，detected=unavailable；ACP/SDK 握手不得当作 ANO MCP 七工具验证。",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "0.2.2-rc.1",
+        "os": "win32/x64",
+        "status": "skipped",
+        "configScope": "none",
+        "model": null,
+        "handshakeOk": false,
+        "toolsOkCount": 0,
+        "interruptResumeOk": false,
+        "userHomeUnmodified": true,
+        "reason": "No custom local MCP client plugin in 0.2.2-rc.1 (@deepseek-ai/dsh-mcp-resources is absent/disabled in headless profile)"
+      },
       "evidence": [
-        "docs/evidence/client-deepseek-harness.md",
-        "test/unit/client-deepseek-harness.test.ts"
+        "docs/evidence/client-real-matrix.json"
       ]
     },
     {
@@ -790,70 +961,11 @@
       "alias": null,
       "clientStatus": "declared",
       "catalog": "legacy-m11",
-      "mcp": "unavailable",
-      "rules": "unavailable",
-      "dag": "unavailable",
-      "history": "unavailable",
-      "outputInterception": "unavailable",
-      "columnEvidence": {
-        "mcp": "absent",
-        "rules": "absent",
-        "dag": "absent",
-        "history": "absent",
-        "outputInterception": "absent"
-      },
-      "identityEvidence": "declared",
-      "publicSources": [],
-      "localMeasurement": {
-        "executable": "not-found",
-        "configPath": "missing",
-        "tier": "absent",
-        "detail": "opencode 不在 PATH；~/.config/opencode 缺失"
-      },
-      "route": "mcp",
-      "mcpScope": "本机未安装，detected=unavailable；路径口径差异（.opencode/opencode.json）保留为限制。",
-      "evidence": [
-        "docs/evidence/client-cursor-opencode.md",
-        "test/unit/client-opencode.test.ts"
-      ]
-    },
-    {
-      "clientId": "pi",
-      "alias": null,
-      "clientStatus": "unknown",
-      "catalog": "legacy-m11",
-      "mcp": "unavailable",
-      "rules": "unavailable",
-      "dag": "unavailable",
-      "history": "unavailable",
-      "outputInterception": "unavailable",
-      "columnEvidence": {
-        "mcp": "absent",
-        "rules": "absent",
-        "dag": "absent",
-        "history": "absent",
-        "outputInterception": "absent"
-      },
-      "identityEvidence": "absent",
-      "publicSources": [],
-      "localMeasurement": {
-        "executable": "not-declared",
-        "configPath": "not-applicable",
-        "tier": "absent",
-        "detail": "身份/接口不明；无声明公开来源"
-      },
-      "route": "skip",
-      "mcpScope": "客户端 status=unknown（中间状态，非永久禁令）；全层 unavailable，无升级证据。",
-      "evidence": [
-        "docs/evidence/client-unknowns.md",
-        "test/unit/client-unknown.test.ts"
-      ]
-    },
-    {
-      "clientId": "zcode",
-      "alias": null,
-      "clientStatus": "declared",
-      "catalog": "legacy-m11",
+      "supportStatus": "tested",
+      "supportLabel": "已实测",
+      "testedAt": "2027-01-02",
+      "clientVersion": "1.19.6",
+      "historicalTested": null,
       "mcp": "validated",
       "rules": "degraded",
       "dag": "degraded",
@@ -861,142 +973,148 @@
       "outputInterception": "unavailable",
       "columnEvidence": {
         "mcp": "measured",
-        "rules": "measured",
+        "rules": "assumed",
         "dag": "assumed",
         "history": "absent",
         "outputInterception": "absent"
       },
       "identityEvidence": "declared",
-      "publicSources": [],
+      "publicSources": [
+        "https://opencode.ai/docs/mcp-servers/"
+      ],
       "localMeasurement": {
-        "executable": "not-declared",
-        "configPath": "exists",
+        "executable": "1.19.6",
+        "configPath": "~/.config/opencode/opencode.json",
         "tier": "measured",
-        "detail": "~/.zcode/cli/config.json 与工作区 .zcode/config.json 均注册 ano（stdio）；T-099 现场用注册命令真实握手：initialize 成功、tools/list=7、brief phase=P7"
+        "detail": "2027-01-02 实测通过（1.19.6，opencode/deepseek-v4.1-flash-free，7/7 工具 + 中断恢复完成）"
       },
-      "route": "skip",
-      "mcpScope": "限「ANO 包可被发现、配置并调用七工具」；MCP 列 validated 来自真实 stdio（T-099 现场 + M11 证据），非 doctor inspect。",
+      "route": "mcp",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "1.19.6",
+        "os": "win32/x64",
+        "status": "passed",
+        "configScope": "project",
+        "model": "opencode/deepseek-v4.1-flash-free",
+        "handshakeOk": true,
+        "toolsOkCount": 7,
+        "interruptResumeOk": true,
+        "userHomeUnmodified": true,
+        "reason": null
+      },
       "evidence": [
-        "docs/evidence/zcode-mcp.json",
-        "docs/evidence/host-capability-investigation.md",
-        "test/integration/mcp.test.ts",
-        "test/integration/zcode-config.test.ts"
+        "docs/evidence/client-real-matrix.json"
+      ]
+    },
+    {
+      "clientId": "pi",
+      "alias": null,
+      "clientStatus": "declared",
+      "catalog": "legacy-m11",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": null,
+      "mcp": "unavailable",
+      "rules": "degraded",
+      "dag": "degraded",
+      "history": "unavailable",
+      "outputInterception": "unavailable",
+      "columnEvidence": {
+        "mcp": "absent",
+        "rules": "assumed",
+        "dag": "assumed",
+        "history": "absent",
+        "outputInterception": "absent"
+      },
+      "identityEvidence": "declared",
+      "publicSources": [
+        "https://github.com/earendil-works/pi",
+        "https://docs.earendil.com/pi/latest/mcp",
+        "https://docs.earendil.com/pi/latest/extensions",
+        "https://pi.dev/packages/pi-mcp-adapter"
+      ],
+      "localMeasurement": {
+        "executable": "1.10.0",
+        "configPath": "<root>/.pi/mcp.json",
+        "tier": "assumed",
+        "detail": "2027-01-02 本机已安装（1.10.0），实测结果：skipped（Not logged in (pi --list-models: No models available; requires /login)）"
+      },
+      "route": "mcp",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "1.10.0",
+        "os": "win32/x64",
+        "status": "skipped",
+        "configScope": "project",
+        "model": null,
+        "handshakeOk": false,
+        "toolsOkCount": 0,
+        "interruptResumeOk": false,
+        "userHomeUnmodified": true,
+        "reason": "Not logged in (pi --list-models: No models available; requires /login)"
+      },
+      "evidence": [
+        "docs/evidence/client-real-matrix.json"
+      ]
+    },
+    {
+      "clientId": "zcode",
+      "alias": null,
+      "clientStatus": "declared",
+      "catalog": "legacy-m11",
+      "supportStatus": "untested",
+      "supportLabel": "待实测",
+      "testedAt": null,
+      "clientVersion": null,
+      "historicalTested": {
+        "version": "0.18.0",
+        "verifiedAt": "2026-12-17",
+        "scope": "configured-stdio-command",
+        "evidence": "docs/evidence/zcode-mcp.json"
+      },
+      "mcp": "unavailable",
+      "rules": "degraded",
+      "dag": "degraded",
+      "history": "unavailable",
+      "outputInterception": "unavailable",
+      "columnEvidence": {
+        "mcp": "absent",
+        "rules": "assumed",
+        "dag": "assumed",
+        "history": "absent",
+        "outputInterception": "absent"
+      },
+      "identityEvidence": "declared",
+      "publicSources": [
+        "https://zcode.z.ai/en/docs/mcp-services",
+        "https://github.com/zai-org/ZCode"
+      ],
+      "localMeasurement": {
+        "executable": "0.18.4",
+        "configPath": "~/.zcode/cli/config.json",
+        "tier": "assumed",
+        "detail": "2027-01-02 本机实测未通过（0.18.4，status=failed）；历史 M19 0.18.0 stdio 握手记录保留在 historicalTested（不计入当前已实测）"
+      },
+      "route": "mcp",
+      "realSession": {
+        "testedAt": "2027-01-02",
+        "version": "0.18.4",
+        "os": "win32/x64",
+        "status": "failed",
+        "configScope": "project",
+        "model": "default (ZCode login)",
+        "handshakeOk": false,
+        "toolsOkCount": 0,
+        "interruptResumeOk": false,
+        "userHomeUnmodified": true,
+        "reason": "Phase 1 exit=1, handshake=false, stderr=ZCode Built-in skipped (not-due) Error: Turn execution failed"
+      },
+      "evidence": [
+        "docs/evidence/client-real-matrix.json",
+        "docs/evidence/zcode-mcp.json"
       ]
     }
-  ],
-  "liveVerification": {
-    "zcode": {
-      "registeredCommand": {
-        "command": "C:/Program Files/nodejs/node.exe",
-        "args": [
-          "C:/Users/Administrator/.zcode/ano-mcp.mjs"
-        ]
-      },
-      "probedAt": "2026-11-23T05:52:38.951Z",
-      "transport": "stdio",
-      "tools": [
-        "brief",
-        "explore",
-        "recall",
-        "track",
-        "note",
-        "verify",
-        "audit"
-      ],
-      "toolCount": 7,
-      "briefPhase": "P7",
-      "briefToolCount": 7,
-      "note": "用 ZCode 用户级注册命令做真实 MCP 握手；只读取本仓库账本，未读取真实会话或秘密。"
-    },
-    "openclaw": {
-      "probed": false,
-      "reason": "openclaw.cmd 存在但未授权实测；保留 E2 存在性证据，不运行 CLI、不握手。",
-      "evidence": [
-        "docs/evidence/client-open-agents.md §3"
-      ]
-    },
-    "otherClients": "其余 22 个 canonical id 本机未安装或未探测到声明来源（见各客户端 localMeasurement）。"
-  },
-  "writePath": {
-    "writableClients": [
-      "claude-code",
-      "github-copilot",
-      "cursor",
-      "codex",
-      "trae",
-      "antigravity",
-      "cline",
-      "kilo-code",
-      "zed",
-      "amazon-q",
-      "tongyi-lingma",
-      "comate",
-      "codebuddy",
-      "opencode"
-    ],
-    "refusedClients": {
-      "codex": "TOML v1 只读，即使授权齐备也拒绝写，只返回 dry-run。",
-      "hermes-agent": "YAML 载体 v1 不可写，rule 接管走显式 apply --confirm。",
-      "qoder": "公开接口未核实，适配器从不写配置；route=cli（qoder mcp add|list|remove）。",
-      "deepseek-harness": "Cordis YAML 载体 v1 不可写，ANO 经显式 Cordis patch 工作流加载。",
-      "pi": "身份/接口不明，无声明配置路径。",
-      "zcode": "宿主配置对客户端只读（M5/M10）。"
-    },
-    "writableRouteClients": [
-      "claude-code",
-      "github-copilot",
-      "cursor",
-      "codex",
-      "trae",
-      "antigravity",
-      "cline",
-      "kilo-code",
-      "zed",
-      "amazon-q",
-      "tongyi-lingma",
-      "comate",
-      "codebuddy",
-      "opencode"
-    ],
-    "cliRouteClients": [
-      "qoder"
-    ],
-    "rulesRouteClients": [
-      "hermes-agent"
-    ],
-    "explicitWorkflowClients": [
-      "openclaw",
-      "deepseek-harness"
-    ],
-    "skipClients": [
-      "replit-agent",
-      "tabnine",
-      "jetbrains-ai",
-      "codegeex",
-      "pi",
-      "zcode"
-    ],
-    "defaultMode": "dry-run（零写）",
-    "applyRequires": [
-      "--confirm",
-      "--granted-by",
-      "--statement",
-      "--scope 含 config+install（restore 含 restore）",
-      "已声明的目标作用域",
-      "内容哈希备份",
-      "beforeHash 漂移检查",
-      "原子合并"
-    ],
-    "codexNote": "TOML v1 只读，即使授权齐备也拒绝写，只返回 dry-run。",
-    "backupBinding": "备份 manifest 绑定目标路径与 beforeHash；restore 只接受校验通过且绑定同一目标的备份。"
-  },
-  "unverified": [
-    "除 ZCode 外无真实客户端安装，configured/mcp/tools/brief 真实兼容未实测。",
-    "真实会话样本 [数据缺失]，公开会话格式 unverified，history 全层 unavailable。",
-    "输出拦截全客户端 unavailable（含 ZCode，T-055 已证明无公开接口）。",
-    "OpenClaw 仅 E2 存在性（可执行 + openclaw.json），未授权实测，不升级为 measured。",
-    "Cursor 官方文档本机不可达，配置格式仍为 assumed。",
-    "OpenCode 路径口径（.opencode/opencode.json）与 registry 声明候选不一致，保留为限制。",
-    "跨 root 授权续接、移动目录身份续接、掉电持久性未验证（沿用 M10 结论）。"
   ]
 }

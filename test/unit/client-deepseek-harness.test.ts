@@ -114,13 +114,13 @@ test('deepseek-harness identity and public interface sources are declared', () =
   }
 });
 
-test('dsh alias resolves to deepseek-harness and is not an unknown client', () => {
+test('dsh alias resolves to deepseek-harness and neither dsh nor pi is an unknown client', () => {
   assert.equal(resolveClientId('dsh'), 'deepseek-harness');
   assert.equal(defaultRegistry.get('dsh').id, 'deepseek-harness');
   assert.equal(defaultRegistry.get('dsh').identityStatus, 'declared');
   assert.equal(isUnknownClientId('dsh'), false);
-  assert.equal(isUnknownClientId('pi'), true);
-  assert.deepEqual([...UNKNOWN_CLIENT_IDS], ['pi']);
+  assert.equal(isUnknownClientId('pi'), false);
+  assert.deepEqual([...UNKNOWN_CLIENT_IDS], []);
   assert.equal(dshAdapter.id, DEEPSEEK_HARNESS_ID, 'the compatibility export is the real adapter, not an unknown one');
   assert.equal(piAdapter.id, 'pi');
 });
@@ -240,10 +240,10 @@ test('inspect degrades to unavailable when no declared source exists on this mac
   }
 });
 
-test('enforceUnknownReport no longer forces deepseek-harness unavailable', () => {
-  const piReport = buildUnknownClientReport('pi', AT);
+test('enforceUnknownReport no longer forces deepseek-harness or pi unavailable, but still caps unidentified hosts', () => {
+  const unknownReport = buildUnknownClientReport('unidentified-host', AT);
   const dshReport: ClientReport = {
-    ...piReport,
+    ...unknownReport,
     clientId: DEEPSEEK_HARNESS_ID,
     alias: DEEPSEEK_HARNESS_ALIAS,
     status: 'degraded',
@@ -253,12 +253,12 @@ test('enforceUnknownReport no longer forces deepseek-harness unavailable', () =>
   assert.equal(enforcedDsh.status, 'degraded');
   assert.equal(enforcedDsh.coreVerdict, 'degraded');
 
-  const lyingPi: ClientReport = { ...piReport, status: 'ready', coreVerdict: 'validated' };
-  const enforcedPi = enforceUnknownReport(lyingPi);
-  assert.equal(enforcedPi.status, 'unknown');
-  assert.equal(enforcedPi.coreVerdict, 'unavailable');
+  const lyingUnknown: ClientReport = { ...unknownReport, status: 'ready', coreVerdict: 'validated' };
+  const enforcedUnknown = enforceUnknownReport(lyingUnknown);
+  assert.equal(enforcedUnknown.status, 'unknown');
+  assert.equal(enforcedUnknown.coreVerdict, 'unavailable');
   for (const layer of CAPABILITY_LAYERS) {
-    assert.equal(enforcedPi.layers[layer].verdict, 'unavailable');
+    assert.equal(enforcedUnknown.layers[layer].verdict, 'unavailable');
   }
 });
 
@@ -372,15 +372,16 @@ test('doctor reports deepseek-harness as declared/degraded, not unknown', async 
   }
 });
 
-test('pi keeps the M11 unknown degradation', async () => {
-  const adapter = createUnknownAdapter('pi', { now: () => AT });
+test('synthetic unknown client keeps the unknown degradation while pi graduated to declared', async () => {
+  const adapter = createUnknownAdapter('unidentified-host', { now: () => AT });
   const report = await adapter.inspect({});
   assert.equal(report.status, 'unknown');
   assert.equal(report.coreVerdict, 'unavailable');
   for (const layer of CAPABILITY_LAYERS) {
     assert.equal(report.layers[layer].verdict, 'unavailable');
   }
-  assert.equal(buildUnknownClientReport('pi', AT).status, 'unknown');
+  assert.equal(buildUnknownClientReport('unidentified-host', AT).status, 'unknown');
+  assert.throws(() => createUnknownAdapter('pi'), /not an unknown client id/);
 });
 
 // ---------------------------------------------------------------------------
@@ -434,10 +435,18 @@ test('external adapter validation keeps the four-interface, capability and evide
   assert.ok(incompleteResult.issues.some((issue) => issue.code === 'EVIDENCE_VERSION_MISSING'));
 });
 
-test('external adapters cannot claim the still-unknown pi identity', () => {
-  const result = validateExternalAdapter(declaration({ id: 'pi' }), validValidation);
-  assert.equal(result.ok, false);
-  assert.ok(result.issues.some((issue) => issue.code === 'ID_IDENTITY_UNKNOWN'));
+test('external adapters can target declared pi (capped without trusted evidence) and reject identity-unknown entries', () => {
+  const piResult = validateExternalAdapter(declaration({ id: 'pi' }), validValidation);
+  assert.equal(piResult.ok, true, 'pi graduated to declared and accepts third-party extensions');
+
+  const unknownRegistry = {
+    ...defaultRegistry,
+    has: (id: string) => id === 'pi',
+    get: () => ({ ...defaultRegistry.get('pi'), identityStatus: 'unknown' as const }),
+  };
+  const blocked = validateExternalAdapter(declaration({ id: 'pi' }), validValidation, unknownRegistry);
+  assert.equal(blocked.ok, false);
+  assert.ok(blocked.issues.some((issue) => issue.code === 'ID_IDENTITY_UNKNOWN'));
 });
 
 test('registered external adapter still caps self-reported validated verdicts and refuses apply', async () => {

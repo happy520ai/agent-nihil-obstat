@@ -70,7 +70,8 @@ function isolated(layer: IsolatedError['layer'], code: string, message: string, 
 }
 
 const DEGRADATION_LIMITATIONS: readonly string[] = Object.freeze([
-  'CodeGeeX is an IDE-plugin product (VS Code/JetBrains) plus cloud/local inference; no public local MCP interface is documented (E1: official repositories, 2026-11-23)',
+  'CodeGeeX is unsupported under ADR-018 S4: no open local MCP interface was found; support declaration removed',
+  'CodeGeeX is an IDE-plugin product (VS Code/JetBrains) plus cloud/local inference; no public local MCP interface is documented',
   'CodeGeeX 的模型/云端能力不是宿主接管能力；不把模型能力误当宿主能力',
   'configured/mcp/tools/brief stay unavailable: refusing to generate an invalid MCP config for a host without a public local interface',
   'Chinese product/enterprise promotion is E0 identity evidence only and does not prove any interface',

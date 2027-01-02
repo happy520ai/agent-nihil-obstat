@@ -27,6 +27,7 @@ import { cursorAdapter } from '../../src/clients/cursor.ts';
 import { doctorClients, registerAllClientAdapters, unavailableLayerReports } from '../../src/clients/doctor.ts';
 import { createQoderAdapter } from '../../src/clients/qoder.ts';
 import { opencodeAdapter } from '../../src/clients/opencode.ts';
+import { defaultRegistry } from '../../src/clients/registry.ts';
 import { dshAdapter, piAdapter } from '../../src/clients/unknown.ts';
 import {
   CAPABILITY_LAYERS,
@@ -350,7 +351,8 @@ test('[映射] 二十四客户端×四列能力报告由 doctorClients 编排产
   assert.equal(dsh.alias, 'dsh');
   assert.notEqual(dsh.status, 'unknown', 'dsh resolves to deepseek-harness declared, not a permanent unknown');
   assert.notEqual(dsh.status, 'ready', 'deepseek-harness is unmeasured here and must not be upgraded');
-  assert.equal(pi.status, 'unknown');
+  assert.notEqual(pi.status, 'unknown', 'pi graduated to declared in ADR-018 S4');
+  assert.notEqual(pi.status, 'ready', 'pi is unmeasured here and must not be upgraded');
   for (const client of [dsh, pi]) {
     for (const column of CLIENT_CAPABILITY_COLUMNS) {
       assert.equal(columnOf(client, column).verdict, 'unavailable', `${client.clientId}.${column}`);
@@ -417,8 +419,15 @@ test('[防放大] 撒谎 adapter 自报 validated 仍被降级；Pi 注入无效
   assert.notEqual(mapped.mcp.verdict, 'validated');
   assert.equal(mapped.outputInterception.verdict, 'unavailable');
 
-  // Pi：即使注入撒谎 adapter，doctor 也强制 unknown 降级。
-  const piRaw = await doctorClients({
+  // identity-unknown 描述符：即使注入撒谎 adapter，doctor 也强制 unknown 降级。
+  const unknownRegistry = {
+    descriptors: [{ ...defaultRegistry.get('pi'), identityStatus: 'unknown' as const }],
+    list: () => [{ ...defaultRegistry.get('pi'), identityStatus: 'unknown' as const }],
+    has: (id: string) => id === 'pi',
+    get: () => ({ ...defaultRegistry.get('pi'), identityStatus: 'unknown' as const }),
+  };
+  const unknownRaw = await doctorClients({
+    registry: unknownRegistry,
     clientIds: ['pi'],
     root: env.root,
     home: env.home,
@@ -427,10 +436,10 @@ test('[防放大] 撒谎 adapter 自报 validated 仍被降级；Pi 注入无效
     adapters: { pi: lyingAdapter('pi', NOW) },
     now: () => NOW,
   });
-  const mappedPi = mapClientCapabilities(piRaw.clients[0]!);
-  assert.equal(mappedPi.status, 'unknown');
+  const mappedUnknown = mapClientCapabilities(unknownRaw.clients[0]!);
+  assert.equal(mappedUnknown.status, 'unknown');
   for (const column of CLIENT_CAPABILITY_COLUMNS) {
-    assert.equal(columnOf(mappedPi, column).verdict, 'unavailable', `pi.${column}`);
+    assert.equal(columnOf(mappedUnknown, column).verdict, 'unavailable', `unknown.${column}`);
   }
 
   // deepseek-harness（dsh 别名）：身份已声明，不再被 unknown 闸门拦截；但未实测
@@ -706,12 +715,19 @@ test('[T-098] 统一能力计划：21 工具逐个输出可执行计划；无 MC
     }
   }
 
-  // 无 MCP 接口不生成无效配置。
-  for (const id of ['replit-agent', 'tabnine', 'jetbrains-ai', 'codegeex', 'pi', 'zcode'] as const) {
+  // 不支持的客户端（无开放本地 MCP 接口或无免费版）不生成无效配置。
+  for (const id of ['replit-agent', 'tabnine', 'codegeex'] as const) {
     const plan = report.clients.find((client) => client.clientId === id);
     assert.ok(plan);
     assert.equal(plan.route, 'skip', `${id} must skip`);
     assert.equal(plan.target, null);
+    assert.equal(plan.support.effectiveStatus, 'unsupported');
+  }
+  for (const id of ['jetbrains-ai', 'pi', 'zcode'] as const) {
+    const plan = report.clients.find((client) => client.clientId === id);
+    assert.ok(plan);
+    assert.equal(plan.route, 'mcp', `${id} must route to mcp`);
+    assert.ok(plan.target !== null);
   }
   const openclaw = report.clients.find((client) => client.clientId === 'openclaw');
   assert.ok(openclaw);

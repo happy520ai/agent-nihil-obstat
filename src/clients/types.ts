@@ -192,7 +192,7 @@ export interface IdentitySource {
 export const CONFIG_SCOPES = ['user', 'project', 'workspace'] as const;
 export type ConfigScope = (typeof CONFIG_SCOPES)[number];
 
-export const CONFIG_FORMATS = ['json', 'toml'] as const;
+export const CONFIG_FORMATS = ['json', 'jsonc', 'toml', 'yaml'] as const;
 export type ConfigFormat = (typeof CONFIG_FORMATS)[number];
 
 export interface ConfigCandidate {
@@ -284,9 +284,61 @@ export interface ClientUiSurfaceMetadata {
 /**
  * Client-level initial evidence label (ADR-008 §4.3). `unverified` = identity
  * or interface publicly documented but not measured locally; `unavailable` = no
- * usable public interface. Neither may ever be reported as `measured`/`validated`.
+ * usable public interface or dropped from support. Neither may ever be reported
+ * as `measured`/`validated`.
  */
 export type ClientInitialVerdict = 'unverified' | 'unavailable';
+
+// ---------------------------------------------------------------------------
+// Explicit support status & 90-day freshness (ADR-018 S4)
+// ---------------------------------------------------------------------------
+
+/** Declared support status recorded in the client catalog. */
+export const CLIENT_SUPPORT_STATUSES = ['tested', 'untested', 'unsupported'] as const;
+export type ClientSupportStatus = (typeof CLIENT_SUPPORT_STATUSES)[number];
+
+/** Effective support status after applying the 90-day freshness rule. */
+export const EFFECTIVE_CLIENT_SUPPORT_STATUSES = [
+  'tested',
+  'needs-retest',
+  'untested',
+  'unsupported',
+] as const;
+export type EffectiveClientSupportStatus = (typeof EFFECTIVE_CLIENT_SUPPORT_STATUSES)[number];
+
+export const CLIENT_SUPPORT_LABELS: Readonly<Record<EffectiveClientSupportStatus, string>> = Object.freeze({
+  tested: '已实测',
+  'needs-retest': '需重测',
+  untested: '待实测',
+  unsupported: '不支持',
+});
+
+/** Evidence older than 90 days automatically transitions to `needs-retest` (ADR-018). */
+export const CLIENT_SUPPORT_MAX_AGE_DAYS = 90;
+export const CLIENT_SUPPORT_MAX_AGE_MS = CLIENT_SUPPORT_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+
+export interface ClientSupportMetadata {
+  readonly status: ClientSupportStatus;
+  /** ISO 8601 date or timestamp of the real-session test; null unless tested. */
+  readonly testedAt: string | null;
+  /** Client version observed during the real-session test; null unless tested. */
+  readonly clientVersion: string | null;
+  readonly reason: string | null;
+  readonly evidence: readonly string[];
+}
+
+export interface ResolvedClientSupport {
+  readonly declaredStatus: ClientSupportStatus;
+  readonly effectiveStatus: EffectiveClientSupportStatus;
+  readonly label: string;
+  readonly testedAt: string | null;
+  readonly clientVersion: string | null;
+  readonly ageDays: number | null;
+  readonly stale: boolean;
+  readonly maxAgeDays: number;
+  readonly reason: string | null;
+  readonly evidence: readonly string[];
+}
 
 export interface ClientDescriptor {
   readonly id: ClientId;
@@ -309,6 +361,12 @@ export interface ClientDescriptor {
    * Absence is treated as `status:'none'` by the UI resolver, never as measured.
    */
   readonly uiSurface?: ClientUiSurfaceMetadata;
+  /**
+   * ADR-018 S4 explicit support status. Optional only for source compatibility
+   * with synthetic hand-built descriptors; the default registry declares it
+   * for every canonical client.
+   */
+  readonly support?: ClientSupportMetadata;
   /** ADR-008 §4.3 initial client-level evidence label; never `validated`. */
   readonly initialVerdict: ClientInitialVerdict;
 }
@@ -536,6 +594,8 @@ export interface ClientReport {
   readonly coreVerdict: ClientVerdict;
   readonly layers: LayerReports;
   readonly generatedAt: string;
+  /** ADR-018 S4 support status resolved at `generatedAt` (90-day freshness). */
+  readonly support?: ResolvedClientSupport;
   readonly limitations: readonly string[];
   readonly errors: readonly IsolatedError[];
 }
