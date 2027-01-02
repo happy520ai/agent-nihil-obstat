@@ -13,12 +13,13 @@ const FALLBACK_GIT_PATHS = process.platform === 'win32'
   : ['/usr/bin/git', '/usr/local/bin/git', '/opt/homebrew/bin/git'];
 
 /**
- * Config keys inside a repository `.git/config` that can execute arbitrary
+ * POSIX ERE pattern (compatible with `git config --get-regexp`, no JS `(?:...)`
+ * non-capturing groups) matching config keys that can execute arbitrary
  * commands during otherwise read-only git operations (`status`, `log -p`,
- * `rev-parse`). CLI `-c <key>=` overrides every lower config layer.
+ * `diff`, `rev-parse`). CLI `-c <key>=` overrides every lower config layer.
  */
-const DANGEROUS_REPO_CONFIG_PATTERN =
-  '^(?:filter\\..+\\.(?:clean|smudge|process)|diff\\..+\\.(?:textconv|command|external)|merge\\..+\\.driver|credential(?:\\..+)?\\.helper)$';
+export const DANGEROUS_REPO_CONFIG_PATTERN =
+  '^(filter\\..+\\.(clean|smudge|process)|diff(\\..+)?\\.(textconv|command|external)|merge\\..+\\.driver|credential(\\..+)?\\.helper)$';
 
 const STATIC_READONLY_GIT_CONFIG_ARGS: readonly string[] = [
   '-c', 'core.fsmonitor=false',
@@ -103,20 +104,37 @@ export function hardenedGitEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS
  * (`filter.*.clean/smudge/process`, `diff.*.textconv/command`, `merge.*.driver`,
  * `credential*.helper`) using pure `git config` (which never invokes filters or
  * hooks) and return `-c <key>=` overrides that neutralize every one of them.
+ *
+ * Fail-closed contract: exit code 0 parses keys, exit code 1 with empty stderr
+ * means zero matching keys, and any other exit code (such as exit 6 invalid
+ * regex), signal, or non-empty stderr throws.
  */
-async function collectDangerousConfigOverrides(gitExecutable: string, root: string, env: NodeJS.ProcessEnv): Promise<string[]> {
+export async function collectDangerousConfigOverrides(
+  root: string,
+  options: {
+    readonly gitExecutable?: string;
+    readonly env?: NodeJS.ProcessEnv;
+    readonly pattern?: string;
+  } = {},
+): Promise<string[]> {
+  const resolvedRoot = resolve(root);
+  const gitExecutable = options.gitExecutable ?? resolveSystemGitExecutable(resolvedRoot);
+  const env = options.env ?? hardenedGitEnv(process.env);
+  const pattern = options.pattern ?? DANGEROUS_REPO_CONFIG_PATTERN;
+
+  let stdout = '';
   try {
-    const { stdout } = await executeFile(
+    const result = await executeFile(
       gitExecutable,
       [
         '--no-replace-objects',
         '-c', 'core.fsmonitor=false',
-        '-C', root,
+        '-C', resolvedRoot,
         'config',
         '--null',
         '--name-only',
         '--get-regexp',
-        DANGEROUS_REPO_CONFIG_PATTERN,
+        pattern,
       ],
       {
         cwd: dirname(gitExecutable),
@@ -126,20 +144,28 @@ async function collectDangerousConfigOverrides(gitExecutable: string, root: stri
         env,
       },
     );
-    const seen = new Set<string>();
-    const overrides: string[] = [];
-    for (const token of stdout.split('\0')) {
-      const key = token.trim();
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      overrides.push('-c', `${key}=`);
+    stdout = result.stdout;
+  } catch (error) {
+    const err = error as { code?: number | string; signal?: string | null; stderr?: string; message?: string };
+    const stderr = typeof err.stderr === 'string' ? err.stderr.trim() : '';
+    // `git config --get-regexp` exits 1 with empty stderr when no keys match.
+    if (err.code === 1 && !err.signal && stderr.length === 0) {
+      return [];
     }
-    return overrides;
-  } catch {
-    // Exit code 1 means no matching dangerous keys were configured; non-git
-    // directories will still be surfaced by the main git invocation below.
-    return [];
+    throw new Error(
+      `Failed to inspect git config for dangerous executable keys (code=${String(err.code)}, signal=${String(err.signal ?? null)}): ${stderr || err.message || String(error)}`,
+    );
   }
+
+  const seen = new Set<string>();
+  const overrides: string[] = [];
+  for (const token of stdout.split('\0')) {
+    const key = token.trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    overrides.push('-c', `${key}=`);
+  }
+  return overrides;
 }
 
 export interface ReadOnlyGitOptions {
@@ -155,16 +181,17 @@ export async function execReadOnlyGit(
   args: readonly string[],
   options: ReadOnlyGitOptions = {},
 ): Promise<{ stdout: string; stderr: string }> {
-  const gitExecutable = resolveSystemGitExecutable(root);
+  const resolvedRoot = resolve(root);
+  const gitExecutable = resolveSystemGitExecutable(resolvedRoot);
   const env = hardenedGitEnv(process.env);
-  const dynamicOverrides = await collectDangerousConfigOverrides(gitExecutable, root, env);
+  const dynamicOverrides = await collectDangerousConfigOverrides(resolvedRoot, { gitExecutable, env });
   const result = await executeFile(
     gitExecutable,
     [
       '--no-replace-objects',
       ...STATIC_READONLY_GIT_CONFIG_ARGS,
       ...dynamicOverrides,
-      '-C', root,
+      '-C', resolvedRoot,
       ...args,
     ],
     {
@@ -184,16 +211,17 @@ export async function execReadOnlyGitBuffer(
   args: readonly string[],
   options: ReadOnlyGitOptions = {},
 ): Promise<{ stdout: Buffer; stderr: Buffer }> {
-  const gitExecutable = resolveSystemGitExecutable(root);
+  const resolvedRoot = resolve(root);
+  const gitExecutable = resolveSystemGitExecutable(resolvedRoot);
   const env = hardenedGitEnv(process.env);
-  const dynamicOverrides = await collectDangerousConfigOverrides(gitExecutable, root, env);
+  const dynamicOverrides = await collectDangerousConfigOverrides(resolvedRoot, { gitExecutable, env });
   const result = await executeFile(
     gitExecutable,
     [
       '--no-replace-objects',
       ...STATIC_READONLY_GIT_CONFIG_ARGS,
       ...dynamicOverrides,
-      '-C', root,
+      '-C', resolvedRoot,
       ...args,
     ],
     {

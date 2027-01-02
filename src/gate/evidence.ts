@@ -153,17 +153,24 @@ function redactPemPrivateKeys(text: string): string {
       cursor = footer.index + footer[0].length;
       continue;
     }
-    // Truncated PEM block without END footer: redact consecutive base64/key lines
-    // until a blank line or end-of-input so partial key bytes never leak.
+    // Truncated PEM block without END footer: redact only PEM header metadata
+    // (`Proc-Type:`, `DEK-Info:`) and base64-like body lines so partial key
+    // bytes never leak without consuming unrelated trailing log lines.
     let end = bodyStart;
+    if (text[end] === '\r') end += 1;
+    if (text[end] === '\n') end += 1;
     while (end < text.length) {
       const nl = text.indexOf('\n', end);
       const lineEnd = nl === -1 ? text.length : nl;
       const line = text.slice(end, lineEnd).trim();
-      if (end > bodyStart && line.length === 0) break;
+      const isPemBodyLine = /^(?:Proc-Type:|DEK-Info:|[A-Za-z0-9+/]{16,}={0,2}$)/u.test(line);
+      if (!isPemBodyLine) break;
       end = nl === -1 ? text.length : nl + 1;
     }
     result += '[redacted-private-key]';
+    if (end > bodyStart && end < text.length && text[end - 1] === '\n') {
+      result += '\n';
+    }
     cursor = end;
   }
   return cursor === 0 ? text : result + text.slice(cursor);

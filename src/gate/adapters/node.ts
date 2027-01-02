@@ -89,7 +89,7 @@ function inlineFlag(token: string): boolean {
 
 function preloadFlag(token: string): boolean {
   const [name] = splitFlag(token);
-  if (PRELOAD_FLAGS.has(name)) return true;
+  if (PRELOAD_FLAGS.has(name.toLowerCase())) return true;
   // Attached short form such as `-rhook.js`.
   return /^-r./.test(token) && !token.startsWith('--');
 }

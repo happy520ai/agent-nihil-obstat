@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
 import { SHELL_EXECUTABLES } from './node.ts';
+import { buildVerificationEnv } from '../evidence.ts';
 import { createGoTargetProof, nativeGoTarget, parseGoTarget, targetParts, type GoTargetName } from '../../structure/go-target.ts';
 import type { EvidenceEnvironment } from '../types.ts';
 import type { EvidenceAdapter, EvidenceParseContext, EvidenceParseResult, EvidencePrepareRequest, PreparedEvidenceCommand } from './types.ts';
@@ -247,11 +248,16 @@ function jsonObjects(text: string): Array<Record<string, unknown>> {
 }
 
 function activeGoFiles(root: string, directory: string, executable: string, target: { goos: string; goarch: string }): string[] {
+  const envExclude = Object.keys(process.env).filter((key) => SANITIZED_ENVIRONMENT.test(key));
+  const env = buildVerificationEnv(process.env, {
+    envExclude,
+    env: { GOFLAGS: '', GOENV: 'off', GO111MODULE: 'on', GOWORK: 'off', GOTOOLCHAIN: 'local', CGO_ENABLED: '0', GOOS: target.goos, GOARCH: target.goarch },
+  });
   const result = spawnSync(executable, ['list', '-json', '-test', `./${directory || '.'}`], {
     cwd: root,
     encoding: 'utf8',
     windowsHide: true,
-    env: { ...process.env, GOFLAGS: '', GOENV: 'off', GO111MODULE: 'on', GOWORK: 'off', GOTOOLCHAIN: 'local', CGO_ENABLED: '0', GOOS: target.goos, GOARCH: target.goarch },
+    env,
     timeout: GO_LIST_TIMEOUT_MS,
   });
   if (result.error !== undefined || result.status !== 0) {
