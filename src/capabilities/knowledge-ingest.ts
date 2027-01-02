@@ -441,7 +441,7 @@ export interface ValidatedHttpTarget {
 export interface HttpTargetValidationOptions {
   /** Whether explicit loopback targets (`127.0.0.1`, `localhost`, `::1`) are allowed. */
   readonly allowLoopback?: boolean;
-  /** Shared monotonic deadline (`Date.now()` ms) bounding DNS lookup alongside connect/body transfer. */
+  /** Shared monotonic deadline (`performance.now()` ms) bounding DNS lookup alongside connect/body transfer. */
   readonly deadlineMs?: number;
   /** Optional DNS lookup seam for deterministic testing. */
   readonly lookup?: (host: string) => Promise<readonly { address: string; family: number }[]>;
@@ -576,7 +576,7 @@ async function lookupWithDeadline(
   if (deadlineMs === undefined) {
     records = await lookupFn(host);
   } else {
-    const remainingMs = deadlineMs - Date.now();
+    const remainingMs = deadlineMs - performance.now();
     if (remainingMs <= 0) {
       throw new KnowledgeIngestError('INGEST_FAILED', 'request timed out before DNS lookup');
     }
@@ -725,7 +725,7 @@ export async function requestHttpPinned(
   deadlineMs: number,
   maxBytes: number,
 ): Promise<{ status: number; location: string | null; text: string; connectedIp: string }> {
-  const remainingMs = deadlineMs - Date.now();
+  const remainingMs = deadlineMs - performance.now();
   if (remainingMs <= 0) {
     throw new KnowledgeIngestError('INGEST_FAILED', 'request timed out');
   }
@@ -784,8 +784,11 @@ export async function requestHttpPinned(
       const rawLocation = res.headers.location;
       const location = Array.isArray(rawLocation) ? rawLocation[0] ?? null : (rawLocation ?? null);
       if (status >= 300 && status < 400 && location) {
-        res.resume();
         finishResolve({ status, location, text: '', connectedIp: pinned.address });
+        // Actively tear down the redirect response and underlying socket so an
+        // open or streaming 3xx body cannot leak a connection past the hop.
+        res.destroy();
+        req.destroy();
         return;
       }
       if (status < 200 || status >= 300) {
@@ -851,7 +854,7 @@ export async function ingestHttpSource(
   const allowedHosts = options.allowedHosts ?? [];
   const timeoutMs = Math.max(1, Math.min(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, 60_000));
   const maxBytes = Math.max(1024, Math.min(options.maxBytes ?? DEFAULT_MAX_HTTP_BYTES, 8 * 1024 * 1024));
-  const deadlineMs = Date.now() + timeoutMs;
+  const deadlineMs = performance.now() + timeoutMs;
   const requestImpl = internal.requestImpl ?? requestHttpPinned;
 
   const headers: Record<string, string> = {};

@@ -226,10 +226,50 @@ test('T5-G3: ingestHttpSource requires allowPublicNetwork, pins approved IP in t
     isLoopback: false,
     resolvedAddresses: [{ address: '127.0.0.1', family: 4 }],
   };
-  const pinnedResp = await requestHttpPinned(syntheticPinnedTarget, {}, Date.now() + 5_000, 1024 * 1024);
+  const pinnedResp = await requestHttpPinned(syntheticPinnedTarget, {}, performance.now() + 5_000, 1024 * 1024);
   assert.equal(pinnedResp.connectedIp, '127.0.0.1');
   assert.equal(pinnedResp.text, 'pinned socket response');
   assert.equal(seenHostHeader, `pinned.invalid:${port}`, 'pinned transport must preserve original Host header');
+
+  // 5b. Two-hop redirect test: hop 1 sends 302 with an intentionally unclosed streaming body;
+  // verify hop 1's socket is actively closed (zero leaked sockets) and hop 2 succeeds cleanly.
+  let resolveHop1Closed!: () => void;
+  const hop1Closed = new Promise<void>((resolvePromise) => { resolveHop1Closed = resolvePromise; });
+  let hop1Active = false;
+  const redirectServer = http.createServer((req, res) => {
+    if (req.url === '/hop1') {
+      hop1Active = true;
+      req.socket.once('close', () => {
+        hop1Active = false;
+        resolveHop1Closed();
+      });
+      res.writeHead(302, { location: '/hop2', 'content-type': 'text/plain' });
+      // Write a chunk and intentionally never call res.end() to catch leaked redirect sockets.
+      res.write('streaming-redirect-body');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end('final-hop-ok');
+  });
+  await new Promise<void>((resolvePromise) => redirectServer.listen(0, '127.0.0.1', resolvePromise));
+  onCleanup(t, () => new Promise<void>((resolvePromise) => redirectServer.close(() => resolvePromise())));
+  const redirectPort = (redirectServer.address() as { port: number }).port;
+
+  const redirectReport = await ingestHttpSource({
+    source: `http://127.0.0.1:${redirectPort}/hop1`,
+    timeoutMs: 5_000,
+  });
+  assert.equal(redirectReport.status, 'ok');
+  assert.equal(redirectReport.slices[0]?.text, 'final-hop-ok');
+  // Wait briefly for the OS FIN/RST close notification on the server side of hop 1.
+  await Promise.race([
+    hop1Closed,
+    new Promise<never>((_resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('hop 1 redirect socket remained open after redirect')), 2_000);
+      timer.unref();
+    }),
+  ]);
+  assert.equal(hop1Active, false, 'hop 1 redirect socket must be closed');
 
   // 6. Anti-DNS-rebinding contract across initial request + redirect hop:
   // `lookup` is called once per hop; the exact approved IP is passed to the transport,
