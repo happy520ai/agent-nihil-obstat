@@ -13,9 +13,16 @@ export class HttpTransportConfigError extends Error {
 /** Constant-time Bearer token check (hashed to fixed 32-byte digests first). */
 export function verifyBearerToken(headerValue: string | undefined, expectedToken: string): boolean {
   if (typeof headerValue !== 'string' || !expectedToken) return false;
-  const match = /^Bearer\s+(.+)$/iu.exec(headerValue.trim());
-  if (!match) return false;
-  const suppliedHash = createHash('sha256').update(match[1]!).digest();
+  const trimmed = headerValue.trim();
+  if (trimmed.length < 8 || trimmed.slice(0, 6).toLowerCase() !== 'bearer') return false;
+  let tokenStart = 6;
+  while (tokenStart < trimmed.length && (trimmed[tokenStart] === ' ' || trimmed[tokenStart] === '\t')) {
+    tokenStart += 1;
+  }
+  if (tokenStart === 6 || tokenStart >= trimmed.length) return false;
+  const supplied = trimmed.slice(tokenStart);
+  if (supplied.includes('\r') || supplied.includes('\n')) return false;
+  const suppliedHash = createHash('sha256').update(supplied).digest();
   const expectedHash = createHash('sha256').update(expectedToken).digest();
   return timingSafeEqual(suppliedHash, expectedHash);
 }
