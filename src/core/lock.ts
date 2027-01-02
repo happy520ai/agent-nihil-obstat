@@ -1,6 +1,6 @@
-import { closeSync, fstatSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { dirname } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { closeSync, fstatSync, fsyncSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { readProcessIdentity, readProcessIdentityAsync, type ProcessIdentity } from './process-identity.ts';
 
@@ -9,8 +9,8 @@ export interface LockOptions {
   staleAfterMs?: number;
   /**
    * Repairs what a dead owner may have left behind. Runs while its lease still
-   * blocks every other writer, so nobody can act on the state before this does;
-   * several waiters may run it at once. A throw leaves the lease in place.
+   * blocks every other writer, so nobody can act on the state before this does.
+   * A throw leaves the dead lease in place.
    */
   beforeReclaim?: () => void;
 }
@@ -38,6 +38,18 @@ export class FileLockTimeoutError extends Error {
     this.owner = owner;
   }
 }
+export class FileLockUnsupportedError extends Error {
+  readonly code = 'LOCK_UNSUPPORTED';
+  readonly path: string;
+  readonly causeCode: string;
+  constructor(path: string, causeCode: string) {
+    super(`Filesystem does not support atomic exclusive lock publication via hard link at ${path} (${causeCode}); refusing unsafe fallback that could leave a 0-byte lock file on crash`);
+    this.name = 'FileLockUnsupportedError';
+    this.path = path;
+    this.causeCode = causeCode;
+  }
+}
+
 function code(error: unknown): string | undefined { return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined; }
 function alive(pid: number): boolean | null {
   try { process.kill(pid, 0); return true; } catch (error) {
@@ -92,12 +104,82 @@ function ownerDiagnostic(owner: Snapshot, probe: (pid: number) => ProcessIdentit
     && observed.startedAt > diagnostic.startedAt + 2_000 && observed.startedAt > owner.mtimeMs + 2_000) identity = 'reused';
   return { ...diagnostic, alive: true, identity, recovery: identity === 'reused' ? 'retry' : identity === 'matching' ? 'wait' : 'manual-verification' };
 }
+function isReclaimableOwner(diagnostic: LockOwnerDiagnostic, staleAfter: number): boolean {
+  // ESRCH proves the recorded owner is gone, regardless of lease age. A
+  // reused PID still needs an old lease before its former instance is reclaimed.
+  return diagnostic.identity === 'dead'
+    || (diagnostic.identity === 'reused' && diagnostic.ageMs !== null && diagnostic.ageMs > staleAfter);
+}
 function sameSnapshot(left: Snapshot, right: Snapshot): boolean {
   return left.dev === right.dev && left.ino === right.ino && left.mtimeMs === right.mtimeMs && left.size === right.size && left.raw === right.raw;
 }
+function leaseDigest(raw: string): string {
+  return createHash('sha256').update(raw).digest('hex').slice(0, 16);
+}
+
 interface Lease { release: () => void }
 /** Errno codes indicating the filesystem does not support hard links. */
 const LINK_UNSUPPORTED = new Set(['EXDEV', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EMLINK', 'EINVAL']);
+const MAX_RECLAIM_SLOTS = 64;
+
+/**
+ * Publish a fully written and fsynced staging file into `targetPath` atomically
+ * without overwriting an existing entry. Only errors thrown by `linkSync` itself
+ * are inspected for unsupported-hardlink codes; staging I/O errors propagate
+ * directly from `ensureStaging`.
+ */
+function linkExclusively(stagingPath: string, targetPath: string, lockPath: string): void {
+  try {
+    linkSync(stagingPath, targetPath);
+  } catch (error) {
+    const errCode = code(error);
+    if (errCode !== undefined && LINK_UNSUPPORTED.has(errCode)) {
+      throw new FileLockUnsupportedError(lockPath, errCode);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Opportunistically remove orphaned staging `.tmp` files left behind by killed
+ * contenders (and dead `.reclaim.<digest>.<slot>` files once the lock is held).
+ * Never removes live owners' staging files, fresh 0-byte staging files, or
+ * `.reclaimed` quarantine diagnostics.
+ */
+function cleanupStaleStagingFiles(
+  path: string,
+  ownStagingName: string,
+  staleAfter: number,
+  probe: (pid: number, raw: string) => ProcessIdentity | null,
+): void {
+  const dir = dirname(path);
+  const lockBase = basename(path);
+  const prefix = `${lockBase}.`;
+  let entries: string[];
+  try { entries = readdirSync(dir); } catch { return; }
+  const zeroByteGraceMs = Math.max(staleAfter, 5_000);
+  const reclaimPrefix = `${lockBase}.reclaim.`;
+  for (const name of entries) {
+    const isStaging = name.startsWith(prefix) && name.endsWith('.tmp') && name !== ownStagingName;
+    const isReclaimSlot = name.startsWith(reclaimPrefix) && /\.\d+$/u.test(name);
+    if (!isStaging && !isReclaimSlot) continue;
+    const candidate = join(dir, name);
+    let snap: Snapshot;
+    try { snap = snapshot(candidate); } catch { continue; }
+    let removable = false;
+    if (snap.diagnostic.metadata === 'readable') {
+      const diag = ownerDiagnostic(snap, pid => probe(pid, snap.raw));
+      removable = isReclaimableOwner(diag, staleAfter);
+    } else if (isStaging && snap.diagnostic.metadata === 'invalid' && snap.size === 0 && (Date.now() - snap.mtimeMs) > zeroByteGraceMs) {
+      removable = true;
+    }
+    if (!removable) continue;
+    try {
+      if (sameSnapshot(snap, snapshot(candidate))) unlinkSync(candidate);
+    } catch { /* best effort */ }
+  }
+}
+
 // Share acquisition/reclamation semantics; only the wait strategy differs.
 function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIdentity | null): Generator<number, Lease, void> {
   const timeout = options.timeoutMs ?? 10_000;
@@ -110,8 +192,9 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
   const started = Date.now();
   const token = randomUUID();
   const stagingPath = `${path}.${token}.tmp`;
+  const ownStagingName = basename(stagingPath);
   let stagingCreated = false;
-  let useHardLink = true;
+  let cleanedStaging = false;
   const removeStaging = (): void => {
     if (!stagingCreated) return;
     stagingCreated = false;
@@ -156,32 +239,98 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
     if (!probes.has(raw)) probes.set(raw, readProcessIdentity(pid, Math.min(2_000, Math.max(1, timeout - (Date.now() - started)))));
     return probes.get(raw) ?? null;
   };
-  try {
-    for (;;) {
-      let fd: number | undefined;
+
+  /**
+   * Monotonic slot-claim reclamation protocol (prevents concurrent reclaimers
+   * from racing across sameSnapshot() -> renameSync() and stealing a newly
+   * published live lock):
+   * - Each dead lease digest gets a monotonic slot sequence `${path}.reclaim.<digest>.<slot>`.
+   * - Only one process can atomically link slot `k`. While slot `k`'s owner is
+   *   alive, no other process advances to slot `k + 1` or touches `path`.
+   * - If slot `k`'s owner crashes before renaming `path`, the next contender
+   *   proves slot `k` dead and advances to slot `k + 1`.
+   * - The sole winner re-verifies `sameSnapshot(owner, snapshot(path))`, runs
+   *   `beforeReclaim()`, re-verifies `sameSnapshot`, renames `path` to
+   *   `.reclaimed`, and cleans up slots `0..k`.
+   */
+  const tryReclaimDeadLease = (owner: Snapshot): 'reclaimed' | 'changed' | 'busy' => {
+    const claimPrefix = `${path}.reclaim.${leaseDigest(owner.raw)}`;
+    ensureStaging();
+    for (let slot = 0; slot < MAX_RECLAIM_SLOTS; slot += 1) {
+      const claimPath = `${claimPrefix}.${slot}`;
       try {
-        if (useHardLink) {
-          ensureStaging();
-          linkSync(stagingPath, path);
-          removeStaging();
-          return makeLease();
+        linkExclusively(stagingPath, claimPath, path);
+      } catch (claimError) {
+        if (code(claimError) !== 'EEXIST') {
+          if (process.platform === 'win32' && (code(claimError) === 'EPERM' || code(claimError) === 'EBUSY')) return 'busy';
+          throw claimError;
         }
-        fd = openSync(path, 'wx');
-        writeFileSync(fd, JSON.stringify({ version: 2, token, pid: process.pid, startedAt: Date.now(), processIdentity: ownIdentity?.key ?? null }));
-        fsyncSync(fd);
+        let claimSnap: Snapshot;
+        try { claimSnap = snapshot(claimPath); }
+        catch (snapErr) { return code(snapErr) === 'ENOENT' ? 'changed' : 'busy'; }
+        const claimDiag = ownerDiagnostic(claimSnap, pid => probe(pid, claimSnap.raw));
+        if (isReclaimableOwner(claimDiag, staleAfter)) continue;
+        return 'busy';
+      }
+
+      // We exclusively own `claimPath` (slot). Nobody can advance past this slot
+      // while this process is alive.
+      let finished = false;
+      try {
+        let current: Snapshot;
+        try { current = snapshot(path); }
+        catch (snapErr) {
+          if (code(snapErr) === 'ENOENT') { finished = true; return 'changed'; }
+          throw snapErr;
+        }
+        if (!sameSnapshot(owner, current)) { finished = true; return 'changed'; }
+        if (repairedLease !== owner.raw) {
+          options.beforeReclaim?.();
+          repairedLease = owner.raw;
+        }
+        try { current = snapshot(path); }
+        catch (snapErr) {
+          if (code(snapErr) === 'ENOENT') { finished = true; return 'changed'; }
+          throw snapErr;
+        }
+        if (!sameSnapshot(owner, current)) { finished = true; return 'changed'; }
+        try {
+          renameSync(path, `${path}.${token}.reclaimed`);
+        } catch (renameErr) {
+          if (code(renameErr) === 'ENOENT') { finished = true; return 'changed'; }
+          throw renameErr;
+        }
+        finished = true;
+        return 'reclaimed';
+      } finally {
+        try { unlinkSync(claimPath); } catch { /* best effort */ }
+        if (finished) {
+          for (let deadSlot = slot - 1; deadSlot >= 0; deadSlot -= 1) {
+            try { unlinkSync(`${claimPrefix}.${deadSlot}`); } catch { /* best effort */ }
+          }
+        }
+      }
+    }
+    return 'busy';
+  };
+
+  try {
+    ensureStaging();
+    for (;;) {
+      try {
+        linkExclusively(stagingPath, path, path);
+        removeStaging();
+        if (!cleanedStaging) {
+          cleanedStaging = true;
+          cleanupStaleStagingFiles(path, ownStagingName, staleAfter, probe);
+        }
         return makeLease();
       } catch (error) {
-        if (fd !== undefined) closeSync(fd);
-        fd = undefined;
+        if (error instanceof FileLockUnsupportedError) throw error;
         const errCode = code(error);
-        if (useHardLink && errCode !== undefined && LINK_UNSUPPORTED.has(errCode)) {
-          removeStaging();
-          useHardLink = false;
-          continue;
-        }
         if (errCode !== 'EEXIST') {
-          // Windows NTFS briefly reports EPERM/EBUSY for link/open(..., 'wx')
-          // while a previous owner's unlink is still delete-pending across processes.
+          // Windows NTFS briefly reports EPERM/EBUSY for linkSync while a
+          // previous owner's unlink is still delete-pending across processes.
           if (process.platform === 'win32' && (errCode === 'EPERM' || errCode === 'EBUSY') && transientRetries < 100) {
             const remaining = timeout - (Date.now() - started);
             if (remaining > 0) {
@@ -204,28 +353,13 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
           diagnostic = { ...unknownOwner };
         }
         const waitedMs = Math.max(0, Date.now() - started);
-        // ESRCH proves the recorded owner is gone, regardless of lease age. A
-        // reused PID still needs an old lease before its former instance is reclaimed.
-        const reclaimable = diagnostic.identity === 'dead'
-          || (diagnostic.identity === 'reused' && diagnostic.ageMs !== null && diagnostic.ageMs > staleAfter);
-        if (owner && reclaimable) {
-          if (repairedLease !== owner.raw) {
-            options.beforeReclaim?.();
-            repairedLease = owner.raw;
-          }
-          try {
-            // OS probing can take time. Never act on metadata that changed while
-            // it ran, and keep the abandoned lease intact as recovery evidence.
-            if (!sameSnapshot(owner, snapshot(path))) continue;
-            renameSync(path, `${path}.${token}.reclaimed`);
-            continue;
-          } catch (lockError) { if (code(lockError) === 'ENOENT') continue; }
+        if (owner && isReclaimableOwner(diagnostic, staleAfter)) {
+          const outcome = tryReclaimDeadLease(owner);
+          if (outcome === 'reclaimed' || outcome === 'changed') continue;
         }
         if (waitedMs >= timeout) throw new FileLockTimeoutError(path, timeout, waitedMs, diagnostic);
         // Corrupt, unreadable, unsupported-version and identity-unknown locks
         // remain blocked. Age alone cannot prove that an active writer is gone.
-      } finally {
-        if (fd !== undefined) closeSync(fd);
       }
       yield Math.min(10, Math.max(0, timeout - (Date.now() - started)));
     }
