@@ -348,6 +348,31 @@ test('B2: archive recovery never deletes the live segment if the archive disappe
   assert.throws(() => reconcileInterruptedArchives(join(root, '.ano', 'ledger'), root), LedgerIntegrityError);
   powerLoss.onAfterDirectorySync(undefined);
   assert.equal(existsSync(livePath), true, 'live segment MUST survive when archive changes before unlink');
+
+  // Case 4 (B3): archive is corrupted by 1 byte IN PLACE (same inode, same exact length) during dir sync.
+  writeFileSync(archivePath, gzipSync(liveBytes));
+  const beforeStat = fs.statSync(archivePath, { bigint: true });
+  powerLoss.onAfterDirectorySync((rel) => {
+    if (rel === '.ano/ledger/archive') {
+      const fd = fs.openSync(archivePath, 'r+');
+      try {
+        const firstByte = Buffer.alloc(1);
+        fs.readSync(fd, firstByte, 0, 1, 0);
+        firstByte[0] = (firstByte[0]! ^ 0xff) & 0xff;
+        fs.writeSync(fd, firstByte, 0, 1, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+  });
+  assert.throws(() => reconcileInterruptedArchives(join(root, '.ano', 'ledger'), root), LedgerIntegrityError);
+  powerLoss.onAfterDirectorySync(undefined);
+  const afterStat = fs.statSync(archivePath, { bigint: true });
+  assert.equal(afterStat.dev, beforeStat.dev);
+  assert.equal(afterStat.ino, beforeStat.ino);
+  assert.equal(afterStat.size, beforeStat.size);
+  assert.equal(existsSync(livePath), true, 'live segment MUST survive when archive is altered in place (same inode/size)');
+  assert.deepEqual(readFileSync(livePath), liveBytes);
 });
 
 test('I5: an open writer rotates to a new durable segment after another instance archives its segment', async (t) => {
@@ -395,7 +420,8 @@ test('I3: retrying direct appendAtomically after a file fsync failure still sync
     assert.equal(readFileSync(join(state, '.ano', 'ledger', '2027-01-02T00-00-00-000Z-fsync-fail.jsonl'), 'utf8'), '{"a":1}\n{"a":2}\n');
   }
 
-  // 3. Fresh-process retry (directory already created unsynced by another process): explicit entryRoot syncs full chain.
+  // 3. Simulated fresh-process initial state (directory pre-created without in-process pendingAncestorSync;
+  // not a separately spawned OS process): explicit entryRoot still syncs the full ancestor chain.
   const { root: root2, scratch: scratch2 } = project(t);
   const powerLoss2 = model(t, root2, scratch2);
   const ledger2 = join(root2, '.ano', 'ledger');
