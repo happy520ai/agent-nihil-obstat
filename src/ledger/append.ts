@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeSync } from 'node:fs';
+import { closeSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { resolveSyncRoot, syncDirectories, syncDirectory } from '../core/durable.ts';
+import { syncDirectories, syncDirectory, syncDirectoryEntries } from '../core/durable.ts';
 import { LedgerIntegrityError, ledgerEventSchema, type LedgerEvent } from './event.ts';
 import { normalizeLineEnding } from './segment.ts';
 
@@ -328,17 +328,17 @@ export function appendAtomically(path: string, buffer: Buffer, entryRoot: string
   } finally {
     closeSync(fd);
   }
-  const syncRoot = resolveSyncRoot(directory, entryRoot, created);
-  if (syncRoot !== null) syncDirectories(directory, syncRoot);
+  syncDirectoryEntries(directory, entryRoot, created);
 }
 
-function flushExistingFile(filePath: string): void {
+export function flushExistingFile(filePath: string): void {
   let fd: number;
-  // Windows needs write access to flush. A segment this user cannot write was
-  // not appended to by this user's killed process.
+  // Windows requires write access to fsync a regular file; never ignore EPERM
+  // on regular files, because failing to flush a segment must block lock
+  // reclamation rather than letting a retry acknowledge unflushed bytes.
   try { fd = openSync(filePath, process.platform === 'win32' ? 'r+' : 'r'); }
   catch (error) {
-    if (errorCode(error) === 'ENOENT' || (process.platform === 'win32' && errorCode(error) === 'EPERM')) return;
+    if (errorCode(error) === 'ENOENT') return;
     throw error;
   }
   try { fsyncSync(fd); } finally { closeSync(fd); }
@@ -350,18 +350,29 @@ function flushExistingFile(filePath: string): void {
  * and a retry would be acknowledged from bytes that a power cut can still lose.
  */
 export function syncLedgerFiles(directory: string, root: string): void {
-  if (!existsSync(directory)) return;
-  for (const name of listSegmentFiles(directory)) flushExistingFile(join(directory, name));
+  let ledgerEntries;
+  try {
+    ledgerEntries = readdirSync(directory, { withFileTypes: true });
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return;
+    throw error;
+  }
+  for (const entry of ledgerEntries) {
+    if (entry.isFile() && entry.name.endsWith('.jsonl')) flushExistingFile(join(directory, entry.name));
+  }
   const archiveDir = join(directory, 'archive');
-  if (existsSync(archiveDir)) {
-    try {
-      for (const entry of readdirSync(archiveDir, { withFileTypes: true })) {
-        if (entry.isFile() && entry.name.endsWith('.jsonl.gz')) flushExistingFile(join(archiveDir, entry.name));
-      }
-      syncDirectory(archiveDir);
-    } catch (error) {
-      if (errorCode(error) !== 'ENOENT') throw error;
+  let archiveEntries;
+  try {
+    archiveEntries = readdirSync(archiveDir, { withFileTypes: true });
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') throw error;
+    archiveEntries = undefined;
+  }
+  if (archiveEntries !== undefined) {
+    for (const entry of archiveEntries) {
+      if (entry.isFile() && entry.name.endsWith('.jsonl.gz')) flushExistingFile(join(archiveDir, entry.name));
     }
+    syncDirectory(archiveDir);
   }
   syncDirectories(directory, root);
 }

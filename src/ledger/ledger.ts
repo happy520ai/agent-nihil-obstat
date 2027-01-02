@@ -25,8 +25,10 @@ import {
   CHECKPOINT_FILENAME,
   archiveColdSegments,
   buildLedgerCheckpoint,
+  hasDuplicateLiveAndArchived,
   listArchivedSegmentNames,
   readVerifiedCheckpoint,
+  reconcileInterruptedArchives,
   verifyCheckpointAgainstDisk,
   verifyCheckpointAgainstDiskAsync,
   writeLedgerCheckpoint,
@@ -723,6 +725,17 @@ export class Ledger {
     finally { ledger.close(); }
   }
 
+  async #reconcileInterruptedArchivesLocked(): Promise<void> {
+    await withFileLock(
+      this.#lockPath,
+      async () => withFileLock(this.#viewsLock, async () => {
+        reconcileInterruptedArchives(this.ledgerDir, this.root);
+        replayCache = undefined;
+      }, this.#viewsLockOptions),
+      this.#lockOptions,
+    );
+  }
+
   /** Parse without either lock. Only byte revalidation and the commit run locked. */
   async #withLocks<T>(operation: (snapshot: ReplaySnapshot) => T, sourceOnly = false): Promise<T> {
     let snapshotChanges = 0;
@@ -732,6 +745,9 @@ export class Ledger {
       let started = false;
       let changed = false;
       try {
+        if (hasDuplicateLiveAndArchived(this.ledgerDir)) {
+          await this.#reconcileInterruptedArchivesLocked();
+        }
         const previous = replayCache?.directory === this.ledgerDir ? replayCache : undefined;
         // Serving a snapshot without the writer lock is only safe when that
         // exact snapshot was validated while the lock was held (open or a
@@ -741,9 +757,17 @@ export class Ledger {
           started = true;
           return operation(previous.snapshot);
         }
-        const prepared = prepareReplaySnapshot(this.ledgerDir, {
-          ...(previous ? { previous: previous.snapshot } : {}),
-        });
+        let prepared: ReplaySnapshot;
+        try {
+          prepared = prepareReplaySnapshot(this.ledgerDir, {
+            ...(previous ? { previous: previous.snapshot } : {}),
+          });
+        } catch (replayError) {
+          if (!(replayError instanceof LedgerIntegrityError) || !hasDuplicateLiveAndArchived(this.ledgerDir)) throw replayError;
+          await this.#reconcileInterruptedArchivesLocked();
+          if (++snapshotChanges >= LOCK_RETRY_ATTEMPTS) throw new LedgerSnapshotChangedError();
+          continue;
+        }
         const previousViews = previous?.views;
         const views = previous?.snapshot === prepared && previousViews ? previousViews : undefined;
         const preparedViews = views ?? prepareViewSync(prepared.replay.entries, previous && previousViews ? {

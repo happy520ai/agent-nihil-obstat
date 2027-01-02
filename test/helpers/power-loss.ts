@@ -5,6 +5,13 @@ import { join, relative, sep } from 'node:path';
 interface Entry { readonly directory: boolean; readonly id: string }
 type Listing = Map<string, Entry>;
 
+export interface DirectorySyncFaultOptions {
+  /** Match only a specific root-relative POSIX directory path (e.g. '.ano' or '.ano/ledger/archive'). */
+  readonly path?: string;
+  /** Match only the Nth directory fsync attempt (1-based) matching `path` (if provided). */
+  readonly onCall?: number;
+}
+
 export interface PowerLossModel {
   /**
    * Every disk state a power cut could leave right now, each rebuilt in its own
@@ -13,7 +20,11 @@ export interface PowerLossModel {
    */
   crash(): string[];
   /** Throw from a directory fsync to inject an I/O failure; undefined restores success. */
-  failDirectorySync(error: Error | undefined): void;
+  failDirectorySync(error: Error | undefined, options?: DirectorySyncFaultOptions): void;
+  /** Observe renames inside the modeled root (useful for mid-operation crash snapshots). */
+  onAfterRename(callback: ((oldPath: string, newPath: string) => void) | undefined): void;
+  /** Observe unlinks inside the modeled root (useful for mid-operation crash snapshots). */
+  onAfterUnlink(callback: ((targetPath: string) => void) | undefined): void;
   /** Directories fsynced so far, relative to the root, in order. */
   directorySyncs(): string[];
   /** Restore the real file functions and platform. */
@@ -32,14 +43,25 @@ const isLock = (name: string): boolean => /\.lock(?:\.|$)/u.test(name);
  * the calls, not the behaviour of a disk. The VM power-cut test covers that.
  */
 export function modelPowerLoss(root: string, scratch: string): PowerLossModel {
-  const real = { openSync: fs.openSync, closeSync: fs.closeSync, fsyncSync: fs.fsyncSync };
+  const real = {
+    openSync: fs.openSync,
+    closeSync: fs.closeSync,
+    fsyncSync: fs.fsyncSync,
+    renameSync: fs.renameSync,
+    unlinkSync: fs.unlinkSync,
+  };
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   const listings = new Map<string, Listing>();
   const contents = new Map<string, Buffer>();
   const open = new Map<number, string>();
   const syncs: string[] = [];
-  let failure: Error | undefined;
+  let failure: { error: Error; options: DirectorySyncFaultOptions; matchedCalls: number } | undefined;
+  let afterRename: ((oldPath: string, newPath: string) => void) | undefined;
+  let afterUnlink: ((targetPath: string) => void) | undefined;
   let states = 0;
+
+  const insideRoot = (target: string): boolean => target === root || target.startsWith(root + sep);
+  const relPosix = (target: string): string => relative(root, target).replaceAll('\\', '/') || '.';
 
   const idOf = (path: string): string => {
     const stat = fs.statSync(path, { bigint: true });
@@ -83,19 +105,38 @@ export function modelPowerLoss(root: string, scratch: string): PowerLossModel {
       return fd;
     },
     closeSync: (fd: number) => { open.delete(fd); real.closeSync(fd); },
+    renameSync: (oldPath: fs.PathLike, newPath: fs.PathLike) => {
+      real.renameSync(oldPath, newPath);
+      const dst = String(newPath);
+      if (afterRename && insideRoot(dst)) afterRename(String(oldPath), dst);
+    },
+    unlinkSync: (targetPath: fs.PathLike) => {
+      real.unlinkSync(targetPath);
+      const target = String(targetPath);
+      if (afterUnlink && insideRoot(target)) afterUnlink(target);
+    },
     fsyncSync: (fd: number) => {
       const path = open.get(fd);
       const stat = fs.fstatSync(fd, { bigint: true });
       // A Windows host can flush neither directories nor read-only descriptors.
       if (platform.value !== 'win32') real.fsyncSync(fd);
-      if (path === undefined || (path !== root && !path.startsWith(root + sep))) return;
+      if (path === undefined || !insideRoot(path)) return;
       if (!stat.isDirectory()) {
         contents.set(`${stat.dev}:${stat.ino}`, fs.readFileSync(path));
         return;
       }
-      if (failure !== undefined) throw failure;
+      const rel = relPosix(path);
+      if (failure !== undefined) {
+        const pathMatches = failure.options.path === undefined || failure.options.path === rel;
+        if (pathMatches) {
+          failure.matchedCalls += 1;
+          if (failure.options.onCall === undefined || failure.matchedCalls === failure.options.onCall) {
+            throw failure.error;
+          }
+        }
+      }
       listings.set(path, list(path));
-      syncs.push(relative(root, path).replaceAll('\\', '/') || '.');
+      syncs.push(rel);
     },
   });
   syncBuiltinESMExports();
@@ -113,7 +154,11 @@ export function modelPowerLoss(root: string, scratch: string): PowerLossModel {
         return target;
       });
     },
-    failDirectorySync(error) { failure = error; },
+    failDirectorySync(error, options = {}) {
+      failure = error === undefined ? undefined : { error, options, matchedCalls: 0 };
+    },
+    onAfterRename(callback) { afterRename = callback; },
+    onAfterUnlink(callback) { afterUnlink = callback; },
     directorySyncs: () => [...syncs],
     stop() {
       Object.assign(fs, real);
