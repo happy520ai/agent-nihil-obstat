@@ -6,6 +6,7 @@ import { auditSurface, brief, clientAccessPlanReport, clientDoctorReport, client
 import { createOsvOnlineScanner } from '../audit/osv.ts';
 import type { OnlineScanner } from '../audit/types.ts';
 import { doctor } from './doctor.ts';
+import { dispatchBackupOrDoctorLedger } from './cli-backup.ts';
 import { decidePreTool } from '../hooks/pre-tool.ts';
 import { readConfig } from '../core/config.ts';
 import { isDirectInvocation } from '../core/paths.ts';
@@ -1322,6 +1323,8 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       return { code: 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
     }
   }
+  const backupOrDoctorLedger = await dispatchBackupOrDoctorLedger(ownArgs, root);
+  if (backupOrDoctorLedger !== undefined) return backupOrDoctorLedger;
   if (ownArgs[0] === 'doctor') return json(await doctor(root, { invokedPath: context.invokedPath ?? process.argv[1] }));
   if (ownArgs[0] === 'rebuild') {
     if (ownArgs[1] !== 'graph') return { code: 2, output: 'rebuild currently supports only: rebuild graph\n' };

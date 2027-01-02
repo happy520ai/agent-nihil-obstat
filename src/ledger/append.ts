@@ -3,7 +3,16 @@ import { closeSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, 
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { recordCreatedDirectory, syncDirectories, syncDirectory, syncDirectoryEntries } from '../core/durable.ts';
-import { LedgerIntegrityError, ledgerEventSchema, type LedgerEvent } from './event.ts';
+import {
+  assertSegmentHeaderVersionCompatible,
+  LEDGER_EVENT_SCHEMA_VERSION,
+  LEDGER_FORMAT_VERSION,
+  ledgerEventEnvelopeSchema,
+  LedgerIntegrityError,
+  LedgerNewerVersionError,
+  ledgerEventSchema,
+  type LedgerEvent,
+} from './event.ts';
 import { normalizeLineEnding } from './segment.ts';
 
 const batchBeginSchema = z.object({
@@ -59,11 +68,26 @@ export function createSegmentScanner(
   let active: {
     id: string;
     expected: number;
+    eventCount: number;
+    unknownKind?: string;
     events: LedgerEvent[];
     rawEventLines: Buffer[];
     rawBatchLines: Buffer[];
     checksum: ReturnType<typeof createHash>;
   } | undefined;
+
+  function futureRecordRequiredVersion(value: unknown): number | undefined {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    const record = value as Record<string, unknown>;
+    if (typeof record['record'] !== 'string' || record['record'].length === 0) return undefined;
+    const minReader = record['min_reader_version'];
+    const formatVersion = record['format_version'];
+    const version = typeof minReader === 'number' ? minReader : typeof formatVersion === 'number' ? formatVersion : undefined;
+    if (version !== undefined && Number.isSafeInteger(version) && version > LEDGER_FORMAT_VERSION) {
+      return version;
+    }
+    return undefined;
+  }
 
   function processLine(rawLineBytes: Buffer): void {
     const lineBytes = rawLineBytes.length;
@@ -89,21 +113,51 @@ export function createSegmentScanner(
     const event = ledgerEventSchema.safeParse(value);
     if (active) {
       if (event.success) {
+        // Defer segment.started version checks until batch.end verifies count
+        // and checksum, matching unknown-event-kind handling (I2).
         const lineCopy = Buffer.from(rawLineBytes);
         active.events.push(event.data);
         active.rawEventLines.push(lineCopy);
         active.rawBatchLines.push(lineCopy);
+        active.eventCount += 1;
+        active.checksum.update(line);
+        offset += lineBytes;
+        return;
+      }
+      const envelope = ledgerEventEnvelopeSchema.safeParse(value);
+      if (envelope.success) {
+        // Defer LEDGER_NEWER_VERSION until batch.end verifies the batch count
+        // and checksum, so an unterminated tail is ignored and a tampered batch
+        // still fails closed with LedgerIntegrityError.
+        active.rawBatchLines.push(Buffer.from(rawLineBytes));
+        active.eventCount += 1;
+        active.unknownKind ??= envelope.data.kind;
         active.checksum.update(line);
         offset += lineBytes;
         return;
       }
       const end = batchEndSchema.safeParse(value);
       if (!end.success) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: unexpected record at byte ${offset}`);
-      if (end.data.batch_id !== active.id || end.data.event_count !== active.expected || active.events.length !== active.expected) {
+      if (end.data.batch_id !== active.id || end.data.event_count !== active.expected || active.eventCount !== active.expected) {
         throw new LedgerIntegrityError(`Corrupt batch ${active.id}: header and end disagree on event count`);
       }
       const checksum = active.checksum.digest('hex');
       if (checksum !== end.data.checksum) throw new LedgerIntegrityError(`Corrupt batch ${active.id}: checksum mismatch`);
+      for (const batchEvent of active.events) {
+        assertSegmentHeaderVersionCompatible(batchEvent);
+      }
+      if (active.unknownKind !== undefined) {
+        throw new LedgerNewerVersionError(
+          `Ledger contains unsupported event kind "${active.unknownKind}" written by a newer version of ANO `
+          + `(this version supports event schema version ${LEDGER_EVENT_SCHEMA_VERSION}). Please upgrade ANO.`,
+          {
+            reason: 'unknown_event_kind',
+            supportedFormatVersion: LEDGER_FORMAT_VERSION,
+            supportedEventSchemaVersion: LEDGER_EVENT_SCHEMA_VERSION,
+            unknownKind: active.unknownKind,
+          },
+        );
+      }
       for (const batchLine of active.rawBatchLines) committedHasher.update(batchLine);
       committedHasher.update(rawLineBytes);
       events.push(...active.events);
@@ -115,6 +169,7 @@ export function createSegmentScanner(
     }
 
     if (event.success) {
+      assertSegmentHeaderVersionCompatible(event.data);
       const lineCopy = Buffer.from(rawLineBytes);
       events.push(event.data);
       rawEventLines.push(lineCopy);
@@ -123,11 +178,25 @@ export function createSegmentScanner(
       committed = offset;
       return;
     }
+    const envelope = ledgerEventEnvelopeSchema.safeParse(value);
+    if (envelope.success) {
+      throw new LedgerNewerVersionError(
+        `Ledger contains unsupported event kind "${envelope.data.kind}" written by a newer version of ANO `
+        + `(this version supports event schema version ${LEDGER_EVENT_SCHEMA_VERSION}). Please upgrade ANO.`,
+        {
+          reason: 'unknown_event_kind',
+          supportedFormatVersion: LEDGER_FORMAT_VERSION,
+          supportedEventSchemaVersion: LEDGER_EVENT_SCHEMA_VERSION,
+          unknownKind: envelope.data.kind,
+        },
+      );
+    }
     const begin = batchBeginSchema.safeParse(value);
     if (begin.success) {
       active = {
         id: begin.data.batch_id,
         expected: begin.data.event_count,
+        eventCount: 0,
         events: [],
         rawEventLines: [],
         rawBatchLines: [Buffer.from(rawLineBytes)],
@@ -138,6 +207,18 @@ export function createSegmentScanner(
     }
     const end = batchEndSchema.safeParse(value);
     if (end.success) throw new LedgerIntegrityError(`Corrupt batch ${end.data.batch_id}: end without begin`);
+    const requiredFormat = futureRecordRequiredVersion(value);
+    if (requiredFormat !== undefined) {
+      throw new LedgerNewerVersionError(
+        `Ledger record requires format version ${requiredFormat}, but this version of ANO supports up to format version ${LEDGER_FORMAT_VERSION}. Please upgrade ANO.`,
+        {
+          reason: 'unknown_record_version',
+          foundFormatVersion: requiredFormat,
+          supportedFormatVersion: LEDGER_FORMAT_VERSION,
+          supportedEventSchemaVersion: LEDGER_EVENT_SCHEMA_VERSION,
+        },
+      );
+    }
     throw new LedgerIntegrityError(`Unknown committed record at byte ${offset}`);
   }
 
