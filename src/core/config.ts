@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { syncDirectories, writeFileAtomically } from './durable.ts';
 
 export type AnoProfile = 'personal' | 'full';
 export interface AnoConfig {
@@ -147,12 +148,21 @@ export function defaultConfigText(): string {
 /** Create defaults once. Existing configuration is never overwritten. */
 export async function writeDefaultConfig(root: string): Promise<{ path: string; written: boolean }> {
   const path = join(root, '.ano', 'config.toml');
-  try { await readFile(path); return { path, written: false }; }
-  catch { /* only the create path below may write */ }
-  await mkdir(join(root, '.ano'), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, defaultConfigText(), { encoding: 'utf8', flag: 'wx' });
-  try { await rename(temporary, path); }
-  catch (error) { try { const { unlink } = await import('node:fs/promises'); await unlink(temporary); } catch { /* best effort */ } throw error; }
+  let exists = false;
+  try {
+    await readFile(path);
+    exists = true;
+  } catch (error) {
+    if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 'ENOENT') throw error;
+    /* only the create path below may write */
+  }
+  if (exists) {
+    // Sync outside the readFile ENOENT catch so a sync error propagates and
+    // can never fall through to overwrite an existing user configuration.
+    syncDirectories(dirname(path), root);
+    return { path, written: false };
+  }
+  writeFileAtomically(path, Buffer.from(defaultConfigText(), 'utf8'));
+  syncDirectories(dirname(path), root);
   return { path, written: true };
 }
