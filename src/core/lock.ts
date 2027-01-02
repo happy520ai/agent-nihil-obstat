@@ -91,12 +91,17 @@ function snapshot(path: string): Snapshot {
     return result;
   } finally { closeSync(fd); }
 }
-function ownerDiagnostic(owner: Snapshot, probe: (pid: number) => ProcessIdentity | null): LockOwnerDiagnostic {
+function ownerDiagnostic(owner: Snapshot, probe: (pid: number) => ProcessIdentity | null, probeLive = true): LockOwnerDiagnostic {
   const diagnostic = owner.diagnostic;
   if (diagnostic.pid === null || (owner.version !== undefined && owner.version !== 2)) return diagnostic;
   const running = alive(diagnostic.pid);
   if (running === false) return { ...diagnostic, alive: false, identity: 'dead', recovery: 'retry' };
   if (running === null) return diagnostic;
+  // While a live owner's lease is younger than `staleAfter`, `isReclaimableOwner`
+  // can never reclaim it even if the PID were reused; skip expensive OS process
+  // identity queries (e.g. Windows PowerShell) during short contention unless
+  // building a final timeout diagnostic.
+  if (!probeLive) return { ...diagnostic, alive: true, identity: 'unknown', recovery: 'wait' };
   const observed = probe(diagnostic.pid);
   let identity: LockOwnerDiagnostic['identity'] = 'unknown';
   if (observed && owner.version === 2 && owner.processIdentity !== null) identity = observed.key === owner.processIdentity ? 'matching' : 'reused';
@@ -186,7 +191,8 @@ function cleanupStaleStagingFiles(
         ? snap.version === 2 && snap.token === stagingToken
         : snap.version === 2 && snap.token !== null && UUID_PATTERN.test(snap.token);
       if (tokenMatches) {
-        const diag = ownerDiagnostic(snap, pid => probe(pid, snap.raw));
+        const needsReuseProbe = snap.diagnostic.ageMs !== null && snap.diagnostic.ageMs > staleAfter;
+        const diag = ownerDiagnostic(snap, pid => probe(pid, snap.raw), needsReuseProbe);
         removable = isReclaimableOwner(diag, staleAfter);
       }
     } else if (stagingToken !== null && snap.diagnostic.metadata === 'invalid' && snap.size === 0 && (Date.now() - snap.mtimeMs) > zeroByteGraceMs) {
@@ -287,7 +293,8 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
         let claimSnap: Snapshot;
         try { claimSnap = snapshot(claimPath); }
         catch (snapErr) { return code(snapErr) === 'ENOENT' ? 'changed' : 'busy'; }
-        const claimDiag = ownerDiagnostic(claimSnap, pid => probe(pid, claimSnap.raw));
+        const needsReuseProbe = claimSnap.diagnostic.ageMs !== null && claimSnap.diagnostic.ageMs > staleAfter;
+        const claimDiag = ownerDiagnostic(claimSnap, pid => probe(pid, claimSnap.raw), needsReuseProbe);
         if (isReclaimableOwner(claimDiag, staleAfter)) continue;
         return 'busy';
       }
@@ -362,16 +369,17 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
         }
         let owner: Snapshot | undefined;
         let diagnostic: LockOwnerDiagnostic;
+        const waitedMs = Math.max(0, Date.now() - started);
         try {
           const current = snapshot(path);
           owner = current;
-          diagnostic = ownerDiagnostic(current, pid => probe(pid, current.raw));
+          const needsProbe = waitedMs >= timeout || (current.diagnostic.ageMs !== null && current.diagnostic.ageMs > staleAfter);
+          diagnostic = ownerDiagnostic(current, pid => probe(pid, current.raw), needsProbe);
         }
         catch (lockError) {
           if (code(lockError) === 'ENOENT') continue;
           diagnostic = { ...unknownOwner };
         }
-        const waitedMs = Math.max(0, Date.now() - started);
         if (owner && isReclaimableOwner(diagnostic, staleAfter)) {
           const outcome = tryReclaimDeadLease(owner);
           if (outcome === 'reclaimed' || outcome === 'changed') continue;
