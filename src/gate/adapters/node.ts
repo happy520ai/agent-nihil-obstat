@@ -65,6 +65,8 @@ const ALLOWED_BOOLEAN_FLAGS = new Set([
   '--expose-gc',
   '--no-deprecation',
   '--throw-deprecation',
+  '-h',
+  '--help',
 ]);
 /** Flags that execute inline code instead of the declared test files. */
 const INLINE_FLAGS = new Set(['-e', '--eval', '--eval-file', '-p', '--print', '-c', '--command', '--exec']);
