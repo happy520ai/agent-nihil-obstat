@@ -46,14 +46,14 @@ test('M18-D recallConnected rejects non-connected sources, foreign fields and ba
   }
 });
 
-test('M18-D recallSurface fails closed on a missing root, a non-package root and a non-Git root', async () => {
+test('M18-D recallSurface fails closed on a missing root and a non-Git root (with or without package.json)', async () => {
   const missingBase = await temp('ano m18d missing ');
   const missing = join(missingBase, 'gone');
   await assert.rejects(recallSurface(missing, {}), /Project root does not exist/);
 
   const plain = await temp('ano m18d plain ');
   try {
-    await assert.rejects(recallSurface(plain, {}), /No package\.json/);
+    await assert.rejects(recallSurface(plain, {}), /Git work tree is required/);
     await writeFile(join(plain, 'package.json'), JSON.stringify({ name: 'plain' }));
     await assert.rejects(recallSurface(plain, {}), /Git work tree is required/);
   } finally {

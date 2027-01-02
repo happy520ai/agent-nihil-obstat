@@ -27,6 +27,7 @@ import {
   type RecallSurfaceInput,
 } from './memory.ts';
 import {
+  existingProjectContext,
   existingProjectRoot,
   graphRootResolution,
   graphStatusOf,
@@ -35,6 +36,7 @@ import {
   loadGraphStore,
   loadReadinessSurface,
   resolveGraphScan,
+  unavailableGraphRootResolution,
 } from './service-shared.ts';
 import {
   createSurfaceCapabilityBridge,
@@ -374,7 +376,8 @@ export async function verifySurface(root: string, input: Record<string, unknown>
  * network request is possible without an injected scanner plus confirm=true.
  */
 export async function auditSurface(root: string, input: Record<string, unknown>, options: { onlineScanner?: OnlineScanner } = {}): Promise<AuditResult> {
-  const projectRoot = await existingProjectRoot(root);
+  const projectContext = await existingProjectContext(root);
+  const projectRoot = projectContext.root;
   const scope = typeof input.scope === 'string' ? input.scope as AuditScope : undefined;
   if (!scope || !AUDIT_SCOPES.includes(scope)) throw new Error(`audit requires one of: ${AUDIT_SCOPES.join(', ')}`);
   const context: AuditContext = {};
@@ -385,9 +388,9 @@ export async function auditSurface(root: string, input: Record<string, unknown>,
       ledger = await Ledger.open(projectRoot);
       context.ledger = ledger;
     }
-    if (scope === 'governance') {
+    if (scope === 'governance' && projectContext.structureUnavailable === undefined) {
       const Store = await loadGraphStore();
-      graph = await Store.open(projectRoot);
+      graph = await Store.open(projectRoot, projectContext.scan !== undefined ? { scan: projectContext.scan } : {});
       if (!graph.revision) await graph.build();
       context.graph = graph;
     }
@@ -673,8 +676,28 @@ export async function releaseVerification(root: string, input: Record<string, un
 }
 
 export async function rebuildGraph(root: string, scanInput?: ProjectScanOptions): Promise<Record<string, unknown>> {
-  const projectRoot = await existingProjectRoot(root);
-  const scan = await resolveGraphScan(projectRoot, scanInput);
+  const context = await existingProjectContext(root);
+  const projectRoot = context.root;
+  if (scanInput === undefined && context.structureUnavailable !== undefined) {
+    return {
+      cache: 'graph',
+      available: false,
+      status: 'unavailable',
+      reason: context.structureUnavailable.reason,
+      detail: context.structureUnavailable.detail,
+      partial: false,
+      stale: false,
+      revision: null,
+      sourceFingerprint: null,
+      files: null,
+      symbols: null,
+      edges: null,
+      freshness: null,
+      caveats: null,
+      rootResolution: unavailableGraphRootResolution(root, projectRoot),
+    };
+  }
+  const scan = scanInput === undefined ? context.scan : await resolveGraphScan(projectRoot, scanInput);
   const Store = await loadGraphStore();
   const graph = await Store.open(projectRoot, { ...(scan !== undefined ? { scan } : {}), rebuild: true });
   try {

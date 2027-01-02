@@ -3,8 +3,8 @@ import { FileLockTimeoutError } from '../core/lock.ts';
 import { gitTouchedFiles } from '../core/git.ts';
 import type { ProjectScanOptions, ResolvedProjectScan } from '../core/project-scan.ts';
 import { Ledger } from '../ledger/ledger.ts';
-import { anchorSourceFromLookup, type MemoryAnchor } from '../memory/anchor.ts';
-import { buildMemoryBrief, BRIEF_MAX_NOTES_PER_LIST, BRIEF_SERVICE_MAX_NOTE_CHARS } from '../memory/brief.ts';
+import { anchorSourceFromFileSystem, anchorSourceFromLookup, type MemoryAnchor } from '../memory/anchor.ts';
+import { buildMemoryBrief, BRIEF_MAX_NOTES_PER_LIST, BRIEF_SERVICE_MAX_NOTE_CHARS, type MemoryBriefStructure } from '../memory/brief.ts';
 import { compactBrief, toMicroProtocolBrief } from '../memory/brief-compact.ts';
 import { ANCHOR_PROBE_REQUEST_SCHEMA_VERSION, anchorProbeDefaultBudget } from '../memory/probe-contract.ts';
 import { ProbeManifestStore } from '../memory/probe-manifest.ts';
@@ -30,7 +30,9 @@ import {
   readConnectionStatus,
   readStructureProjection,
   resolveGraphScan,
+  unavailableGraphRootResolution,
   type BriefSurfaceInput,
+  type StructureUnavailableReason,
 } from './service-shared.ts';
 
 export type { BriefSurfaceInput };
@@ -85,10 +87,12 @@ export async function brief(
 ): Promise<Record<string, unknown>> {
   let projectRoot: string;
   let projectScan: ResolvedProjectScan | undefined;
+  let structureUnavailable: StructureUnavailableReason | undefined;
   try {
     const context = await traceAsync('project-context-scan', internal.phaseTrace, () => existingProjectContext(root));
     projectRoot = context.root;
     projectScan = context.scan;
+    structureUnavailable = context.structureUnavailable;
   } catch (nativeError) {
     // Native Ledger/Graph need a Node/Git root. A read-only Connect connection
     // may still answer; never create Graph/Ledger or scan other directories.
@@ -175,9 +179,16 @@ export async function brief(
   }
   // A standalone budget opts into memory context unless micro_protocol owns it.
   const includeMemoryContext = input.include_memory_context === true || (input.context_budget !== undefined && input.micro_protocol !== true);
-  const scan = input.scan === undefined ? projectScan : await traceAsync('explicit-graph-scan', internal.phaseTrace, () => resolveGraphScan(projectRoot, input.scan));
-  const Store = await loadGraphStore();
-  const graphOpening = traceAsync('graph-open', internal.phaseTrace, () => Store.open(projectRoot, scan !== undefined ? { scan } : {}));
+  const graphDisabled = input.scan === undefined && structureUnavailable !== undefined;
+  const scan = input.scan !== undefined
+    ? await traceAsync('explicit-graph-scan', internal.phaseTrace, () => resolveGraphScan(projectRoot, input.scan))
+    : projectScan;
+  const graphOpening = graphDisabled
+    ? Promise.resolve<GraphStore | undefined>(undefined)
+    : traceAsync('graph-open', internal.phaseTrace, async () => {
+        const Store = await loadGraphStore();
+        return Store.open(projectRoot, scan !== undefined ? { scan } : {});
+      });
   const touchedReading = traceAsync('git-touched', internal.phaseTrace, () => gitTouchedFiles(projectRoot));
   const connectionReading = traceAsync('connect-brief-verification', internal.phaseTrace, () => readConnectionBriefStatus(projectRoot, internal.connectionPhaseTrace));
   // Attach handlers now (allSettled takes no callbacks) so a background
@@ -192,7 +203,7 @@ export async function brief(
   catch (error) {
     await backgroundReadings;
     const graphResult = (await Promise.allSettled([graphOpening]))[0];
-    if (graphResult?.status === 'fulfilled') graphResult.value.close();
+    if (graphResult?.status === 'fulfilled' && graphResult.value !== undefined) graphResult.value.close();
     // A locked derived view means recovery is unknown, never an empty task list.
     // Do not read unlocked views, fall back to old PM tasks, or freeze a manifest.
     if (!(error instanceof FileLockTimeoutError) || resolve(error.path) !== join(projectRoot, '.ano', 'cache', '.views.lock')) throw error;
@@ -215,15 +226,51 @@ export async function brief(
   try {
     graph = await graphOpening;
     const touched = await touchedReading;
-    // ADR-009 §8.3: brief reuses a valid graph cache instead of rebuilding the
-    // whole tree; a stale/invalid cache is rebuilt once under the shared budget.
-    const outcome = await traceAsync('graph-ensure-fresh', internal.phaseTrace, () => graph!.ensureFresh());
-    const { freshness, snapshot, symbolSource } = traceSync('graph-facts-and-anchor-index', internal.phaseTrace, () => ({
-      freshness: graph!.freshness(),
-      snapshot: graph!.briefFacts(),
-      symbolSource: graph!.briefSymbolSource(),
-    }));
-    const graphFiles = snapshot.fileCount;
+    let graphField: Record<string, unknown>;
+    let anchorSource = anchorSourceFromFileSystem(projectRoot, [], 'unknown');
+    let structureProjection: MemoryBriefStructure = { graphRevision: null, exploredFiles: [], staleFiles: [], fileQueries: 0, lastRevision: null };
+    if (graph !== undefined) {
+      // ADR-009 §8.3: brief reuses a valid graph cache instead of rebuilding the
+      // whole tree; a stale/invalid cache is rebuilt once under the shared budget.
+      const outcome = await traceAsync('graph-ensure-fresh', internal.phaseTrace, () => graph!.ensureFresh());
+      const { freshness, snapshot, symbolSource } = traceSync('graph-facts-and-anchor-index', internal.phaseTrace, () => ({
+        freshness: graph!.freshness(),
+        snapshot: graph!.briefFacts(),
+        symbolSource: graph!.briefSymbolSource(),
+      }));
+      const graphFiles = snapshot.fileCount;
+      anchorSource = anchorSourceFromLookup(projectRoot, symbolSource, freshness.status);
+      structureProjection = readStructureProjection(ledger, snapshot.revision);
+      graphField = {
+        freshness,
+        revision: graph.revision || null,
+        files: graphFiles,
+        symbols: snapshot.symbolCount,
+        status: graphStatusOf(outcome.status, graphFiles),
+        cache: outcome.cache,
+        stale: outcome.stale,
+        partial: outcome.partial,
+        ...(outcome.completed !== undefined ? { elapsedMs: outcome.completed.elapsedMs } : {}),
+        ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
+        rootResolution: scan?.rootResolution ?? graphRootResolution(undefined, projectRoot),
+      };
+    } else {
+      const unavailable = structureUnavailable!;
+      graphField = {
+        available: false,
+        status: 'unavailable',
+        reason: unavailable.reason,
+        detail: unavailable.detail,
+        freshness: null,
+        revision: null,
+        files: null,
+        symbols: null,
+        cache: 'none',
+        stale: false,
+        partial: false,
+        rootResolution: unavailableGraphRootResolution(root, projectRoot),
+      };
+    }
     const notes = traceSync('ledger-notes-read', internal.phaseTrace, () => ledger.listNotes());
     const briefNotes = traceSync('note-payload-projection', internal.phaseTrace, () => notes.map((note) => ({
       id: note.id, kind: note.kind as 'decision' | 'pitfall' | 'memory' | 'session_summary',
@@ -245,17 +292,37 @@ export async function brief(
     // persistence and Gate acceptance semantics are untouched.
     const briefTasks = taskPage.tasks;
     const memoryAndContinuity = traceSync('memory-and-session-projection', internal.phaseTrace, () => {
-      const memory = buildMemoryBrief({
+      const builtMemory = buildMemoryBrief({
         notes: briefNotes,
-        anchorSource: anchorSourceFromLookup(projectRoot, symbolSource, freshness.status),
+        anchorSource,
         touchedFiles: touched,
-        structure: readStructureProjection(ledger, snapshot.revision),
+        structure: structureProjection,
         limits: { maxNotes: BRIEF_MAX_NOTES_PER_LIST, maxNoteChars: BRIEF_SERVICE_MAX_NOTE_CHARS },
       });
+      const memory = graph !== undefined
+        ? builtMemory
+        : {
+            ...builtMemory,
+            structure: {
+              ...builtMemory.structure,
+              available: false,
+              status: 'unavailable',
+              reason: structureUnavailable!.reason,
+              detail: structureUnavailable!.detail,
+            },
+            unexploredChanges: {
+              ...builtMemory.unexploredChanges,
+              available: false,
+              reason: structureUnavailable!.reason,
+              warning: null,
+            },
+            limitations: [...builtMemory.limitations, structureUnavailable!.detail],
+          };
       return { memory, lastSessions: buildSessionContinuity(briefNotes, nativeTasks) };
     });
     const { memory, lastSessions } = memoryAndContinuity;
     const limitations = ['track supports task/create/update/cancel/reopen and connection lifecycle incl. migrate plan/apply/reconcile', 'recall reads only explicitly imported synthetic fixtures', 'MCP cannot approve releases or attestations', 'audit findings are local and hash-only; audit ledger events are not wired'];
+    if (graph === undefined && structureUnavailable !== undefined) limitations.push(structureUnavailable.detail);
     // ADR-006 §5: the takeover projection is an optional additive field. Ordinary
     // projects keep the exact legacy shape; a corrupt policy is reported, never hidden.
     const takeoverField = takeoverSurfaceField(projectRoot);
@@ -273,19 +340,7 @@ export async function brief(
       tasks: briefTasks, touched,
       memory,
       last_sessions: lastSessions,
-      graph: {
-        freshness,
-        revision: graph.revision || null,
-        files: graphFiles,
-        symbols: snapshot.symbolCount,
-        status: graphStatusOf(outcome.status, graphFiles),
-        cache: outcome.cache,
-        stale: outcome.stale,
-        partial: outcome.partial,
-        ...(outcome.completed !== undefined ? { elapsedMs: outcome.completed.elapsedMs } : {}),
-        ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
-        rootResolution: scan?.rootResolution ?? graphRootResolution(undefined, projectRoot),
-      },
+      graph: graphField,
       connected,
       limitations,
       ...(takeoverField ?? {}),
@@ -353,8 +408,29 @@ export async function briefCompact(
 }
 
 export async function explore(root: string, query: string, budget = 100, scanInput?: ProjectScanOptions): Promise<Record<string, unknown>> {
-  const projectRoot = await existingProjectRoot(root);
-  const scan = await resolveGraphScan(projectRoot, scanInput);
+  const context = await existingProjectContext(root);
+  const projectRoot = context.root;
+  if (scanInput === undefined && context.structureUnavailable !== undefined) {
+    return {
+      query,
+      available: false,
+      status: 'unavailable',
+      reason: context.structureUnavailable.reason,
+      detail: context.structureUnavailable.detail,
+      total: null,
+      symbols: null,
+      impact: null,
+      graphRevision: null,
+      freshness: null,
+      caveats: null,
+      truncated: false,
+      cache: 'none',
+      stale: false,
+      partial: false,
+      rootResolution: unavailableGraphRootResolution(root, projectRoot),
+    };
+  }
+  const scan = scanInput === undefined ? context.scan : await resolveGraphScan(projectRoot, scanInput);
   const Store = await loadGraphStore();
   const graph = await Store.open(projectRoot, scan !== undefined ? { scan } : {});
   try {
