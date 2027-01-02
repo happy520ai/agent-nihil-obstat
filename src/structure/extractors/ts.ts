@@ -171,8 +171,68 @@ const declarationTypes = new Set(['interface_declaration', 'type_alias_declarati
 const typeDeclarations = new Set(['interface_declaration', 'type_alias_declaration']);
 let initialized: Promise<void> | undefined;
 
-function children(node: Node): Node[] { return node.namedChildren.filter((item): item is Node => item !== null); }
-function child(node: Node, type: string): Node | undefined { return children(node).find((item) => item.type === type); }
+const EMPTY_NODES: readonly Node[] = Object.freeze([]);
+/**
+ * Leaf token types in tree-sitter-typescript / javascript that never carry
+ * named children. Checking this set after reading `nodeType(node)` avoids a
+ * WASM `ts_node_named_children_wasm` round-trip for roughly half of all AST nodes.
+ */
+const LEAF_NODE_TYPES = new Set([
+  'identifier',
+  'property_identifier',
+  'type_identifier',
+  'shorthand_property_identifier',
+  'shorthand_property_identifier_pattern',
+  'private_property_identifier',
+  'statement_identifier',
+  'string_fragment',
+  'number',
+  'comment',
+  'true',
+  'false',
+  'null',
+  'undefined',
+  'this',
+  'super',
+  'predefined_type',
+  'escape_sequence',
+  'regex_pattern',
+  'regex_flags',
+]);
+
+let activeChildrenCache: Map<number, readonly Node[]> | undefined;
+let activeTypeCache: Map<number, string> | undefined;
+
+function nodeType(node: Node): string {
+  if (activeTypeCache !== undefined) {
+    const cached = activeTypeCache.get(node.id);
+    if (cached !== undefined) return cached;
+    const type = node.type;
+    activeTypeCache.set(node.id, type);
+    return type;
+  }
+  return node.type;
+}
+
+function children(node: Node): readonly Node[] {
+  if (activeChildrenCache !== undefined) {
+    const cached = activeChildrenCache.get(node.id);
+    if (cached !== undefined) return cached;
+  }
+  if (LEAF_NODE_TYPES.has(nodeType(node))) {
+    activeChildrenCache?.set(node.id, EMPTY_NODES);
+    return EMPTY_NODES;
+  }
+  const raw = node.namedChildren;
+  let hasNull = false;
+  for (let index = 0; index < raw.length; index += 1) {
+    if (raw[index] === null) { hasNull = true; break; }
+  }
+  const result: readonly Node[] = hasNull ? raw.filter((item): item is Node => item !== null) : (raw as Node[]);
+  activeChildrenCache?.set(node.id, result);
+  return result;
+}
+function child(node: Node, type: string): Node | undefined { return children(node).find((item) => nodeType(item) === type); }
 function hasToken(node: Node, type: string): boolean {
   for (let index = 0; index < node.childCount; index += 1) if (node.child(index)?.type === type) return true;
   return false;
@@ -182,110 +242,19 @@ function literal(node: Node | null | undefined): string | undefined {
   return child(node, 'string_fragment')?.text ?? node.text.slice(1, -1);
 }
 
-function callFunctionName(node: Node): string | undefined {
-  const fn = node.childForFieldName('function') ?? child(node, 'function');
-  if (fn?.type === 'identifier') return fn.text;
-  if (fn?.type === 'member_expression') {
+function callFunctionNameFromCallee(fn: Node | null | undefined): string | undefined {
+  if (!fn) return undefined;
+  const fnType = nodeType(fn);
+  if (fnType === 'identifier') return fn.text;
+  if (fnType === 'member_expression') {
     const property = fn.childForFieldName('property') ?? child(fn, 'property');
-    return property?.type === 'property_identifier' ? property.text : undefined;
+    return property && nodeType(property) === 'property_identifier' ? property.text : undefined;
   }
   return undefined;
 }
 
-/**
- * Only assertion-style calls count as an asset verification. The name must
- * start with `assert`, so a same-named helper that never checks anything
- * cannot manufacture coverage for a file.
- */
-function assetReadPath(node: Node): string | undefined {
-  const fn = callFunctionName(node);
-  if (fn === undefined || !/^assert[A-Z]/.test(fn)) return undefined;
-  const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
-  const values = args ? children(args) : [];
-  return literal(values[0]);
-}
-
-function assetReadHash(node: Node): string | undefined {
-  const fn = callFunctionName(node);
-  if (fn === undefined || !/^assert[A-Z]/.test(fn)) return undefined;
-  const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
-  const values = args ? children(args) : [];
-  const hash = literal(values[1]);
-  return hash !== undefined && /^[a-f0-9]{64}$/u.test(hash) ? hash : undefined;
-}
-
-/**
- * Recognizes a manifest-driven asset assertion:
- * `assertAssetSha256Manifest('<project-relative manifest.json>')`.
- *
- * The manifest lists the assets and their expected digests, so one call can
- * cover many artifacts. The manifest itself is expanded by the graph builder,
- * which reads it from the project and keeps only entries whose path and
- * digest are literal and whose file really exists.
- */
-function assetManifestPath(node: Node): string | undefined {
-  const fn = callFunctionName(node);
-  if (fn !== 'assertAssetSha256Manifest') return undefined;
-  const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
-  const values = args ? children(args) : [];
-  return literal(values[0]);
-}
-
-function isTestRegistration(node: Node): boolean {
-  const name = callFunctionName(node);
-  return name === 'test' || name === 'it';
-}
-
-function collectAssetReads(root: Node, file: string, ctx: NestedContext): { reads: ParsedAssetRead[]; manifests: ParsedAssetManifestRead[] } {
-  if (!/(^|\/)tests?\//u.test(file)) return { reads: [], manifests: [] };
-  const reads: ParsedAssetRead[] = [];
-  const manifests: ParsedAssetManifestRead[] = [];
-  const seen = new Set<string>();
-  let budget = MAX_ASSET_READ_NODES;
-
-  const collect = (node: Node): void => {
-    if (budget <= 0) {
-      recordGap(ctx, node.startPosition.row + 1, 'depth-limit', budgetReason('asset read walk node budget exhausted'));
-      return;
-    }
-    budget -= 1;
-    if (node.type === 'call_expression') {
-      const manifest = assetManifestPath(node);
-      if (manifest !== undefined) {
-        const key = `manifest\0${manifest}`;
-        if (!seen.has(key)) { seen.add(key); manifests.push({ manifest, line: node.startPosition.row + 1 }); }
-      } else {
-        const path = assetReadPath(node);
-        const hash = assetReadHash(node);
-        if (path !== undefined && hash !== undefined) {
-          const key = `read\0${path}\0${hash}`;
-          if (!seen.has(key)) { seen.add(key); reads.push({ path, sha256: hash, line: node.startPosition.row + 1 }); }
-        }
-      }
-    }
-    for (const childNode of children(node)) collect(childNode);
-  };
-
-  // Only assertions inside a registered test body count: a helper that is
-  // never called must not be able to claim coverage for a file.
-  const walk = (node: Node, depth: number): void => {
-    if (depth > MAX_AST_WALK_DEPTH) {
-      recordAstBudgetGap(ctx, node, `AST walk deeper than ${MAX_AST_WALK_DEPTH}`);
-      return;
-    }
-    if (node.type === 'call_expression' && isTestRegistration(node)) {
-      const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
-      const callback = args ? children(args)[1] : undefined;
-      const body = callback === undefined ? undefined : callback.childForFieldName('body') ?? child(callback, 'statement_block');
-      if (body !== undefined) collect(body);
-    }
-    for (const childNode of children(node)) walk(childNode, depth + 1);
-  };
-  walk(root, 0);
-  return {
-    reads: reads.sort((a, b) => a.line - b.line || a.path.localeCompare(b.path)),
-    manifests: manifests.sort((a, b) => a.line - b.line || a.manifest.localeCompare(b.manifest)),
-  };
+function callFunctionName(node: Node): string | undefined {
+  return callFunctionNameFromCallee(node.childForFieldName('function') ?? child(node, 'function'));
 }
 function grammarFor(file: string): string | undefined {
   const extension = SUPPORTED_EXTENSIONS.find((candidate) => file.toLowerCase().endsWith(candidate));
@@ -382,15 +351,6 @@ function importClause(node: Node, statementTypeOnly: boolean): Pick<ParsedImport
   }
   return { importedNames, localNames, typeOnlyNames, namespace };
 }
-function* calls(node: Node, ctx: NestedContext, depth = 0): Generator<Node> {
-  if (depth > MAX_AST_WALK_DEPTH) {
-    recordAstBudgetGap(ctx, node, `AST walk deeper than ${MAX_AST_WALK_DEPTH}`);
-    return;
-  }
-  if (node.type === 'call_expression') yield node;
-  for (const item of children(node)) yield* calls(item, ctx, depth + 1);
-}
-
 // ============================================================================
 // IIFE / nested-scope extraction (ADR-010 §7.2)
 //
@@ -404,18 +364,15 @@ function* calls(node: Node, ctx: NestedContext, depth = 0): Generator<Node> {
 const MAX_SCOPE_DEPTH = 16;
 const MAX_SCOPE_NODES = 200_000;
 /**
- * Bound for whole-AST recursive walkers (`analyzeAst`, `collectBlindSpots`,
- * `collectIifeScopes`, `calls`). Tree-sitter itself is native, but one JS frame
- * per AST level still overflows the stack on adversarial chains/objects before
- * any node budget can fire. 1000 levels is far above realistic source nesting
- * and comfortably inside the JS stack ceiling, so legitimate files keep full
- * fidelity while pathological shapes stop with an explicit budget gap.
+ * Bound for the whole-AST walker (`walkAstWithCursor`). Tree-sitter itself is
+ * native, but unbounded descent on adversarial chains/objects must still stop
+ * with an explicit budget gap at 1000 levels.
  */
 const MAX_AST_WALK_DEPTH = 1000;
 
 function unwrapParentheses(node: Node | null | undefined): Node | undefined {
   let current = node;
-  while (current?.type === 'parenthesized_expression') {
+  while (current !== null && current !== undefined && nodeType(current) === 'parenthesized_expression') {
     const inner = children(current)[0];
     if (!inner) return current;
     current = inner;
@@ -424,9 +381,11 @@ function unwrapParentheses(node: Node | null | undefined): Node | undefined {
 }
 
 function isFunctionExpression(node: Node | null | undefined): boolean {
-  return node?.type === 'function_expression'
-    || node?.type === 'generator_function'
-    || node?.type === 'arrow_function';
+  if (node === null || node === undefined) return false;
+  const type = nodeType(node);
+  return type === 'function_expression'
+    || type === 'generator_function'
+    || type === 'arrow_function';
 }
 
 function functionBody(node: Node | null | undefined): Node | undefined {
@@ -436,7 +395,9 @@ function functionBody(node: Node | null | undefined): Node | undefined {
 
 /** Body of an immediately-invoked function expression, if `node` is one. */
 function iifeBodyOf(node: Node | null | undefined): Node | undefined {
-  if (node?.type !== 'call_expression' && node?.type !== 'new_expression') return undefined;
+  if (node === null || node === undefined) return undefined;
+  const type = nodeType(node);
+  if (type !== 'call_expression' && type !== 'new_expression') return undefined;
   const calleeField = node.childForFieldName('function') ?? node.childForFieldName('constructor');
   const callee = unwrapParentheses(calleeField);
   return isFunctionExpression(callee) ? functionBody(callee) : undefined;
@@ -444,33 +405,11 @@ function iifeBodyOf(node: Node | null | undefined): Node | undefined {
 
 interface IifeScope { body: Node; prefix: string }
 
-/**
- * Pre-order collection gives every IIFE a stable, source-ordered scope name:
- * `<file>#<iife>` for the first, `<file>#<iife2>`, `<file>#<iife3>`, ... after.
- * The same source always yields the same names, independent of map ordering.
- */
-function collectIifeScopes(root: Node, file: string, ctx: NestedContext): IifeScope[] {
-  const scopes: IifeScope[] = [];
-  const visit = (node: Node, depth: number): void => {
-    if (depth > MAX_AST_WALK_DEPTH) {
-      recordAstBudgetGap(ctx, node, `AST walk deeper than ${MAX_AST_WALK_DEPTH}`);
-      return;
-    }
-    const body = iifeBodyOf(node);
-    if (body !== undefined) {
-      const index = scopes.length + 1;
-      scopes.push({ body, prefix: `${file}#${index === 1 ? '<iife>' : `<iife${index}>`}` });
-    }
-    for (const item of children(node)) visit(item, depth + 1);
-  };
-  visit(root, 0);
-  return scopes;
-}
-
 interface NestedContext {
   definitions: Map<string, LocalDefinition>;
   members: LocalMember[];
   gaps: ScopeSemanticGap[];
+  gapKeys: Set<string>;
   nodes: number;
   limitReached: boolean;
   localDefinitions: number;
@@ -498,7 +437,9 @@ function addNestedMember(ctx: NestedContext, name: string, qualifiedName: string
 
 function recordGap(ctx: NestedContext, line: number, pattern: ScopeGapPattern, reason: string): void {
   if (ctx.gaps.length >= 1000) return;
-  if (ctx.gaps.some((gap) => gap.line === line && gap.pattern === pattern)) return;
+  const key = `${line}\0${pattern}`;
+  if (ctx.gapKeys.has(key)) return;
+  ctx.gapKeys.add(key);
   ctx.gaps.push({ line, pattern, reason });
 }
 
@@ -854,12 +795,13 @@ function collectPathConstants(root: Node, file: string, ctx: NestedContext): Map
       return;
     }
     budget -= 1;
-    if (node.type === 'lexical_declaration' || node.type === 'variable_declaration') {
+    const type = nodeType(node);
+    if (type === 'lexical_declaration' || type === 'variable_declaration') {
       for (const declarator of children(node)) {
-        if (declarator.type !== 'variable_declarator') continue;
+        if (nodeType(declarator) !== 'variable_declarator') continue;
         const name = declarator.childForFieldName('name');
         const value = declarator.childForFieldName('value');
-        if (name?.type !== 'identifier' || value === undefined) continue;
+        if (name === null || nodeType(name) !== 'identifier' || value === null || value === undefined) continue;
         const resolved = literalPathExpression(value, constants, dir);
         if (resolved !== undefined) constants.set(name.text, resolved);
       }
@@ -902,89 +844,12 @@ function dynamicPattern(base: 'dynamic-import' | 'require', verdict: SpecifierCl
   return verdict.tier === 'unknown' ? 'computed-require' : base;
 }
 
-/** Depth-unbounded pre-order walk collecting located blind-spot evidence. */
-function collectBlindSpots(root: Node, file: string, ctx: NestedContext): ParsedBlindSpot[] {
-  const spots: ParsedBlindSpot[] = [];
-  const seen = new Set<string>();
-  let budget = MAX_BLIND_SPOT_NODES;
-  const push = (spot: ParsedBlindSpot): void => {
-    if (spots.length >= MAX_BLIND_SPOTS) return;
-    const key = `${spot.line}\0${spot.kind}\0${spot.pattern}\0${spot.target ?? ''}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    spots.push(spot);
-  };
-  const lineOf = (node: Node): number => node.startPosition.row + 1;
-  const visit = (node: Node, depth: number): void => {
-    if (depth > MAX_AST_WALK_DEPTH) {
-      recordAstBudgetGap(ctx, node, `AST walk deeper than ${MAX_AST_WALK_DEPTH}`);
-      return;
-    }
-    if (budget <= 0) {
-      recordGap(ctx, node.startPosition.row + 1, 'depth-limit', budgetReason('AST walk node budget exhausted'));
-      return;
-    }
-    budget -= 1;
-    if (node.type === 'call_expression') {
-      const fn = node.childForFieldName('function');
-      const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
-      const first = args ? children(args)[0] : undefined;
-      const line = lineOf(node);
-      if (fn?.type === 'import') {
-        const verdict = classifyDynamicArgument(first);
-        push({
-          kind: 'dynamic-load', tier: verdict.tier, line,
-          pattern: dynamicPattern('dynamic-import', verdict),
-          reason: `import(): ${verdict.reason}`,
-          ...(verdict.target !== undefined ? { target: verdict.target } : {}),
-        });
-      } else if (fn?.type === 'identifier' && fn.text === 'require') {
-        const verdict = classifyDynamicArgument(first);
-        push({
-          kind: 'dynamic-load', tier: verdict.tier, line,
-          pattern: dynamicPattern('require', verdict),
-          reason: `require(): ${verdict.reason}`,
-          ...(verdict.target !== undefined ? { target: verdict.target } : {}),
-        });
-      } else if (fn?.type === 'identifier' && fn.text === 'eval') {
-        push({ kind: 'eval', tier: 'unknown', line, pattern: 'eval', reason: 'eval() executes a computed program string' });
-      } else if (fn?.type === 'identifier' && fn.text === 'Function') {
-        push({ kind: 'reflection', tier: 'unknown', line, pattern: 'reflection', reason: 'Function() builds executable code from a computed string' });
-      } else if (fn?.type === 'subscript_expression') {
-        push({ kind: 'reflection', tier: 'unknown', line, pattern: 'computed-member', reason: 'call through a computed member cannot be resolved statically' });
-      } else if (fn?.type === 'member_expression') {
-        const object = fn.childForFieldName('object');
-        const property = fn.childForFieldName('property');
-        const method = property?.type === 'property_identifier' ? property.text : undefined;
-        const receiver = object?.type === 'identifier' ? object.text : undefined;
-        if (receiver === 'Reflect' && method !== undefined) {
-          push({ kind: 'reflection', tier: 'unknown', line, pattern: 'reflection', reason: `Reflect.${method} dispatches on runtime keys` });
-        } else if ((method === 'readdirSync' || method === 'readdir') && (receiver === undefined || REGISTRY_RECEIVERS.has(receiver))) {
-          push({
-            kind: 'registry-scan', tier: 'unknown', line, pattern: 'registry-scan',
-            reason: 'directory scan can register modules at runtime',
-            ...(first !== undefined ? { target: first.text.slice(0, 160) } : {}),
-          });
-        }
-      } else if (fn?.type === 'identifier' && (fn.text === 'readdirSync' || fn.text === 'readdir')) {
-        push({
-          kind: 'registry-scan', tier: 'unknown', line, pattern: 'registry-scan',
-          reason: 'directory scan can register modules at runtime',
-          ...(first !== undefined ? { target: first.text.slice(0, 160) } : {}),
-        });
-      }
-    } else if (node.type === 'new_expression') {
-      const constructor = node.childForFieldName('constructor') ?? children(node)[0];
-      if (constructor?.type === 'identifier' && constructor.text === 'Function') {
-        push({ kind: 'reflection', tier: 'unknown', line: lineOf(node), pattern: 'reflection', reason: 'new Function() builds executable code from a computed string' });
-      }
-    }
-    for (const item of children(node)) visit(item, depth + 1);
-  };
-  visit(root, 0);
-  return spots.sort((left, right) => left.line - right.line
-    || left.kind.localeCompare(right.kind)
-    || left.pattern.localeCompare(right.pattern));
+interface AstWalkResult {
+  readonly dynamicCalls: Array<{ readonly call: Node; readonly fnType: 'import' | 'identifier' }>;
+  readonly iifeCount: number;
+  readonly blindSpots: ParsedBlindSpot[];
+  readonly assetReads: ParsedAssetRead[];
+  readonly assetManifests: ParsedAssetManifestRead[];
 }
 
 /** Caveats-shaped evidence aggregated from parsed files (consumed by analysis). */
@@ -1200,7 +1065,7 @@ function extractObjectMembers(ctx: CommonjsContext, objectNode: Node, baseQualif
 function extractCommonjsExports(ctx: CommonjsContext, root: Node, gapCtx: NestedContext): void {
   const visit = (node: Node, depth: number): void => {
     if (depth > MAX_SCOPE_DEPTH) return;
-    if (node.type === 'expression_statement') {
+    if (nodeType(node) === 'expression_statement') {
       processCommonjsExpression(ctx, node, gapCtx);
       // Keep descending: an IIFE body is an expression statement whose function
       // body may contain real `module.exports` assignments.
@@ -1298,164 +1163,397 @@ function withName(scope: CallScope, name: string): CallScope {
   return { ...scope, callerQualifiedName: scopeName(scope, name) };
 }
 
-function callFromExpression(node: Node, scope: CallScope): LocalCall | undefined {
-  const fn = node.childForFieldName('function');
-  if (!fn) return undefined;
-  const base = {
-    ...(scope.callerQualifiedName !== undefined ? { callerQualifiedName: scope.callerQualifiedName } : {}),
-    ...(scope.callerClassName !== undefined ? { callerClassName: scope.callerClassName } : {}),
-    line: node.startPosition.row + 1,
-  };
-  if (fn.type === 'identifier') {
-    // Dynamic import()/require() are L0 file-level loads, not L2 call edges.
-    if (fn.text === 'import' || fn.text === 'require') return undefined;
-    return { kind: 'name', callee: fn.text, ...base };
-  }
-  if (fn.type !== 'member_expression') return undefined;
-  const object = fn.childForFieldName('object');
-  const property = fn.childForFieldName('property');
-  if (!object || !property) return undefined;
-  if (property.type !== 'property_identifier' && property.type !== 'identifier') return undefined;
-  return { kind: 'member', callee: property.text, receiver: object.text, ...base };
-}
-
-function newFromExpression(node: Node, scope: CallScope): LocalCall | undefined {
-  const constructor = node.childForFieldName('constructor') ?? children(node)[0];
+function newFromExpression(node: Node, scope: CallScope, preloadedConstructor?: Node | null): LocalCall | undefined {
+  const constructor = preloadedConstructor === undefined
+    ? (node.childForFieldName('constructor') ?? children(node)[0])
+    : preloadedConstructor;
   if (!constructor) return undefined;
+  const ctorType = nodeType(constructor);
   const base = {
     ...(scope.callerQualifiedName !== undefined ? { callerQualifiedName: scope.callerQualifiedName } : {}),
     ...(scope.callerClassName !== undefined ? { callerClassName: scope.callerClassName } : {}),
     line: node.startPosition.row + 1,
   };
-  if (constructor.type === 'identifier') return { kind: 'new', callee: constructor.text, ...base };
-  if (constructor.type !== 'member_expression') return undefined;
+  if (ctorType === 'identifier') return { kind: 'new', callee: constructor.text, ...base };
+  if (ctorType !== 'member_expression') return undefined;
   const object = constructor.childForFieldName('object');
   const property = constructor.childForFieldName('property');
   if (!object || !property) return undefined;
-  if (property.type !== 'property_identifier' && property.type !== 'identifier') return undefined;
+  const propType = nodeType(property);
+  if (propType !== 'property_identifier' && propType !== 'identifier') return undefined;
   return { kind: 'new', callee: property.text, receiver: object.text, ...base };
 }
 
-interface AstState {
-  members: LocalMember[];
-  callSites: LocalCall[];
-  instances: LocalInstance[];
-  /**
-   * IIFE body start index -> stable scope prefix, so calls tie to scoped
-   * symbols. Tree-sitter `Node` wrappers are not identity-stable, hence the
-   * primitive key.
-   */
-  iifePrefixes: Map<number, string>;
-}
-
-function analyzeMethod(node: Node, scope: CallScope, state: AstState, ctx: NestedContext, depth: number): void {
-  const name = declarationName(node);
-  const qualifiedName = name === undefined
-    ? scope.callerQualifiedName
-    : scope.callerClassName !== undefined ? `${scope.callerClassName}.${name}` : name;
-  const inner: CallScope = {
-    ...scope,
-    ...(qualifiedName !== undefined ? { callerQualifiedName: qualifiedName } : {}),
-  };
-  // Inside an IIFE the object-literal member was already registered with its
-  // scope-qualified name; never also emit an unscoped duplicate that would look
-  // like a module-level symbol.
-  if (name !== undefined && qualifiedName !== undefined && !(scope.prefix !== undefined && scope.callerClassName === undefined)) {
-    state.members.push({ name, qualifiedName, kind: 'value', startLine: node.startPosition.row + 1 });
-  }
-  for (const child of children(node)) analyzeAst(child, inner, state, ctx, depth + 1);
-}
-
 /**
- * Walks the file once to collect L2 call sites, class members and local
- * `new Class()` bindings. Caller scopes are qualified (`Class.method`,
- * `<file>#<iife>.outer.inner`) so call edges can be tied to stable symbol ids.
- * The walk is depth-bounded (`MAX_AST_WALK_DEPTH`): adversarial chains/objects
- * stop with an explicit budget gap instead of overflowing the JS stack.
+ * Single-pass TreeCursor walker that collects L2 call sites, class/field
+ * members, `new Class()` instances, dynamic import/require calls, IIFE scopes,
+ * blind spots, and test-file asset reads without allocating JS `Node` wrappers
+ * for the ~91% of AST nodes that are not structurally relevant.
  */
-function analyzeAst(node: Node, scope: CallScope, state: AstState, ctx: NestedContext, depth: number): void {
-  if (depth > MAX_AST_WALK_DEPTH) {
-    recordAstBudgetGap(ctx, node, `AST walk deeper than ${MAX_AST_WALK_DEPTH}`);
-    return;
-  }
-  if (node.type === 'class_declaration' || node.type === 'class') {
-    const name = declarationName(node);
-    const classQualified = name !== undefined ? scopeName(scope, name) : undefined;
-    const classScope: CallScope = classQualified !== undefined
-      ? { ...scope, ...(classQualified !== undefined ? { callerQualifiedName: classQualified, callerClassName: classQualified } : {}) }
-      : scope;
-    for (const child of children(node)) {
-      if (child.type === 'class_body') {
-        for (const member of children(child)) analyzeAst(member, classScope, state, ctx, depth + 1);
-      } else analyzeAst(child, scope, state, ctx, depth + 1);
-    }
-    return;
-  }
-  if (node.type === 'method_definition') {
-    analyzeMethod(node, scope, state, ctx, depth);
-    return;
-  }
-  if (node.type === 'public_field_definition' || node.type === 'field_definition') {
-    const name = declarationName(node);
-    const value = node.childForFieldName('value') ?? children(node).find((item) => item.type === 'arrow_function' || item.type === 'function_expression' || item.type === 'generator_function');
-    if (name !== undefined && value && (value.type === 'arrow_function' || value.type === 'function_expression' || value.type === 'generator_function')) {
-      const qualifiedName = scopeName(scope, name);
-      state.members.push({ name, qualifiedName, kind: 'value', startLine: node.startPosition.row + 1 });
-      analyzeAst(value, { ...scope, callerQualifiedName: qualifiedName }, state, ctx, depth + 1);
+function walkAstWithCursor(
+  tree: ReturnType<Parser['parse']> & object,
+  file: string,
+  members: LocalMember[],
+  callSites: LocalCall[],
+  instances: LocalInstance[],
+  ctx: NestedContext,
+): AstWalkResult {
+  const dynamicCalls: Array<{ readonly call: Node; readonly fnType: 'import' | 'identifier' }> = [];
+  let iifeCount = 0;
+  const spots: ParsedBlindSpot[] = [];
+  const seenSpots = new Set<string>();
+  const reads: ParsedAssetRead[] = [];
+  const manifests: ParsedAssetManifestRead[] = [];
+  const seenAssets = new Set<string>();
+  const isTestFile = /(^|\/)tests?\//u.test(file);
+
+  let blindSpotBudget = MAX_BLIND_SPOT_NODES;
+  let assetBudget = MAX_ASSET_READ_NODES;
+
+  const pushSpot = (spot: ParsedBlindSpot): void => {
+    if (spots.length >= MAX_BLIND_SPOTS) return;
+    const key = `${spot.line}\0${spot.kind}\0${spot.pattern}\0${spot.target ?? ''}`;
+    if (seenSpots.has(key)) return;
+    seenSpots.add(key);
+    spots.push(spot);
+  };
+
+  const collectAssetBody = (node: Node): void => {
+    if (assetBudget <= 0) {
+      recordGap(ctx, node.startPosition.row + 1, 'depth-limit', budgetReason('asset read walk node budget exhausted'));
       return;
     }
-    for (const child of children(node)) analyzeAst(child, scope, state, ctx, depth + 1);
-    return;
-  }
-  if (node.type === 'function_declaration' || node.type === 'generator_function_declaration' || node.type === 'function_expression') {
-    const name = declarationName(node);
-    const inner = name !== undefined ? withName(scope, name) : scope;
-    for (const child of children(node)) analyzeAst(child, inner, state, ctx, depth + 1);
-    return;
-  }
-  if (node.type === 'variable_declarator') {
-    const name = simpleBindingName(node.childForFieldName('name'));
-    const value = node.childForFieldName('value') ?? children(node)[1];
-    if (name !== undefined && value && (value.type === 'arrow_function' || value.type === 'function_expression' || value.type === 'generator_function')) {
-      analyzeAst(value, withName(scope, name), state, ctx, depth + 1);
-      return;
-    }
-    if (name !== undefined && value?.type === 'new_expression') {
-      const constructed = newFromExpression(value, scope);
-      if (constructed) {
-        state.instances.push({ name, className: constructed.receiver ? `${constructed.receiver}.${constructed.callee}` : constructed.callee, line: constructed.line });
+    assetBudget -= 1;
+    if (nodeType(node) === 'call_expression') {
+      const fn = node.childForFieldName('function') ?? child(node, 'function');
+      const fnName = callFunctionNameFromCallee(fn);
+      if (fnName === 'assertAssetSha256Manifest') {
+        const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
+        const manifest = literal(args ? children(args)[0] : undefined);
+        if (manifest !== undefined) {
+          const key = `manifest\0${manifest}`;
+          if (!seenAssets.has(key)) { seenAssets.add(key); manifests.push({ manifest, line: node.startPosition.row + 1 }); }
+        }
+      } else if (fnName !== undefined && /^assert[A-Z]/.test(fnName)) {
+        const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
+        const values = args ? children(args) : EMPTY_NODES;
+        const path = literal(values[0]);
+        const hash = literal(values[1]);
+        if (path !== undefined && hash !== undefined && /^[a-f0-9]{64}$/u.test(hash)) {
+          const key = `read\0${path}\0${hash}`;
+          if (!seenAssets.has(key)) { seenAssets.add(key); reads.push({ path, sha256: hash, line: node.startPosition.row + 1 }); }
+        }
       }
     }
-    if (value) analyzeAst(value, scope, state, ctx, depth + 1);
-    return;
-  }
-  if (node.type === 'call_expression' || node.type === 'new_expression') {
-    // An immediately-invoked function expression is a nested scope root, not a
-    // call target: descend into its body with the IIFE-qualified scope.
-    const iifeBody = iifeBodyOf(node);
-    if (iifeBody !== undefined) {
-      const prefix = state.iifePrefixes.get(iifeBody.startIndex);
-      if (prefix !== undefined) {
-        const inner: CallScope = {
-          ...(prefix !== undefined ? { prefix } : {}),
-          ...(scope.callerClassName !== undefined ? { callerClassName: scope.callerClassName } : {}),
-        };
-        for (const child of children(node)) analyzeAst(child, inner, state, ctx, depth + 1);
-        return;
+    for (const childNode of children(node)) collectAssetBody(childNode);
+  };
+
+  const firstArgOf = (node: Node): Node | undefined => {
+    const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
+    return args ? children(args)[0] : undefined;
+  };
+
+  // Per-depth stacks mirror the parent-child AST nesting cleanly in O(1).
+  const rootScope: CallScope = {};
+  const scopeStack: CallScope[] = [rootScope];
+  const blindActiveStack: boolean[] = [true];
+  const analyzeActiveStack: boolean[] = [true];
+  // Optional child directives attached by a parent at `depth` for children at `depth + 1`.
+  const classBodyScopeAt: Array<CallScope | undefined> = [];
+  const onlyAnalyzeChildIdAt: Array<number | undefined> = [];
+  const overrideChildIdAt: Array<number | undefined> = [];
+  const overrideChildScopeAt: Array<CallScope | undefined> = [];
+
+  const cursor = tree.walk();
+  try {
+    let depth = 0;
+    let reachedRoot = false;
+    while (!reachedRoot) {
+      let descend = false;
+      if (cursor.nodeIsNamed) {
+        if (depth > MAX_AST_WALK_DEPTH) {
+          recordAstBudgetGap(ctx, cursor.currentNode, `AST walk deeper than ${MAX_AST_WALK_DEPTH}`);
+        } else {
+          let scope = scopeStack[depth]!;
+          let analyzeActive = analyzeActiveStack[depth]!;
+          let inspectBlindSpot = blindActiveStack[depth]!;
+
+          const onlyAnalyzeId = onlyAnalyzeChildIdAt[depth];
+          const overrideId = overrideChildIdAt[depth];
+          if (onlyAnalyzeId !== undefined || overrideId !== undefined) {
+            const currentId = cursor.nodeId;
+            if (onlyAnalyzeId !== undefined && currentId !== onlyAnalyzeId) analyzeActive = false;
+            if (overrideId !== undefined && currentId === overrideId) scope = overrideChildScopeAt[depth]!;
+          }
+
+          if (inspectBlindSpot) {
+            if (blindSpotBudget <= 0) {
+              recordGap(ctx, cursor.startPosition.row + 1, 'depth-limit', budgetReason('AST walk node budget exhausted'));
+              inspectBlindSpot = false;
+            } else {
+              blindSpotBudget -= 1;
+            }
+          }
+
+          const type = cursor.nodeType;
+          let childScope = scope;
+          let childAnalyzeActive = analyzeActive;
+          let childClassBodyScope: CallScope | undefined;
+          let childOnlyAnalyzeId: number | undefined;
+          let childOverrideId: number | undefined;
+          let childOverrideScope: CallScope | undefined;
+
+          if (type === 'call_expression') {
+            const node = cursor.currentNode;
+            const fn = node.childForFieldName('function');
+            const fnType = fn ? nodeType(fn) : undefined;
+            const line = node.startPosition.row + 1;
+            let isIife = false;
+
+            if (fnType === 'import') {
+              dynamicCalls.push({ call: node, fnType: 'import' });
+              if (inspectBlindSpot) {
+                const verdict = classifyDynamicArgument(firstArgOf(node));
+                pushSpot({
+                  kind: 'dynamic-load', tier: verdict.tier, line,
+                  pattern: dynamicPattern('dynamic-import', verdict),
+                  reason: `import(): ${verdict.reason}`,
+                  ...(verdict.target !== undefined ? { target: verdict.target } : {}),
+                });
+              }
+            } else if (fnType === 'identifier') {
+              const fnText = fn!.text;
+              if (fnText === 'require') {
+                dynamicCalls.push({ call: node, fnType: 'identifier' });
+                if (inspectBlindSpot) {
+                  const verdict = classifyDynamicArgument(firstArgOf(node));
+                  pushSpot({
+                    kind: 'dynamic-load', tier: verdict.tier, line,
+                    pattern: dynamicPattern('require', verdict),
+                    reason: `require(): ${verdict.reason}`,
+                    ...(verdict.target !== undefined ? { target: verdict.target } : {}),
+                  });
+                }
+              } else {
+                if (inspectBlindSpot) {
+                  if (fnText === 'eval') {
+                    pushSpot({ kind: 'eval', tier: 'unknown', line, pattern: 'eval', reason: 'eval() executes a computed program string' });
+                  } else if (fnText === 'Function') {
+                    pushSpot({ kind: 'reflection', tier: 'unknown', line, pattern: 'reflection', reason: 'Function() builds executable code from a computed string' });
+                  } else if (fnText === 'readdirSync' || fnText === 'readdir') {
+                    const first = firstArgOf(node);
+                    pushSpot({
+                      kind: 'registry-scan', tier: 'unknown', line, pattern: 'registry-scan',
+                      reason: 'directory scan can register modules at runtime',
+                      ...(first !== undefined ? { target: first.text.slice(0, 160) } : {}),
+                    });
+                  }
+                }
+                if (analyzeActive && fnText !== 'import') {
+                  callSites.push({
+                    kind: 'name', callee: fnText, line,
+                    ...(scope.callerQualifiedName !== undefined ? { callerQualifiedName: scope.callerQualifiedName } : {}),
+                    ...(scope.callerClassName !== undefined ? { callerClassName: scope.callerClassName } : {}),
+                  });
+                }
+              }
+              if (isTestFile && (fnText === 'test' || fnText === 'it')) {
+                const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
+                const callback = args ? children(args)[1] : undefined;
+                const body = callback === undefined ? undefined : callback.childForFieldName('body') ?? child(callback, 'statement_block');
+                if (body !== undefined) collectAssetBody(body);
+              }
+            } else if (fnType === 'member_expression') {
+              const object = fn!.childForFieldName('object');
+              const property = fn!.childForFieldName('property');
+              const propType = property ? nodeType(property) : undefined;
+              const propText = property && (propType === 'property_identifier' || propType === 'identifier') ? property.text : undefined;
+              const method = propType === 'property_identifier' ? property!.text : undefined;
+              if (inspectBlindSpot && method !== undefined) {
+                const receiver = object && nodeType(object) === 'identifier' ? object.text : undefined;
+                if (receiver === 'Reflect') {
+                  pushSpot({ kind: 'reflection', tier: 'unknown', line, pattern: 'reflection', reason: `Reflect.${method} dispatches on runtime keys` });
+                } else if ((method === 'readdirSync' || method === 'readdir') && (receiver === undefined || REGISTRY_RECEIVERS.has(receiver))) {
+                  const first = firstArgOf(node);
+                  pushSpot({
+                    kind: 'registry-scan', tier: 'unknown', line, pattern: 'registry-scan',
+                    reason: 'directory scan can register modules at runtime',
+                    ...(first !== undefined ? { target: first.text.slice(0, 160) } : {}),
+                  });
+                }
+              }
+              if (analyzeActive && object && propText !== undefined) {
+                callSites.push({
+                  kind: 'member', callee: propText, receiver: object.text, line,
+                  ...(scope.callerQualifiedName !== undefined ? { callerQualifiedName: scope.callerQualifiedName } : {}),
+                  ...(scope.callerClassName !== undefined ? { callerClassName: scope.callerClassName } : {}),
+                });
+              }
+              if (isTestFile && (method === 'test' || method === 'it')) {
+                const args = node.childForFieldName('arguments') ?? child(node, 'arguments');
+                const callback = args ? children(args)[1] : undefined;
+                const body = callback === undefined ? undefined : callback.childForFieldName('body') ?? child(callback, 'statement_block');
+                if (body !== undefined) collectAssetBody(body);
+              }
+            } else if (fnType === 'subscript_expression') {
+              if (inspectBlindSpot) {
+                pushSpot({ kind: 'reflection', tier: 'unknown', line, pattern: 'computed-member', reason: 'call through a computed member cannot be resolved statically' });
+              }
+            } else if (fnType === 'parenthesized_expression' || fnType === 'function_expression' || fnType === 'generator_function' || fnType === 'arrow_function') {
+              const callee = unwrapParentheses(fn);
+              const body = isFunctionExpression(callee) ? functionBody(callee) : undefined;
+              if (body !== undefined) {
+                isIife = true;
+                iifeCount += 1;
+                const prefix = `${file}#${iifeCount === 1 ? '<iife>' : `<iife${iifeCount}>`}`;
+                extractNestedNode(ctx, body, prefix, 0);
+                childScope = {
+                  prefix,
+                  ...(scope.callerClassName !== undefined ? { callerClassName: scope.callerClassName } : {}),
+                };
+              }
+            }
+            void isIife;
+          } else if (type === 'new_expression') {
+            const node = cursor.currentNode;
+            const constructor = node.childForFieldName('constructor') ?? children(node)[0];
+            const ctorType = constructor ? nodeType(constructor) : undefined;
+            if (inspectBlindSpot && ctorType === 'identifier' && constructor!.text === 'Function') {
+              pushSpot({ kind: 'reflection', tier: 'unknown', line: node.startPosition.row + 1, pattern: 'reflection', reason: 'new Function() builds executable code from a computed string' });
+            }
+            let isIife = false;
+            if (ctorType === 'parenthesized_expression' || ctorType === 'function_expression' || ctorType === 'generator_function' || ctorType === 'arrow_function') {
+              const callee = unwrapParentheses(constructor);
+              const body = isFunctionExpression(callee) ? functionBody(callee) : undefined;
+              if (body !== undefined) {
+                isIife = true;
+                iifeCount += 1;
+                const prefix = `${file}#${iifeCount === 1 ? '<iife>' : `<iife${iifeCount}>`}`;
+                extractNestedNode(ctx, body, prefix, 0);
+                childScope = {
+                  prefix,
+                  ...(scope.callerClassName !== undefined ? { callerClassName: scope.callerClassName } : {}),
+                };
+              }
+            }
+            if (!isIife && analyzeActive) {
+              const call = newFromExpression(node, scope, constructor);
+              if (call) callSites.push(call);
+            }
+          } else if (analyzeActive) {
+            if (type === 'class_declaration' || type === 'class') {
+              const node = cursor.currentNode;
+              const name = declarationName(node);
+              const classQualified = name !== undefined ? scopeName(scope, name) : undefined;
+              if (classQualified !== undefined) {
+                childClassBodyScope = { ...scope, callerQualifiedName: classQualified, callerClassName: classQualified };
+              }
+            } else if (type === 'class_body') {
+              const pending = classBodyScopeAt[depth];
+              if (pending !== undefined) childScope = pending;
+            } else if (type === 'method_definition') {
+              const node = cursor.currentNode;
+              const name = declarationName(node);
+              const qualifiedName = name === undefined
+                ? scope.callerQualifiedName
+                : scope.callerClassName !== undefined ? `${scope.callerClassName}.${name}` : name;
+              childScope = {
+                ...scope,
+                ...(qualifiedName !== undefined ? { callerQualifiedName: qualifiedName } : {}),
+              };
+              if (name !== undefined && qualifiedName !== undefined && !(scope.prefix !== undefined && scope.callerClassName === undefined)) {
+                members.push({ name, qualifiedName, kind: 'value', startLine: node.startPosition.row + 1 });
+              }
+            } else if (type === 'public_field_definition' || type === 'field_definition') {
+              const node = cursor.currentNode;
+              const name = declarationName(node);
+              const value = node.childForFieldName('value') ?? children(node).find((item) => {
+                const itemType = nodeType(item);
+                return itemType === 'arrow_function' || itemType === 'function_expression' || itemType === 'generator_function';
+              });
+              const valueType = value ? nodeType(value) : undefined;
+              if (name !== undefined && value && (valueType === 'arrow_function' || valueType === 'function_expression' || valueType === 'generator_function')) {
+                const qualifiedName = scopeName(scope, name);
+                members.push({ name, qualifiedName, kind: 'value', startLine: node.startPosition.row + 1 });
+                childOnlyAnalyzeId = value.id;
+                childOverrideId = value.id;
+                childOverrideScope = { ...scope, callerQualifiedName: qualifiedName };
+              }
+            } else if (type === 'function_declaration' || type === 'generator_function_declaration' || type === 'function_expression') {
+              const node = cursor.currentNode;
+              const name = declarationName(node);
+              if (name !== undefined) childScope = withName(scope, name);
+            } else if (type === 'variable_declarator') {
+              const node = cursor.currentNode;
+              const name = simpleBindingName(node.childForFieldName('name'));
+              const value = node.childForFieldName('value') ?? children(node)[1];
+              const valueType = value ? nodeType(value) : undefined;
+              if (value) {
+                childOnlyAnalyzeId = value.id;
+                if (name !== undefined && (valueType === 'arrow_function' || valueType === 'function_expression' || valueType === 'generator_function')) {
+                  childOverrideId = value.id;
+                  childOverrideScope = withName(scope, name);
+                } else if (name !== undefined && valueType === 'new_expression') {
+                  const constructed = newFromExpression(value, scope);
+                  if (constructed) {
+                    instances.push({ name, className: constructed.receiver ? `${constructed.receiver}.${constructed.callee}` : constructed.callee, line: constructed.line });
+                  }
+                }
+              } else {
+                childAnalyzeActive = false;
+              }
+            }
+          }
+
+          if (!LEAF_NODE_TYPES.has(type) && cursor.gotoFirstChild()) {
+            depth += 1;
+            scopeStack[depth] = childScope;
+            blindActiveStack[depth] = inspectBlindSpot;
+            analyzeActiveStack[depth] = childAnalyzeActive;
+            classBodyScopeAt[depth] = childClassBodyScope;
+            onlyAnalyzeChildIdAt[depth] = childOnlyAnalyzeId;
+            overrideChildIdAt[depth] = childOverrideId;
+            overrideChildScopeAt[depth] = childOverrideScope;
+            descend = true;
+          }
+        }
+      }
+
+      if (descend) continue;
+      if (cursor.gotoNextSibling()) continue;
+      while (true) {
+        if (!cursor.gotoParent()) { reachedRoot = true; break; }
+        depth -= 1;
+        if (cursor.gotoNextSibling()) break;
       }
     }
-    const call = node.type === 'call_expression' ? callFromExpression(node, scope) : newFromExpression(node, scope);
-    if (call) state.callSites.push(call);
-    for (const child of children(node)) analyzeAst(child, scope, state, ctx, depth + 1);
-    return;
+  } finally {
+    cursor.delete();
   }
-  for (const child of children(node)) analyzeAst(child, scope, state, ctx, depth + 1);
+
+  return {
+    dynamicCalls,
+    iifeCount,
+    blindSpots: spots.sort((left, right) => left.line - right.line
+      || left.kind.localeCompare(right.kind)
+      || left.pattern.localeCompare(right.pattern)),
+    assetReads: reads.sort((a, b) => a.line - b.line || a.path.localeCompare(b.path)),
+    assetManifests: manifests.sort((a, b) => a.line - b.line || a.manifest.localeCompare(b.manifest)),
+  };
 }
 
 function parseFile(parser: Parser, file: string, source: string): ParsedFile {
   const tree = parser.parse(source);
   if (!tree) throw new Error(`No parse tree for ${file}`);
+  const prevChildrenCache = activeChildrenCache;
+  const prevTypeCache = activeTypeCache;
+  activeChildrenCache = new Map();
+  activeTypeCache = new Map();
   try {
+    // Reuse a single root Node across every AST pass so cached children and
+    // per-node types stay warm instead of re-marshaling across WASM per pass.
+    const root = tree.rootNode;
+    const topLevelNodes = children(root);
     const definitions = new Map<string, LocalDefinition>();
     const members: LocalMember[] = [];
     const callSites: LocalCall[] = [];
@@ -1481,8 +1579,9 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
     let unresolvedDynamicLoads = 0;
     // Pass 1: imports and plain declarations. Import bindings must be known before
     // `export { X }` is rewritten, even when the export statement precedes the import.
-    for (const node of children(tree.rootNode)) {
-      if (node.type === 'import_statement') {
+    for (const node of topLevelNodes) {
+      const type = nodeType(node);
+      if (type === 'import_statement') {
         const typeOnly = hasToken(node, 'type');
         const specifier = literal(node.childForFieldName('source'));
         const clause = child(node, 'import_clause');
@@ -1495,28 +1594,28 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
         }
         else if (requireClause) {
           const match = /require\(\s*(['"])(.*?)\1\s*\)/.exec(requireClause.text);
-          const entry: ParsedImport = { ...(match ? { specifier: match[2]! } : {}), importedNames: ['*'], localNames: [children(requireClause).find((item) => item.type === 'identifier')?.text ?? '*'], typeOnlyNames: [], typeOnly: false, sideEffect: false, namespace: true, dynamic: false, require: true, literal: Boolean(match), line: node.startPosition.row + 1 };
+          const entry: ParsedImport = { ...(match ? { specifier: match[2]! } : {}), importedNames: ['*'], localNames: [children(requireClause).find((item) => nodeType(item) === 'identifier')?.text ?? '*'], typeOnlyNames: [], typeOnly: false, sideEffect: false, namespace: true, dynamic: false, require: true, literal: Boolean(match), line: node.startPosition.row + 1 };
           imports.push(entry);
           recordBindings(entry);
           dynamicLoads += 1;
           if (!match) unresolvedDynamicLoads += 1;
         } else imports.push({ ...(specifier === undefined ? {} : { specifier }), importedNames: [], localNames: [], typeOnlyNames: [], typeOnly: false, sideEffect: true, namespace: false, dynamic: false, require: false, literal: specifier !== undefined, line: node.startPosition.row + 1 });
       }
-      if (declarationTypes.has(node.type)) declaration(node, definitions, false, false, exports);
+      if (declarationTypes.has(type)) declaration(node, definitions, false, false, exports);
     }
     // Pass 2: export statements, with the full definition/import tables available.
-    for (const node of children(tree.rootNode)) {
-      if (node.type !== 'export_statement') continue;
+    for (const node of topLevelNodes) {
+      if (nodeType(node) !== 'export_statement') continue;
       const specifier = literal(node.childForFieldName('source'));
       const typeOnly = hasToken(node, 'type');
       const declared = node.childForFieldName('declaration')
-        ?? children(node).find((item) => declarationTypes.has(item.type))
+        ?? children(node).find((item) => declarationTypes.has(nodeType(item)))
         ?? child(node, 'lexical_declaration');
       const isDefault = hasToken(node, 'default');
       if (declared) declaration(declared, definitions, !isDefault, typeOnly, exports);
       if (isDefault) {
         const name = declared ? namesOfDeclaration(declared)[0]?.text : undefined;
-        const declaredKind: SymbolKind = declared && typeDeclarations.has(declared.type) ? 'type' : 'value';
+        const declaredKind: SymbolKind = declared && typeDeclarations.has(nodeType(declared)) ? 'type' : 'value';
         if (name) mergeExport(exports, { exportName: 'default', localName: name, kind: declaredKind, typeOnly: typeOnly || declaredKind === 'type' });
         else {
           addDefinition(definitions, 'default', 'value', node.startPosition.row + 1);
@@ -1525,7 +1624,7 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
       }
       const exportClause = child(node, 'export_clause');
       if (exportClause) for (const item of children(exportClause)) {
-        if (item.type !== 'export_specifier') continue;
+        if (nodeType(item) !== 'export_specifier') continue;
         const original = item.childForFieldName('name') ?? children(item)[0];
         if (!original) continue;
         const alias = item.childForFieldName('alias');
@@ -1550,7 +1649,7 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
       }
       const namespaceExport = child(node, 'namespace_export');
       if (namespaceExport && specifier !== undefined) {
-        const alias = children(namespaceExport).find((item) => item.type === 'identifier');
+        const alias = children(namespaceExport).find((item) => nodeType(item) === 'identifier');
         if (alias) mergeExport(exports, { exportName: alias.text, kind: 'value', typeOnly: false, from: specifier, importedName: '*', namespace: true });
       }
       if (!declared && !exportClause && !namespaceExport && !isDefault && specifier !== undefined) mergeExport(exports, { exportName: '*', kind: 'value', typeOnly, from: specifier, wildcard: true });
@@ -1562,6 +1661,7 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
       definitions,
       members,
       gaps: [],
+      gapKeys: new Set(),
       nodes: MAX_SCOPE_NODES,
       limitReached: false,
       localDefinitions: 0,
@@ -1573,38 +1673,33 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
     // semantics. Traversal is recursive so real assignments inside an IIFE are
     // still recognised as module exports.
     const commonjsContext: CommonjsContext = { file, definitions, items: [] };
-    extractCommonjsExports(commonjsContext, tree.rootNode, nestedContext);
-    const pathConstants = collectPathConstants(tree.rootNode, file, nestedContext);
+    if (source.includes('exports')) {
+      extractCommonjsExports(commonjsContext, root, nestedContext);
+    }
+    // Single TreeCursor pass collects dynamic imports/requires, IIFE scopes,
+    // L2 calls/members/instances, blind spots, and test asset reads together.
+    const walked = walkAstWithCursor(tree, file, members, callSites, instances, nestedContext);
     const importDir = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.';
-    for (const call of calls(tree.rootNode, nestedContext)) {
-      const fn = call.childForFieldName('function');
-      if (!fn || (fn.type !== 'import' && !(fn.type === 'identifier' && fn.text === 'require'))) continue;
+    let pathConstants: Map<string, string> | undefined;
+    for (const { call, fnType } of walked.dynamicCalls) {
       const args = call.childForFieldName('arguments') ?? child(call, 'arguments');
-      const argChildren = args ? children(args) : [];
+      const argChildren = args ? children(args) : EMPTY_NODES;
       const specifier = literal(argChildren[0]);
       dynamicLoads += 1;
       if (specifier === undefined) unresolvedDynamicLoads += 1;
-      const candidate = specifier === undefined
-        ? literalPathExpression(argChildren[0], pathConstants, importDir)
-        : undefined;
+      let candidate: string | undefined;
+      if (specifier === undefined) {
+        pathConstants ??= collectPathConstants(root, file, nestedContext);
+        candidate = literalPathExpression(argChildren[0], pathConstants, importDir);
+      }
       imports.push({
         ...(specifier === undefined ? {} : { specifier }),
         ...(candidate === undefined ? {} : { candidate }),
         importedNames: [], localNames: [], typeOnlyNames: [], typeOnly: false, sideEffect: false, namespace: false,
-        line: call.startPosition.row + 1, dynamic: fn.type === 'import', require: fn.type === 'identifier',
+        line: call.startPosition.row + 1, dynamic: fnType === 'import', require: fnType === 'identifier',
         literal: specifier !== undefined,
       });
     }
-    // Pass 4: IIFE / nested-scope descent (ADR-010 §7.2). Local declarations and
-    // object members get scope-qualified names; they never become exports.
-    const iifeScopes = collectIifeScopes(tree.rootNode, file, nestedContext);
-    const iifePrefixes = new Map<number, string>();
-    for (const scopeEntry of iifeScopes) {
-      iifePrefixes.set(scopeEntry.body.startIndex, scopeEntry.prefix);
-      extractNestedNode(nestedContext, scopeEntry.body, scopeEntry.prefix, 0);
-    }
-    analyzeAst(tree.rootNode, {}, { members, callSites, instances, iifePrefixes }, nestedContext, 0);
-    const assetEvidence = collectAssetReads(tree.rootNode, file, nestedContext);
 
     // Explicit unknown evidence: identifier calls/receivers that no static
     // definition or import binding can explain are recorded, never resolved.
@@ -1626,7 +1721,7 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
 
     const declarationCount = definitions.size + members.length + commonjsContext.items.length;
     const scope: ScopeExtraction = {
-      iifeCount: iifeScopes.length,
+      iifeCount: walked.iifeCount,
       localDefinitions: nestedContext.localDefinitions,
       localMembers: nestedContext.localMembers,
       zeroDeclaration: declarationCount === 0,
@@ -1640,8 +1735,8 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
       imports,
       dynamicLoads,
       unresolvedDynamicLoads,
-      assetReads: assetEvidence.reads,
-      assetManifests: assetEvidence.manifests,
+      assetReads: walked.assetReads,
+      assetManifests: walked.assetManifests,
       members: members.sort((a, b) => a.startLine - b.startLine || a.qualifiedName.localeCompare(b.qualifiedName)),
       calls: callSites.sort((a, b) => a.line - b.line || a.callee.localeCompare(b.callee)),
       instances: instances.sort((a, b) => a.line - b.line || a.name.localeCompare(b.name)),
@@ -1649,9 +1744,13 @@ function parseFile(parser: Parser, file: string, source: string): ParsedFile {
       // of locale-aware string sorting.
       commonjsExports: commonjsContext.items,
       scope,
-      blindSpots: collectBlindSpots(tree.rootNode, file, nestedContext),
+      blindSpots: walked.blindSpots,
     };
-  } finally { tree.delete(); }
+  } finally {
+    activeChildrenCache = prevChildrenCache;
+    activeTypeCache = prevTypeCache;
+    tree.delete();
+  }
 }
 
 export async function createTsExtractor(options: TsExtractorOptions = {}): Promise<TsExtractor> {
