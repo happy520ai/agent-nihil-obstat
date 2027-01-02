@@ -10,6 +10,7 @@ export {
   brief,
   briefCompact,
   explore,
+  type ExploreSurfaceOptions,
 } from './service-brief.ts';
 export {
   structureAnalysis,

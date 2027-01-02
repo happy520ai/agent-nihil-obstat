@@ -5,8 +5,10 @@ import packageManifest from '../../package.json' with { type: 'json' };
 import { resolve } from 'node:path';
 import { readConfig } from '../core/config.ts';
 import { assertTlsTransportConfig, verifyBearerToken } from './http-auth.ts';
+import { isRecord } from './response-bounds.ts';
 import { auditSurface, brief, defaultRoot, explore, note, recall, releaseVerification, trackTask, trackTaskUpdate, verifyContext, verifySurface } from './service.ts';
 import { toolCatalogForProfile } from './tool-catalog.ts';
+import { ToolResponses, type ToolResult } from './tool-response.ts';
 import { z } from 'zod';
 
 export interface HttpMcpServerOptions {
@@ -81,7 +83,13 @@ type ToolDispatcher = (projectRoot: string, input: Record<string, unknown>) => P
 
 const HTTP_TOOL_DISPATCHERS: Readonly<Record<string, ToolDispatcher>> = {
   brief: (projectRoot, input) => brief(projectRoot, input as never),
-  explore: (projectRoot, input) => explore(projectRoot, String(input.query ?? ''), typeof input.budget === 'number' ? input.budget : 100),
+  explore: (projectRoot, input) => explore(
+    projectRoot,
+    String(input.query ?? ''),
+    typeof input.budget === 'number' ? input.budget : 100,
+    undefined,
+    { offset: typeof input.offset === 'number' ? input.offset : 0, full: true },
+  ),
   recall: (projectRoot, input) => recall(projectRoot, input as never),
   note: (projectRoot, input) => note(projectRoot, input as never),
   track: (projectRoot, input) => {
@@ -101,12 +109,39 @@ const HTTP_TOOL_DISPATCHERS: Readonly<Record<string, ToolDispatcher>> = {
   audit: (projectRoot, input) => auditSurface(projectRoot, input),
 };
 
-async function dispatchMcpCall(defaultProjectRoot: string, name: string, rawArgs: unknown): Promise<unknown> {
+async function dispatchMcpCall(defaultProjectRoot: string, name: string, rawArgs: unknown, responses: ToolResponses): Promise<ToolResult> {
   const input = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {}) as Record<string, unknown>;
-  const projectRoot = typeof input.root === 'string' ? resolve(input.root) : defaultProjectRoot;
+  const explicitRoot = typeof input.root === 'string' ? resolve(input.root) : undefined;
+  const projectRoot = explicitRoot ?? defaultProjectRoot;
+  if (name === 'brief' && input.source_read === true && typeof input.source_response === 'string') {
+    return responses.page({
+      id: input.source_response,
+      ...(typeof input.source_response_path === 'string' ? { path: input.source_response_path } : {}),
+      ...(typeof input.source_response_offset === 'number' ? { offset: input.source_response_offset } : {}),
+    }, explicitRoot);
+  }
   const handler = HTTP_TOOL_DISPATCHERS[name];
   if (!handler) throw new Error(`Unsupported HTTP MCP dispatch for tool ${name}`);
-  return handler(projectRoot, input);
+  if (name === 'brief' && input.source_read === true) {
+    const requestedPageBytes = input.source_pm_tasks === true
+      ? (typeof input.source_pm_page_bytes === 'number' ? input.source_pm_page_bytes : undefined)
+      : input.source_file !== undefined
+        ? (typeof input.source_file_page_bytes === 'number' ? input.source_file_page_bytes : undefined)
+        : (typeof input.source_page_bytes === 'number' ? input.source_page_bytes : undefined);
+    return responses.renderSource(async (pageBytes) => {
+      const pageInput = pageBytes === undefined
+        ? input
+        : input.source_pm_tasks === true
+          ? { ...input, source_pm_page_bytes: pageBytes }
+          : input.source_file !== undefined
+            ? { ...input, source_file_page_bytes: pageBytes }
+            : { ...input, source_page_bytes: pageBytes };
+      const value = await handler(projectRoot, pageInput);
+      return isRecord(value) ? value : { value };
+    }, explicitRoot, requestedPageBytes);
+  }
+  const data = await handler(projectRoot, input);
+  return responses.render(name, isRecord(data) ? data : { value: data }, explicitRoot);
 }
 
 /**
@@ -132,6 +167,7 @@ export async function startAnoHttpServer(options: HttpMcpServerOptions): Promise
   const projectRoot = resolve(options.root ?? defaultRoot());
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const sseClients = new Map<string, http.ServerResponse>();
+  const responses = new ToolResponses();
 
   const requestListener = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     const urlPath = (req.url ?? '/').split('?')[0] ?? '/';
@@ -195,8 +231,7 @@ export async function startAnoHttpServer(options: HttpMcpServerOptions): Promise
         } else if (method === 'tools/call') {
           const params = (rpc.params && typeof rpc.params === 'object' ? rpc.params : {}) as Record<string, unknown>;
           const toolName = String(params.name ?? '');
-          const data = await dispatchMcpCall(projectRoot, toolName, params.arguments);
-          resultPayload = { content: [{ type: 'text', text: JSON.stringify(data) }] };
+          resultPayload = await dispatchMcpCall(projectRoot, toolName, params.arguments, responses);
         } else {
           sendJson(res, 404, { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });
           return;

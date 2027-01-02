@@ -10,7 +10,9 @@ import { ANCHOR_PROBE_REQUEST_SCHEMA_VERSION, anchorProbeDefaultBudget } from '.
 import { ProbeManifestStore } from '../memory/probe-manifest.ts';
 import { buildSessionContinuity } from '../memory/session-continuity.ts';
 import type { GraphStore } from '../structure/store.ts';
+import type { GraphSnapshot, SymbolNode } from '../structure/types.ts';
 import { BRIEF_MAX_TASKS, enforceBriefByteBudget, prioritizeBriefTasks } from './brief-bounds.ts';
+import { boundResponse, RESPONSE_LIMIT_BYTES } from './response-bounds.ts';
 import { memoryProbeSurface, takeoverSurfaceField } from './memory.ts';
 import { readPmTaskSourcePage } from './pm-source-read.ts';
 import { readProjectSourcePage } from './source-read.ts';
@@ -25,6 +27,7 @@ import {
   ledgerFactKeys,
   loadGateBlast,
   loadGraphStore,
+  prioritizeCaveats,
   projectScopeForRoot,
   readConnectionBriefStatus,
   readConnectionStatus,
@@ -34,6 +37,15 @@ import {
 } from './service-shared.ts';
 
 export type { BriefSurfaceInput };
+
+export interface ExploreSurfaceOptions {
+  /** Zero-based index into relevance-ranked symbol matches. */
+  readonly offset?: number;
+  /** Skip the default 32 KB response cap (used by CLI `--full` and MCP's own response pager). */
+  readonly full?: boolean;
+  /** Override the byte cap for direct callers when `full` is not set. */
+  readonly maxBytes?: number;
+}
 
 async function traceAsync<T>(
   phase: string,
@@ -81,7 +93,13 @@ async function capabilityOverview(projectRoot: string, roots: readonly string[])
 export async function brief(
   root: string,
   input: BriefSurfaceInput = {},
-  internal: { readonly lockTimeoutMs?: number; readonly capabilityRoots?: readonly string[]; readonly phaseTrace?: (event: { readonly phase: string; readonly startedMs: number; readonly endedMs: number }) => void; readonly connectionPhaseTrace?: (event: { readonly phase: string; readonly startedMs: number; readonly endedMs: number }) => void } = {},
+  internal: {
+    readonly lockTimeoutMs?: number;
+    readonly capabilityRoots?: readonly string[];
+    readonly unbounded?: boolean;
+    readonly phaseTrace?: (event: { readonly phase: string; readonly startedMs: number; readonly endedMs: number }) => void;
+    readonly connectionPhaseTrace?: (event: { readonly phase: string; readonly startedMs: number; readonly endedMs: number }) => void;
+  } = {},
 ): Promise<Record<string, unknown>> {
   let projectRoot: string;
   let projectScan: ResolvedProjectScan | undefined;
@@ -233,9 +251,25 @@ export async function brief(
     // The SQLite view returns a status-prioritized page and projects only the
     // verdict fields the brief exposes. Full task records remain available via
     // Ledger.getTasks/source_read and are not altered.
-    const taskPage = traceSync('ledger-brief-task-projection', internal.phaseTrace, () => ledger.getBriefTasks(BRIEF_MAX_TASKS));
+    const taskPage = traceSync('ledger-brief-task-projection', internal.phaseTrace, () => {
+      if (internal.unbounded === true) {
+        const all = ledger.getTasks();
+        const inProgress = all.filter((task) => task.status === 'in_progress');
+        const rest = all.filter((task) => task.status !== 'in_progress');
+        const ordered = [...inProgress, ...rest];
+        return {
+          tasks: ordered,
+          total: ordered.length,
+          continuityTasks: ordered.map((task) => ({ id: task.id, declaredFiles: task.declaredFiles })),
+        };
+      }
+      return ledger.getBriefTasks(BRIEF_MAX_TASKS);
+    });
     const nativeTasks = taskPage.continuityTasks;
-    const taskSelection = traceSync('brief-task-prioritization', internal.phaseTrace, () => prioritizeBriefTasks(taskPage.tasks, taskPage.total));
+    const taskSelection = traceSync('brief-task-prioritization', internal.phaseTrace, () =>
+      internal.unbounded === true
+        ? { tasks: taskPage.tasks, total: taskPage.total, truncated: false }
+        : prioritizeBriefTasks(taskPage.tasks, taskPage.total));
     // UP0-ANO-BRIEF: the full Gate verdict (graph caveats + blast-radius file
     // lists, ~1.5MB per done task on a real project) is not serialized into the
     // brief payload; `tasks[].verdict` carries only status/level/evidenceId/
@@ -250,7 +284,7 @@ export async function brief(
         anchorSource: anchorSourceFromLookup(projectRoot, symbolSource, freshness.status),
         touchedFiles: touched,
         structure: readStructureProjection(ledger, snapshot.revision),
-        limits: { maxNotes: BRIEF_MAX_NOTES_PER_LIST, maxNoteChars: BRIEF_SERVICE_MAX_NOTE_CHARS },
+        ...(internal.unbounded === true ? {} : { limits: { maxNotes: BRIEF_MAX_NOTES_PER_LIST, maxNoteChars: BRIEF_SERVICE_MAX_NOTE_CHARS } }),
       });
       return { memory, lastSessions: buildSessionContinuity(briefNotes, nativeTasks) };
     });
@@ -301,7 +335,10 @@ export async function brief(
         ...(typeof input.context_budget === 'number' ? { budgetChars: input.context_budget } : {}),
       }) as unknown as Record<string, unknown>;
     }
-    if (!includeMemoryContext) return traceSync('brief-byte-budget', internal.phaseTrace, () => enforceBriefByteBudget(base));
+    if (!includeMemoryContext) {
+      if (internal.unbounded === true) return base;
+      return traceSync('brief-byte-budget', internal.phaseTrace, () => enforceBriefByteBudget(base));
+    }
 
     // include_memory_context: freeze a derived probe manifest so a later
     // `verify scope=context` has a stable context id. The manifest is
@@ -322,7 +359,7 @@ export async function brief(
     };
     const response = memoryProbeSurface(ledger, request);
     const frozen = new ProbeManifestStore({ root: projectRoot }).freeze({ request, response });
-    return enforceBriefByteBudget({
+    const withMemoryContext: Record<string, unknown> = {
       ...base,
       memory_context: {
         available: true,
@@ -340,7 +377,8 @@ export async function brief(
         untrusted: true,
         limitations: ['Frozen context is derived cache material, not an archive; it expires and never carries Gate evidence.'],
       },
-    });
+    };
+    return internal.unbounded === true ? withMemoryContext : enforceBriefByteBudget(withMemoryContext);
   } finally { ledger.close(); graph?.close(); }
 }
 
@@ -352,7 +390,61 @@ export async function briefCompact(
   return compactBrief(await brief(root, {}, options.lockTimeoutMs === undefined ? {} : { lockTimeoutMs: options.lockTimeoutMs }), options.budgetChars ?? 6000);
 }
 
-export async function explore(root: string, query: string, budget = 100, scanInput?: ProjectScanOptions): Promise<Record<string, unknown>> {
+function exploreSymbolRank(symbol: SymbolNode, query: string, lower: string): number {
+  if (symbol.id === query) return 0;
+  if (symbol.name === query || symbol.qualifiedName === query) return 1;
+  const nameLower = symbol.name.toLowerCase();
+  const qualifiedLower = symbol.qualifiedName.toLowerCase();
+  if (nameLower === lower || qualifiedLower === lower) return 2;
+  if (nameLower.startsWith(lower)) return 3;
+  if (qualifiedLower.startsWith(lower)) return 4;
+  if (nameLower.includes(lower)) return 5;
+  if (qualifiedLower.includes(lower)) return 6;
+  return -1;
+}
+
+/** Order impacted files by reverse-import hop distance from the matched files. */
+function orderImpactByRelevance(snapshot: GraphSnapshot, roots: readonly string[], impacted: readonly string[]): string[] {
+  if (impacted.length <= 1) return [...impacted];
+  const allowed = new Set(impacted);
+  const reverse = new Map<string, string[]>();
+  for (const edge of snapshot.edges) {
+    if (!allowed.has(edge.from) || !allowed.has(edge.to)) continue;
+    const sources = reverse.get(edge.to) ?? [];
+    sources.push(edge.from);
+    reverse.set(edge.to, sources);
+  }
+  const distance = new Map<string, number>();
+  const queue: string[] = [];
+  for (const file of [...new Set(roots)].sort()) {
+    if (!allowed.has(file) || distance.has(file)) continue;
+    distance.set(file, 0);
+    queue.push(file);
+  }
+  for (let index = 0; index < queue.length; index += 1) {
+    const current = queue[index]!;
+    const nextDistance = (distance.get(current) ?? 0) + 1;
+    for (const source of reverse.get(current) ?? []) {
+      if (!distance.has(source)) {
+        distance.set(source, nextDistance);
+        queue.push(source);
+      }
+    }
+  }
+  return [...impacted].sort(
+    (left, right) => (distance.get(left) ?? Number.MAX_SAFE_INTEGER) - (distance.get(right) ?? Number.MAX_SAFE_INTEGER) || left.localeCompare(right),
+  );
+}
+
+export async function explore(
+  root: string,
+  query: string,
+  budget = 100,
+  scanInput?: ProjectScanOptions,
+  options: ExploreSurfaceOptions = {},
+): Promise<Record<string, unknown>> {
+  const offset = options.offset ?? 0;
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new RangeError('explore offset must be a non-negative integer');
   const projectRoot = await existingProjectRoot(root);
   const scan = await resolveGraphScan(projectRoot, scanInput);
   const Store = await loadGraphStore();
@@ -360,25 +452,58 @@ export async function explore(root: string, query: string, budget = 100, scanInp
   try {
     const outcome = await graph.ensureFresh();
     const snapshot = graph.snapshot();
-    const matches = snapshot.symbols.filter((symbol) => symbol.name.toLowerCase().includes(query.toLowerCase()) || symbol.qualifiedName.toLowerCase().includes(query.toLowerCase()));
-    const symbols = matches.slice(0, budget);
+    const lower = query.toLowerCase();
+    const ranked: Array<{ symbol: SymbolNode; rank: number }> = [];
+    for (const symbol of snapshot.symbols) {
+      const rank = exploreSymbolRank(symbol, query, lower);
+      if (rank >= 0) ranked.push({ symbol, rank });
+    }
+    ranked.sort((left, right) => left.rank - right.rank
+      || left.symbol.name.length - right.symbol.name.length
+      || left.symbol.file.localeCompare(right.symbol.file)
+      || left.symbol.startLine - right.symbol.startLine
+      || left.symbol.qualifiedName.localeCompare(right.symbol.qualifiedName)
+      || left.symbol.id.localeCompare(right.symbol.id));
+    const matches = ranked.map((entry) => entry.symbol);
+    const symbols = matches.slice(offset, offset + budget);
     const files = [...new Set(symbols.map((symbol) => symbol.file))];
     const graphFiles = Object.keys(snapshot.files).length;
-    const impactList = files.length ? (await loadGateBlast()).impact(snapshot, files) : [];
-    return {
+    const rawImpact = files.length ? (await loadGateBlast()).impact(snapshot, files) : [];
+    const impactList = orderImpactByRelevance(snapshot, files, rawImpact);
+    const caveats = prioritizeCaveats(snapshot.caveats, new Set(files), new Set(impactList));
+    const truncated = offset + symbols.length < matches.length;
+    const nextOffset = truncated ? offset + symbols.length : null;
+    const response: Record<string, unknown> = {
       query,
       total: matches.length,
       symbols,
       impact: impactList,
       graphRevision: snapshot.revision,
       freshness: graph.freshness(),
-      caveats: snapshot.caveats,
-      truncated: matches.length > budget,
+      caveats,
+      truncated,
+      ...(truncated || offset > 0 ? { pagination: { offset, shown: symbols.length, total: matches.length, next_offset: nextOffset } } : {}),
       status: graphStatusOf(outcome.status, graphFiles),
       cache: outcome.cache,
       stale: outcome.stale,
       partial: outcome.partial,
       rootResolution: scan?.rootResolution ?? graphRootResolution(undefined, projectRoot),
     };
+    if (options.full === true) return response;
+    const limitBytes = options.maxBytes ?? RESPONSE_LIMIT_BYTES;
+    const measure = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8');
+    const fullBytes = measure(response);
+    return boundResponse(response, {
+      limitBytes,
+      measure,
+      notice: (cuts) => ({
+        limit_bytes: limitBytes,
+        full_bytes: fullBytes,
+        sections: cuts.sections,
+        ...(cuts.total > cuts.sections.length ? { sections_total: cuts.total } : {}),
+        ...(nextOffset !== null ? { next_offset: nextOffset } : {}),
+        how_to_read_more: 'Results are ordered by relevance. Request the next page with offset/budget, or pass full=true (CLI --full) for the complete output.',
+      }),
+    });
   } finally { graph.close(); }
 }

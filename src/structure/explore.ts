@@ -80,12 +80,43 @@ function fitList<T>(items: T[], maxChars: number, wrap: (items: T[]) => unknown)
   return { items: kept, usedChars: jsonLength(wrap(kept)), truncated: true };
 }
 
+/** Bound oversized caveat detail arrays so meta alone cannot dwarf the query budget. */
+function boundExploreCaveats(caveats: GraphCaveats, maxChars: number): { caveats: GraphCaveats; truncated: boolean } {
+  const cap = Math.max(maxChars, DEFAULT_EXPLORE_BUDGET);
+  if (jsonLength(caveats) <= cap) return { caveats, truncated: false };
+  const listBudget = Math.max(512, Math.floor(cap / 4));
+  const trimList = <T>(items: readonly T[] | undefined): { value: T[] | undefined; cut: boolean } => {
+    if (items === undefined || items.length === 0) return { value: items as T[] | undefined, cut: false };
+    const fit = fitList([...items], listBudget, (entries) => entries);
+    return { value: fit.items, cut: fit.truncated };
+  };
+  const semanticGaps = trimList(caveats.semanticGaps);
+  const dynamicLoadSites = trimList(caveats.dynamicLoadSites);
+  const registryFiles = trimList(caveats.registryFiles);
+  const reflectionFiles = trimList(caveats.reflectionFiles);
+  const zeroSymbolFiles = trimList(caveats.zeroSymbolFiles);
+  const truncated = semanticGaps.cut || dynamicLoadSites.cut || registryFiles.cut || reflectionFiles.cut || zeroSymbolFiles.cut;
+  return {
+    caveats: {
+      ...caveats,
+      ...(semanticGaps.value !== undefined ? { semanticGaps: semanticGaps.value } : {}),
+      ...(dynamicLoadSites.value !== undefined ? { dynamicLoadSites: dynamicLoadSites.value } : {}),
+      ...(registryFiles.value !== undefined ? { registryFiles: registryFiles.value } : {}),
+      ...(reflectionFiles.value !== undefined ? { reflectionFiles: reflectionFiles.value } : {}),
+      ...(zeroSymbolFiles.value !== undefined ? { zeroSymbolFiles: zeroSymbolFiles.value } : {}),
+    },
+    truncated,
+  };
+}
+
 function baseMeta(snapshot: GraphSnapshot, options: ExploreOptions, usedChars: number, truncated: boolean, totalMatches: number, returned: number, notes: string[] = []): ExploreMeta {
   const limit = budgetLimit(options);
+  const boundedCaveats = boundExploreCaveats(snapshot.caveats, limit);
+  const allNotes = boundedCaveats.truncated ? [...notes, 'caveats-details-truncated'] : notes;
   return {
     graphRevision: snapshot.revision,
     freshness: options.freshness,
-    caveats: snapshot.caveats,
+    caveats: boundedCaveats.caveats,
     budget: {
       limitChars: limit,
       usedChars,
@@ -95,7 +126,7 @@ function baseMeta(snapshot: GraphSnapshot, options: ExploreOptions, usedChars: n
     },
     totalMatches,
     returned,
-    notes,
+    notes: allNotes,
   };
 }
 
@@ -146,19 +177,39 @@ function sortSymbols(symbols: SymbolNode[]): SymbolNode[] {
     || a.id.localeCompare(b.id));
 }
 
-function matchText(symbol: SymbolNode, text: string): number {
+export function rankSymbolMatch(symbol: SymbolNode, text: string): number {
   if (symbol.id === text) return 0;
   if (symbol.qualifiedName === text) return 1;
   if (symbol.name === text) return 2;
   const lower = text.toLowerCase();
-  if (symbol.qualifiedName.toLowerCase().startsWith(lower)) return 3;
-  if (symbol.qualifiedName.toLowerCase().includes(lower)) return 4;
-  if (symbol.file.toLowerCase().includes(lower)) return 5;
+  const nameLower = symbol.name.toLowerCase();
+  const qualifiedLower = symbol.qualifiedName.toLowerCase();
+  if (nameLower === lower || qualifiedLower === lower) return 3;
+  if (nameLower.startsWith(lower)) return 4;
+  if (qualifiedLower.startsWith(lower)) return 5;
+  if (nameLower.includes(lower)) return 6;
+  if (qualifiedLower.includes(lower)) return 7;
+  if (symbol.file.toLowerCase().includes(lower)) return 8;
   return -1;
 }
 
+function matchText(symbol: SymbolNode, text: string): number {
+  return rankSymbolMatch(symbol, text);
+}
+
 export function searchSymbols(snapshot: GraphSnapshot, text: string): SymbolNode[] {
-  return sortSymbols(snapshot.symbols.filter((symbol) => matchText(symbol, text) >= 0));
+  const ranked: Array<{ symbol: SymbolNode; rank: number }> = [];
+  for (const symbol of snapshot.symbols) {
+    const rank = matchText(symbol, text);
+    if (rank >= 0) ranked.push({ symbol, rank });
+  }
+  ranked.sort((a, b) => a.rank - b.rank
+    || a.symbol.name.length - b.symbol.name.length
+    || a.symbol.file.localeCompare(b.symbol.file)
+    || a.symbol.startLine - b.symbol.startLine
+    || a.symbol.qualifiedName.localeCompare(b.symbol.qualifiedName)
+    || a.symbol.id.localeCompare(b.symbol.id));
+  return ranked.map((entry) => entry.symbol);
 }
 
 function callEdges(snapshot: GraphSnapshot, includeHeuristic: boolean): CallEdge[] {

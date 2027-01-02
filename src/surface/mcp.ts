@@ -9,27 +9,17 @@ import { toolCatalogForProfile } from './tool-catalog.ts';
 import { isDirectInvocation } from '../core/paths.ts';
 import { readConfig } from '../core/config.ts';
 import { auditSurface, assertLegacyConnectWriteAllowed, brief, capabilityListSurface, capabilityLoadSurface, capabilityRecallSurface, capabilitySyncSurface, defaultRoot, explore, migrateApplySurface, migratePlanSurface, migrateReconcileSurface, note, noteRelate, noteRevise, recall, recallProbe, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface } from './service.ts';
+import { isRecord } from './response-bounds.ts';
+import { toolError, ToolResponses, type ToolResult } from './tool-response.ts';
 
 const loadConnect = () => import('../connect/index.ts');
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function result(value: unknown, compact = false): { content: { type: 'text'; text: string }[] } {
-  return { content: [{ type: 'text', text: compact ? JSON.stringify(value) : JSON.stringify(value, null, 2) }] };
-}
-function error(error: unknown): { isError: true; content: { type: 'text'; text: string }[] } {
-  return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] };
-}
 
 /**
  * ADR-009 §9: MCP and CLI call the same service functions, so the unified graph
  * status is already shared. This guard keeps the MCP projection honest even if
  * a future service regression returns `files=0` with `status='ok'`.
  */
-function withGraphStatus(value: unknown): unknown {
-  if (!isRecord(value)) return value;
+function withGraphStatus(value: Record<string, unknown>): Record<string, unknown> {
   const graph = isRecord(value.graph) ? value.graph : undefined;
   if (graph !== undefined && graph.status === 'ok' && graph.files === 0) {
     return { ...value, graph: { ...graph, status: 'degraded', stale: true, reason: 'scan-empty:0-files' } };
@@ -42,14 +32,28 @@ function withGraphStatus(value: unknown): unknown {
 
 export function createMcpServer(root = defaultRoot()): McpServer {
   const server = new McpServer({ name: 'ano', version: packageManifest.version });
-  for (const tool of toolCatalogForProfile(readConfig(root).profile)) server.registerTool(tool.name, { description: tool.summary, inputSchema: tool.input }, async (args: unknown) => {
+  const responses = new ToolResponses();
+  for (const tool of toolCatalogForProfile(readConfig(root).profile)) server.registerTool(tool.name, { description: tool.summary, inputSchema: tool.input }, async (args: unknown): Promise<ToolResult> => {
     try {
       const input = args as Record<string, unknown>;
-      const projectRoot = typeof input.root === 'string' ? resolve(input.root) : root;
+      const explicitRoot = typeof input.root === 'string' ? resolve(input.root) : undefined;
+      const projectRoot = explicitRoot ?? root;
+      const render = (value: unknown): ToolResult => responses.render(
+        tool.name,
+        isRecord(value) ? value : { value },
+        explicitRoot,
+      );
       // User-scope ANO serves any explicitly selected project. Each call opens
       // that project's own ledger; existingProjectRoot rejects non-Git/invalid
       // roots before state is created. Without root, use the client's cwd.
       if (tool.name === 'brief') {
+        if (input.source_read === true && typeof input.source_response === 'string') {
+          return responses.page({
+            id: input.source_response,
+            ...(typeof input.source_response_path === 'string' ? { path: input.source_response_path } : {}),
+            ...(typeof input.source_response_offset === 'number' ? { offset: input.source_response_offset } : {}),
+          }, explicitRoot);
+        }
         const briefInput: {
           include_memory_context?: true; context_budget?: number; micro_protocol?: true; source_read?: true;
           source_snapshot_id?: string; source_cursor?: string; source_page_bytes?: number;
@@ -79,15 +83,36 @@ export function createMcpServer(root = defaultRoot()): McpServer {
         if (typeof input.source_pm_page_bytes === 'number') briefInput.source_pm_page_bytes = input.source_pm_page_bytes;
         if (Array.isArray(input.source_pm_task_ids)) briefInput.source_pm_task_ids = input.source_pm_task_ids.filter((id): id is string => typeof id === 'string');
         if (typeof input.source_newest_first === 'boolean') briefInput.source_newest_first = input.source_newest_first;
-        const capabilityRoots = Array.isArray(input.capability_roots) ? input.capability_roots.filter((root): root is string => typeof root === 'string' && root.length > 0) : undefined;
+        const capabilityRoots = Array.isArray(input.capability_roots) ? input.capability_roots.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0) : undefined;
+        if (input.source_read === true) {
+          const requestedPageBytes = briefInput.source_pm_tasks === true
+            ? briefInput.source_pm_page_bytes
+            : briefInput.source_file !== undefined
+              ? briefInput.source_file_page_bytes
+              : briefInput.source_page_bytes;
+          return await responses.renderSource(async (pageBytes) => {
+            const pageInput = pageBytes === undefined
+              ? briefInput
+              : briefInput.source_pm_tasks === true
+                ? { ...briefInput, source_pm_page_bytes: pageBytes }
+                : briefInput.source_file !== undefined
+                  ? { ...briefInput, source_file_page_bytes: pageBytes }
+                  : { ...briefInput, source_page_bytes: pageBytes };
+            return withGraphStatus(await brief(projectRoot, pageInput, { ...(capabilityRoots === undefined ? {} : { capabilityRoots }) }));
+          }, explicitRoot, requestedPageBytes);
+        }
         const response = await brief(projectRoot, briefInput, { ...(capabilityRoots === undefined ? {} : { capabilityRoots }) });
-        return result(withGraphStatus(response), input.source_read === true);
+        return render(withGraphStatus(response));
       }
-      if (tool.name === 'explore') return result(withGraphStatus(await explore(projectRoot, String(input.query), typeof input.budget === 'number' ? input.budget : 100)));
-      if (tool.name === 'track' && input.kind === 'task' && input.operation === 'create') return result(await trackTask(projectRoot, input.payload as Record<string, unknown>, String(input.idem_key)));
+      if (tool.name === 'explore') {
+        const budget = typeof input.budget === 'number' ? input.budget : 100;
+        const offset = typeof input.offset === 'number' ? input.offset : 0;
+        return render(withGraphStatus(await explore(projectRoot, String(input.query), budget, undefined, { offset, full: true })));
+      }
+      if (tool.name === 'track' && input.kind === 'task' && input.operation === 'create') return render(await trackTask(projectRoot, input.payload as Record<string, unknown>, String(input.idem_key)));
       if (tool.name === 'track' && input.kind === 'task') {
         const payload = isRecord(input.payload) ? input.payload : {};
-        return result(await trackTaskUpdate(projectRoot, { ...payload, operation: input.operation }, String(input.idem_key)));
+        return render(await trackTaskUpdate(projectRoot, { ...payload, operation: input.operation }, String(input.idem_key)));
       }
       if (tool.name === 'track' && input.kind === 'takeover') {
         const operation = typeof input.operation === 'string' ? input.operation : '';
@@ -96,7 +121,7 @@ export function createMcpServer(root = defaultRoot()): McpServer {
         switch (operation) {
           case 'grant': {
             const scope = Array.isArray(payload.scope) ? payload.scope : [];
-            return result(await takeoverGrant(projectRoot, {
+            return render(await takeoverGrant(projectRoot, {
               scope: scope.map((entry) => String(entry)),
               grantedBy: String(payload.granted_by ?? ''),
               role: String(payload.role ?? ''),
@@ -104,25 +129,25 @@ export function createMcpServer(root = defaultRoot()): McpServer {
             }));
           }
           case 'apply': {
-            if (!confirm) return error('takeover apply requires payload.confirm=true');
-            return result(await takeoverApply(projectRoot, { authorizationId: String(payload.authorization_id ?? '') }));
+            if (!confirm) return toolError('takeover apply requires payload.confirm=true');
+            return render(await takeoverApply(projectRoot, { authorizationId: String(payload.authorization_id ?? '') }));
           }
           case 'status':
-            return result(takeoverStatusSurface(projectRoot));
+            return render(takeoverStatusSurface(projectRoot));
           case 'recover': {
-            if (!confirm) return error('takeover recover requires payload.confirm=true');
-            return result(await takeoverRecover(projectRoot));
+            if (!confirm) return toolError('takeover recover requires payload.confirm=true');
+            return render(await takeoverRecover(projectRoot));
           }
           case 'disable': {
-            if (!confirm) return error('takeover disable requires payload.confirm=true');
-            return result(await takeoverDisable(projectRoot));
+            if (!confirm) return toolError('takeover disable requires payload.confirm=true');
+            return render(await takeoverDisable(projectRoot));
           }
           case 'revoke': {
-            if (!confirm) return error('takeover revoke requires payload.confirm=true');
-            return result(await takeoverRevoke(projectRoot));
+            if (!confirm) return toolError('takeover revoke requires payload.confirm=true');
+            return render(await takeoverRevoke(projectRoot));
           }
           default:
-            return error(`track takeover operation ${operation} is not implemented; no mutation was performed.`);
+            return toolError(`track takeover operation ${operation} is not implemented; no mutation was performed.`);
         }
       }
       if (tool.name === 'track' && input.kind === 'connection') {
@@ -130,37 +155,37 @@ export function createMcpServer(root = defaultRoot()): McpServer {
         const payload = isRecord(input.payload) ? input.payload : {};
         const expectedDigest = payload.expected_digest;
         if (expectedDigest !== undefined && (typeof expectedDigest !== 'string' || expectedDigest.length === 0)) {
-          return error('track connection payload.expected_digest must be a non-empty string');
+          return toolError('track connection payload.expected_digest must be a non-empty string');
         }
         const options = typeof expectedDigest === 'string' ? { expectedDigest } : {};
         switch (operation) {
           case 'plan':
-            return result(await (await loadConnect()).planConnection(projectRoot));
+            return render(await (await loadConnect()).planConnection(projectRoot));
           case 'connect': {
             const outcome = await (await loadConnect()).connectProject(projectRoot, options);
             if (!outcome.report.connected) {
-              return error(`track connection connect did not complete (${outcome.report.reason ?? 'source-changed'}); nothing was written.`);
+              return toolError(`track connection connect did not complete (${outcome.report.reason ?? 'source-changed'}); nothing was written.`);
             }
-            return result(outcome);
+            return render(outcome);
           }
           case 'status':
-            return result(await (await loadConnect()).connectionStatus(projectRoot));
+            return render(await (await loadConnect()).connectionStatus(projectRoot));
           case 'export':
-            return result(await (await loadConnect()).exportConnection(projectRoot));
+            return render(await (await loadConnect()).exportConnection(projectRoot));
           case 'handoff':
-            return result(await (await loadConnect()).handoffReadiness(projectRoot));
+            return render(await (await loadConnect()).handoffReadiness(projectRoot));
           case 'migrate_plan':
-            return result(await migratePlanSurface(projectRoot));
+            return render(await migratePlanSurface(projectRoot));
           case 'migrate_apply':
             // T-072: explicit legacy-write assertion for the MCP branch; the
             // service applies the same gate, so enforced refuses the legacy
             // PM→ANO migration while recovery/disabled keep their semantics.
             assertLegacyConnectWriteAllowed(projectRoot);
-            return result(await migrateApplySurface(projectRoot, payload, String(input.idem_key)));
+            return render(await migrateApplySurface(projectRoot, payload, String(input.idem_key)));
           case 'reconcile':
-            return result(await migrateReconcileSurface(projectRoot));
+            return render(await migrateReconcileSurface(projectRoot));
           default:
-            return error(`track connection operation ${operation} is not implemented; no mutation was performed.`);
+            return toolError(`track connection operation ${operation} is not implemented; no mutation was performed.`);
         }
       }
       if (tool.name === 'track' && input.kind === 'capability') {
@@ -179,24 +204,24 @@ export function createMcpServer(root = defaultRoot()): McpServer {
           ...(payload.allow_public_network === true ? { allow_public_network: true } : {}),
         };
         switch (operation) {
-          case 'list': return result(await capabilityListSurface(projectRoot, capabilityInput as never));
-          case 'load': return result(await capabilityLoadSurface(projectRoot, capabilityInput as never));
-          case 'sync': return result(await capabilitySyncSurface(projectRoot, capabilityInput as never));
-          case 'recall': return result(await capabilityRecallSurface(projectRoot, capabilityInput as never));
+          case 'list': return render(await capabilityListSurface(projectRoot, capabilityInput as never));
+          case 'load': return render(await capabilityLoadSurface(projectRoot, capabilityInput as never));
+          case 'sync': return render(await capabilitySyncSurface(projectRoot, capabilityInput as never));
+          case 'recall': return render(await capabilityRecallSurface(projectRoot, capabilityInput as never));
           default:
-            return error(`track capability operation ${operation} is not implemented; no mutation was performed.`);
+            return toolError(`track capability operation ${operation} is not implemented; no mutation was performed.`);
         }
       }
       if (tool.name === 'note' && input.operation === 'revise') {
         const { root: _root, operation: _operation, ...body } = input;
-        return result(await noteRevise(projectRoot, body as never));
+        return render(await noteRevise(projectRoot, body as never));
       }
       if (tool.name === 'note' && input.operation === 'relate') {
         const { root: _root, operation: _operation, ...body } = input;
-        return result(await noteRelate(projectRoot, body as never));
+        return render(await noteRelate(projectRoot, body as never));
       }
-      if (tool.name === 'note') return result(await note(projectRoot, input as never));
-      if (tool.name === 'recall' && input.mode === 'probe') return result(await recallProbe(projectRoot, input as never));
+      if (tool.name === 'note') return render(await note(projectRoot, input as never));
+      if (tool.name === 'recall' && input.mode === 'probe') return render(await recallProbe(projectRoot, input as never));
       if (tool.name === 'recall' && input.capability_hybrid === true) {
         const capabilityInput = {
           ...(input.query === undefined ? {} : { query: String(input.query) }),
@@ -210,16 +235,16 @@ export function createMcpServer(root = defaultRoot()): McpServer {
           ...(typeof input.candidate_budget === 'number' ? { candidate_budget: input.candidate_budget } : {}),
           ...(typeof input.token_budget === 'number' ? { token_budget: input.token_budget } : {}),
         };
-        return result(await capabilityRecallSurface(projectRoot, capabilityInput as never));
+        return render(await capabilityRecallSurface(projectRoot, capabilityInput as never));
       }
-      if (tool.name === 'recall') return result(await recall(projectRoot, input as never));
-      if (tool.name === 'verify' && input.scope === 'task') return result(await verifySurface(projectRoot, input));
-      if (tool.name === 'verify' && input.scope === 'release') return result(await releaseVerification(projectRoot, input));
-      if (tool.name === 'verify' && input.scope === 'context') return result(await verifyContext(projectRoot, input as never));
-      if (tool.name === 'audit' && typeof input.scope === 'string') return result(await auditSurface(projectRoot, input));
+      if (tool.name === 'recall') return render(await recall(projectRoot, input as never));
+      if (tool.name === 'verify' && input.scope === 'task') return render(await verifySurface(projectRoot, input));
+      if (tool.name === 'verify' && input.scope === 'release') return render(await releaseVerification(projectRoot, input));
+      if (tool.name === 'verify' && input.scope === 'context') return render(await verifyContext(projectRoot, input as never));
+      if (tool.name === 'audit' && typeof input.scope === 'string') return render(await auditSurface(projectRoot, input));
       const scope = typeof input.scope === 'string' ? ` scope=${input.scope}` : typeof input.kind === 'string' ? ` kind=${input.kind}` : '';
-      return error(`${tool.name}:${scope} this scope is not implemented; no mutation was performed.`);
-    } catch (cause) { return error(cause); }
+      return toolError(`${tool.name}:${scope} this scope is not implemented; no mutation was performed.`);
+    } catch (cause) { return toolError(cause); }
   });
   return server;
 }
