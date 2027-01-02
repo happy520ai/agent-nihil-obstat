@@ -63,8 +63,11 @@ export interface ReleaseGateResult {
   readonly ciOkNote: string;
 }
 
-const RELEASE_TAG_REF_PATTERN = /^refs\/tags\/(v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?))$/u;
-const SEMVER_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u;
+// Strict SemVer 2.0.0 (major.minor.patch with optional pre-release; no build metadata in git tags).
+const STRICT_SEMVER_CORE = '(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)';
+const STRICT_PRERELEASE_ID = '(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)';
+const SEMVER_VERSION_PATTERN = new RegExp(`^${STRICT_SEMVER_CORE}(?:-${STRICT_PRERELEASE_ID}(?:\\.${STRICT_PRERELEASE_ID})*)?$`, 'u');
+const RELEASE_TAG_REF_PATTERN = new RegExp(`^refs/tags/(v(${STRICT_SEMVER_CORE}(?:-${STRICT_PRERELEASE_ID}(?:\\.${STRICT_PRERELEASE_ID})*)?))$`, 'u');
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/u;
 
 export function parseReleaseTag(ref: string): ParsedReleaseTag {

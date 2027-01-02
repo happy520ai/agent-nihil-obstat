@@ -53,16 +53,36 @@ function fakeFetch(bySha: Record<string, Array<Record<string, unknown>>>): typeo
   }) as typeof fetch;
 }
 
-test('parseReleaseTag and assertTagMatchesPackageVersion enforce strict semver tags', () => {
+test('parseReleaseTag and assertTagMatchesPackageVersion enforce strict SemVer 2.0.0 tags', () => {
   assert.deepEqual(parseReleaseTag('refs/tags/v1.0.0'), { tag: 'v1.0.0', version: '1.0.0', prerelease: false });
+  assert.deepEqual(parseReleaseTag('refs/tags/v0.1.0-alpha.0'), { tag: 'v0.1.0-alpha.0', version: '0.1.0-alpha.0', prerelease: true });
   assert.deepEqual(parseReleaseTag('refs/tags/v0.9.0-rc.1'), { tag: 'v0.9.0-rc.1', version: '0.9.0-rc.1', prerelease: true });
+  // Alphanumeric pre-release identifier with leading digits is valid per SemVer 2.0.0.
+  assert.deepEqual(parseReleaseTag('refs/tags/v1.2.3-0.alpha.01a'), { tag: 'v1.2.3-0.alpha.01a', version: '1.2.3-0.alpha.01a', prerelease: true });
+
+  // Non-tag refs, missing prefix, incomplete version, build metadata.
   assert.throws(() => parseReleaseTag('refs/heads/main'), /Invalid release tag ref/u);
   assert.throws(() => parseReleaseTag('refs/tags/1.0.0'), /Invalid release tag ref/u);
   assert.throws(() => parseReleaseTag('refs/tags/v1.0'), /Invalid release tag ref/u);
   assert.throws(() => parseReleaseTag('refs/tags/v1.0.0+meta'), /Invalid release tag ref/u);
 
+  // Leading zeros in numeric core or numeric pre-release identifiers are invalid SemVer 2.0.0.
+  assert.throws(() => parseReleaseTag('refs/tags/v01.0.0'), /Invalid release tag ref/u);
+  assert.throws(() => parseReleaseTag('refs/tags/v1.02.0'), /Invalid release tag ref/u);
+  assert.throws(() => parseReleaseTag('refs/tags/v1.0.03'), /Invalid release tag ref/u);
+  assert.throws(() => parseReleaseTag('refs/tags/v1.0.0-01'), /Invalid release tag ref/u);
+  assert.throws(() => parseReleaseTag('refs/tags/v1.0.0-rc.01'), /Invalid release tag ref/u);
+
+  // Empty or illegal pre-release segments.
+  assert.throws(() => parseReleaseTag('refs/tags/v1.0.0-'), /Invalid release tag ref/u);
+  assert.throws(() => parseReleaseTag('refs/tags/v1.0.0-.rc'), /Invalid release tag ref/u);
+  assert.throws(() => parseReleaseTag('refs/tags/v1.0.0-rc.'), /Invalid release tag ref/u);
+  assert.throws(() => parseReleaseTag('refs/tags/v1.0.0-rc..1'), /Invalid release tag ref/u);
+  assert.throws(() => parseReleaseTag('refs/tags/v1.0.0-rc_1'), /Invalid release tag ref/u);
+
   assert.doesNotThrow(() => assertTagMatchesPackageVersion('0.9.0', '0.9.0'));
   assert.throws(() => assertTagMatchesPackageVersion('0.9.0', '0.1.1'), /does not match package\.json/u);
+  assert.throws(() => assertTagMatchesPackageVersion('0.9.0', '01.9.0'), /not valid semver/u);
 });
 
 test('evaluateCiOkCheckRuns requires the newest ci-ok check-run on the exact SHA to succeed', () => {
