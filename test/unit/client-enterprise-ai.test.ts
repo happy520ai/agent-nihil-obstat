@@ -177,8 +177,12 @@ test('four adapters are declared, unverified, evidence-backed and registry-consi
   for (const id of ['amazon-q', 'codegeex', 'tongyi-lingma', 'comate']) {
     const descriptor = defaultRegistry.get(id);
     assert.equal(descriptor.identityStatus, 'declared', `${id} identity is publicly verified`);
-    assert.equal(descriptor.initialVerdict, 'unverified', `${id} must start unverified`);
+    const expectedInitial = id === 'codegeex' ? 'unavailable' : 'unverified';
+    assert.equal(descriptor.initialVerdict, expectedInitial, `${id} initialVerdict must match support status`);
     assert.notEqual(descriptor.initialVerdict, 'validated');
+    if (id === 'codegeex') {
+      assert.equal(descriptor.support?.status, 'unsupported', 'codegeex support claim removed under ADR-018');
+    }
     assert.ok(descriptor.officialSources.length >= 1, `${id} must cite an official source`);
     assert.deepEqual(descriptor.productForms, expected[id]);
     assert.ok(

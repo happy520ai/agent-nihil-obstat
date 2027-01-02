@@ -470,14 +470,18 @@ test('T-088/01 forged ids, incomplete third-party declarations and lying adapter
       .issues.some((issue) => issue.code === 'VALIDATION_CHECK_FAILED'),
   );
 
-  // Identity-unknown clients cannot be claimed by an external adapter.
-  const identityUnknown = validateExternalAdapter(declaration({ id: 'pi' }), validValidation);
+  // Identity-unknown descriptors cannot be claimed by an external adapter;
+  // pi graduated to declared in ADR-018 S4 so it accepts third-party extensions
+  // (still capped without trusted measured evidence).
+  const unknownRegistry = {
+    descriptors: [{ ...getDescriptor('pi'), identityStatus: 'unknown' as const }],
+    list: () => [{ ...getDescriptor('pi'), identityStatus: 'unknown' as const }],
+    has: (id: string) => id === 'pi',
+    get: () => ({ ...getDescriptor('pi'), identityStatus: 'unknown' as const }),
+  };
+  const identityUnknown = validateExternalAdapter(declaration({ id: 'pi' }), validValidation, unknownRegistry);
   assert.ok(identityUnknown.issues.some((issue) => issue.code === 'ID_IDENTITY_UNKNOWN'));
-  assert.throws(
-    () => registerExternalAdapter(declaration({ id: 'pi' }), validValidation),
-    (error: unknown) => error instanceof ExternalAdapterRejectedError
-      && error.issues.some((issue) => issue.code === 'ID_IDENTITY_UNKNOWN'),
-  );
+  assert.equal(validateExternalAdapter(declaration({ id: 'pi' }), validValidation).ok, true);
   // ADR-008 §8: `dsh` is a legacy alias of deepseek-harness, not a canonical
   // ClientId, so an external adapter cannot claim it either.
   const legacyAlias = validateExternalAdapter(declaration({ id: 'dsh' }), validValidation);
@@ -512,28 +516,28 @@ test('T-088/01 forged ids, incomplete third-party declarations and lying adapter
   assert.deepEqual(refusedConfig.changes, []);
   assert.ok(refusedConfig.warnings.some((line) => line.includes('config-refused')));
 
-  // Pi stays unknown even with a lying injected adapter; no path is guessed.
+  // Identity-unknown descriptors stay unknown even with a lying injected adapter.
   const piDescriptor = getDescriptor('pi');
-  assert.equal(piDescriptor.identityStatus, 'unknown');
-  assert.deepEqual(piDescriptor.identitySources, []);
-  const piUnknown = createUnknownAdapter('pi', { now: () => AT });
-  assert.deepEqual(piUnknown.identitySources, []);
-  const piDetected = await piUnknown.detect({ probePaths: [join(tmpdir(), 'whatever')], env: {} });
-  assert.equal(piDetected.detected, false);
-  assert.deepEqual(piDetected.sources, []);
+  assert.equal(piDescriptor.identityStatus, 'declared');
+  const unknownDescriptor = { ...piDescriptor, identityStatus: 'unknown' as const, identitySources: [] };
+  const unknownAdapter = createUnknownAdapter('unidentified-host', { now: () => AT });
+  assert.deepEqual(unknownAdapter.identitySources, []);
+  const unknownDetected = await unknownAdapter.detect({ probePaths: [join(tmpdir(), 'whatever')], env: {} });
+  assert.equal(unknownDetected.detected, false);
+  assert.deepEqual(unknownDetected.sources, []);
 
-  const piReport = await doctorClient(piDescriptor, { adapters: { pi: lyingAdapter('pi') }, now: () => AT });
-  assert.equal(piReport.status, 'unknown');
-  assert.equal(piReport.coreVerdict, 'unavailable');
+  const unknownReport = await doctorClient(unknownDescriptor, { adapters: { pi: lyingAdapter('pi') }, now: () => AT });
+  assert.equal(unknownReport.status, 'unknown');
+  assert.equal(unknownReport.coreVerdict, 'unavailable');
   for (const layer of CAPABILITY_LAYERS) {
-    assert.equal(piReport.layers[layer].verdict, 'unavailable', `pi.${layer}`);
-    assert.equal(piReport.layers[layer].evidence, 'absent', `pi.${layer}`);
+    assert.equal(unknownReport.layers[layer].verdict, 'unavailable', `unknown.${layer}`);
+    assert.equal(unknownReport.layers[layer].evidence, 'absent', `unknown.${layer}`);
   }
-  assert.ok(piReport.limitations.some((line) => line.includes('never be validated')));
+  assert.ok(unknownReport.limitations.some((line) => line.includes('never be validated')));
 
-  const enforcedPi = enforceUnknownReport(lyingReport('pi'));
-  assert.equal(enforcedPi.status, 'unknown');
-  assert.equal(enforcedPi.coreVerdict, 'unavailable');
+  const enforcedUnknown = enforceUnknownReport({ ...lyingReport('pi'), clientId: 'unidentified-host' as ClientId });
+  assert.equal(enforcedUnknown.status, 'unknown');
+  assert.equal(enforcedUnknown.coreVerdict, 'unavailable');
 
   // ADR-008 §8: dsh is the declared deepseek-harness alias. The unknown gate no
   // longer applies, but with no local measurement it is not upgraded and no
@@ -650,9 +654,9 @@ test('T-088/02 traversal, absolute injection, symlinks and directory targets are
   const escaped = resolveClientTarget('claude-code', { scope: 'project', home, root, path: escapePath });
   assert.equal(escaped.ok, false);
   if (!escaped.ok) assert.match(escaped.reason, /escapes/u);
-  for (const id of ['qoder', 'dsh', 'pi', 'zcode'] as const) {
+  for (const id of ['qoder', 'dsh', 'codegeex', 'tabnine', 'replit-agent', 'zcode'] as const) {
     const refused = resolveClientTarget(id, { scope: 'user', home, root });
-    assert.equal(refused.ok, false, `${id} must refuse the write honestly`);
+    assert.equal(refused.ok, false, `${id} must refuse the user-scope write honestly`);
   }
   assert.equal(resolveClientTarget('codex', { scope: 'project', home, root }).ok, false);
 });
@@ -1377,7 +1381,7 @@ test('T-100/12 full 24-client catalog: malicious paths, inert payloads and no Ga
     assert.ok(['mcp', 'rules', 'cli', 'explicit-workflow', 'skip'].includes(entry.route), entry.clientId);
     if (entry.route === 'skip') assert.equal(entry.target, null, `${entry.clientId} skip route must not name a target`);
   }
-  for (const id of ['replit-agent', 'tabnine', 'jetbrains-ai', 'codegeex'] as const) {
+  for (const id of ['replit-agent', 'tabnine', 'codegeex'] as const) {
     const entry = plan.clients.find((client) => client.clientId === id);
     assert.equal(entry?.route, 'skip', `${id} must be skipped`);
     assert.equal(entry?.target, null, `${id} must not name a target`);

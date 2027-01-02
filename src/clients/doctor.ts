@@ -57,7 +57,7 @@ import {
 } from './types.ts';
 
 export { unavailableLayerReports };
-import { defaultRegistry, type ClientRegistry } from './registry.ts';
+import { defaultRegistry, resolveClientSupportStatus, type ClientRegistry } from './registry.ts';
 import { redactClientConfigEntry } from './redact.ts';
 import { createAmazonQAdapter } from './amazon-q.ts';
 import { antigravityAdapter } from './antigravity.ts';
@@ -81,7 +81,7 @@ import { tabnineAdapter } from './tabnine.ts';
 import { createTongyiLingmaAdapter } from './tongyi-lingma.ts';
 import { traeAdapter } from './trae.ts';
 import { zedAdapter } from './zed.ts';
-import { piAdapter } from './unknown.ts';
+import { createPiAdapter } from './pi.ts';
 
 // ---------------------------------------------------------------------------
 // Public option/report types
@@ -200,7 +200,7 @@ export function registerAllClientAdapters(
     'kilo-code': createKiloCodeAdapter(context),
     openclaw: createOpenClawAdapter(context),
     opencode: opencodeAdapter,
-    pi: piAdapter,
+    pi: createPiAdapter(context),
     qoder: createQoderAdapter(context),
     'replit-agent': replitAgentAdapter,
     tabnine: tabnineAdapter,
@@ -1332,6 +1332,7 @@ function crashedClientReport(descriptor: ClientDescriptor, error: unknown, at: s
     coreVerdict: 'unavailable',
     layers: unavailableLayerReports(at, `client:${descriptor.id}`),
     generatedAt: at,
+    support: resolveClientSupportStatus(descriptor, at),
     limitations: [
       ...descriptor.notes,
       'client probe crashed; this report is an isolated failure and does not block other clients',
@@ -1355,6 +1356,7 @@ function unknownClientReport(descriptor: ClientDescriptor, at: string): ClientRe
     coreVerdict: 'unavailable',
     layers,
     generatedAt: at,
+    support: resolveClientSupportStatus(descriptor, at),
     limitations,
     errors: [],
   };
@@ -1482,9 +1484,20 @@ export async function doctorClient(
     }
   }
 
+  const support = resolveClientSupportStatus(descriptor, at);
+  const supportLimitations: string[] = [];
+  if (support.effectiveStatus === 'needs-retest') {
+    supportLimitations.push(
+      `support status needs-retest (需重测): last tested ${support.testedAt ?? 'unknown'} (${support.ageDays ?? 'unknown'} days ago, limit ${support.maxAgeDays} days)`,
+    );
+  } else if (support.effectiveStatus === 'unsupported') {
+    supportLimitations.push(`unsupported (不支持): ${support.reason ?? 'dropped from support'}`);
+  }
+
   const coreVerdict = weakestVerdict(CORE_LAYERS.map((layer) => layers[layer].verdict));
   const allLimitations = dedupe([
     ...limitations,
+    ...supportLimitations,
     ...descriptor.notes,
     ...extensionLimitations,
     ...errors.map((error) => `${error.code}: ${error.message}`),
@@ -1498,6 +1511,7 @@ export async function doctorClient(
     coreVerdict,
     layers,
     generatedAt: at,
+    support,
     limitations: allLimitations,
     errors,
   };

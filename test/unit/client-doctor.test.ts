@@ -314,7 +314,7 @@ test('registry registers the 24 canonical clients, maps cloudcode/dsh aliases, a
   assert.equal(dsh.identityStatus, 'declared');
   assert.equal(defaultRegistry.get('deepseek-harness').id, 'deepseek-harness');
 
-  assert.equal(defaultRegistry.get('pi').identityStatus, 'unknown');
+  assert.equal(defaultRegistry.get('pi').identityStatus, 'declared');
   assert.equal(defaultRegistry.get('qoder').identityStatus, 'unverified');
 
   for (const unknown of ['nope', '', 'Claude-Code', 'cloudcode2', 'dsh2', 'cloud', 'deepseek-harness2']) {
@@ -686,9 +686,18 @@ test('unknown clients stay unknown and can never be validated, even with a lying
     verify: async () => successfulVerify(at),
   };
 
+  const unknownDescriptor: ClientDescriptor = {
+    ...defaultRegistry.get('pi'),
+    identityStatus: 'unknown',
+    identitySources: [],
+    configCandidates: [],
+  };
+  const customRegistry = createRegistry([unknownDescriptor]);
+
   const home = await temp('ano doctor unknown ');
   try {
     const report = await doctorClients({
+      registry: customRegistry,
       clientIds: ['pi'],
       adapters: { pi: liar },
       home,
@@ -756,6 +765,7 @@ test('the 21 ADR-008 tools start declared but unverified and cite official sourc
   for (const id of M11_LEGACY_IDS) {
     assert.equal((ADR_008_TOOL_IDS as readonly string[]).includes(id), false, `${id} is a legacy non-catalog client`);
   }
+  const UNSUPPORTED_TOOL_IDS = new Set(['replit-agent', 'tabnine', 'codegeex']);
   for (const id of ADR_008_TOOL_IDS) {
     const descriptor = defaultRegistry.get(id);
     assert.ok(
@@ -763,7 +773,8 @@ test('the 21 ADR-008 tools start declared but unverified and cite official sourc
       `${id} identity is publicly verified (ADR-008 §3)`,
     );
     assert.notEqual(descriptor.identityStatus, 'unknown', `${id} must not be an unknown identity`);
-    assert.equal(descriptor.initialVerdict, 'unverified', `${id} must start unverified`);
+    const expectedInitial = UNSUPPORTED_TOOL_IDS.has(id) ? 'unavailable' : 'unverified';
+    assert.equal(descriptor.initialVerdict, expectedInitial, `${id} initialVerdict must match support status`);
     assert.notEqual(descriptor.initialVerdict, 'validated');
     assert.ok(descriptor.officialSources.length >= 1, `${id} must cite an official source`);
   }
@@ -859,7 +870,7 @@ test('legacy M11 ids, aliases and report schemas stay compatible', () => {
     assert.equal(resolveClientId(id), id);
   }
   assert.equal(defaultRegistry.get('claude-code').alias, 'cloudcode');
-  assert.equal(defaultRegistry.get('pi').identityStatus, 'unknown');
+  assert.equal(defaultRegistry.get('pi').identityStatus, 'declared');
   assert.equal(defaultRegistry.get('qoder').identityStatus, 'unverified');
   assert.equal(defaultRegistry.get('zcode').identityStatus, 'declared');
 });
