@@ -4,16 +4,14 @@ Agent Nihil Obstat (ANO) inspects local source repositories, project ledgers, an
 
 ## Supported Versions
 
-ANO is distributed via [GitHub Releases](https://github.com/happy520ai/agent-nihil-obstat/releases) (npm publication is currently deferred). Two pre-release versions have been published (`v0.1.0-alpha.0` and `v0.1.0`), and the project is actively hardening toward `1.0.0`.
+ANO is distributed exclusively via [GitHub Releases](https://github.com/happy520ai/agent-nihil-obstat/releases) (npm publication is currently deferred). Two pre-release tarballs have been published so far (`v0.1.0-alpha.0` and `v0.1.0`). Only official tarballs published on GitHub Releases for `happy520ai/agent-nihil-obstat` are released packages; `main` is the active development branch.
 
-| Version / Release | Supported | Notes |
+| Version / Channel | Status | Notes |
 | --- | --- | --- |
-| Latest pre-1.0 release (`0.1.x`) & `main` | Yes | Security fixes ship in the next pre-1.0 release; no backports to earlier `0.1.x` tags. |
-| `v0.1.0` (pre-release, 2026-12-29) | Upgrade recommended | Superseded by `0.1.1` on `main`; security fixes land in the next release rather than being backported. |
-| `v0.1.0-alpha.0` (pre-release, 2026-12-13) | No | Superseded early preview; upgrade to the latest release. |
-| `1.0.x` (once released) | Yes | Latest minor line of the current major version receives security fixes. |
-
-Only tarballs published on official GitHub Releases for `happy520ai/agent-nihil-obstat` are supported.
+| `v0.1.0` (GitHub Release, 2026-12-29) | Supported (latest published pre-release) | Accepts security reports. Fixes ship in the next pre-1.0 release rather than being backported to older `0.1.x` tags. |
+| `v0.1.0-alpha.0` (GitHub Release, 2026-12-13) | Not supported | Superseded early preview; upgrade to the latest published release. |
+| `main` (`0.1.1` in development) | Development branch (unreleased) | Not a published package; security fixes land here before the next tagged GitHub Release. |
+| `1.0.x` (future policy, not yet released) | Planned | Once `1.0.0` is released, the latest minor line of the current major version will receive security fixes. |
 
 ## Reporting a Vulnerability
 
@@ -26,21 +24,21 @@ Use GitHub's **Private Vulnerability Reporting** channel (enabled on this reposi
 
 To help us reproduce and assess the report quickly, please include:
 
-1. Affected version, tag, or commit SHA, plus OS and Node.js version (`node --version`).
+1. Affected release tag or commit SHA, plus OS and Node.js version (`node --version`).
 2. Affected component or file path (for example, CLI, MCP server, HTTP/dashboard server, verification adapter, or backup/connect path).
 3. Minimal reproduction steps or a proof-of-concept using synthetic data (never real credentials).
 4. Expected vs. actual behavior and your assessment of security impact.
 
 ## Response Timeline
 
-We handle private reports on a best-effort timeline as follows:
+We handle private reports on a best-effort timeline measured explicitly as follows:
 
-| Milestone | Target |
-| --- | --- |
-| Initial acknowledgment | Within **72 hours** (3 calendar days) |
-| Triage, reproduction & scope confirmation | Within **7 calendar days** |
-| Status updates on open reports | At least every **14 calendar days** |
-| Remediation & coordinated disclosure | **30 days** (Critical/High), **60 days** (Medium), **90 days** (Low) |
+| Milestone | Target | Clock starts |
+| --- | --- | --- |
+| Initial acknowledgment | Within **72 hours** (3 calendar days) | Date private report is received |
+| Triage, reproduction & scope/severity confirmation | Within **7 calendar days** | Date private report is received |
+| Status updates on open reports | At least every **14 calendar days** | Date private report is received |
+| Remediation & coordinated disclosure | **30 days** (Critical/High), **60 days** (Medium), **90 days** (Low) | Date severity and scope are confirmed during triage |
 
 If a complex fix (for example, a cross-module or protocol-level change) requires more time, we will agree on an updated disclosure date with the reporter inside the private GitHub Security Advisory. We coordinate public disclosure through GitHub Security Advisories (requesting a CVE when applicable) and credit reporters who opt in.
 
@@ -54,7 +52,7 @@ The following security boundaries are part of ANO's architecture (see `docs/secu
 - **Human-only release actions**: release approval, attestation, baseline approval, and push/publish actions are human CLI or protected-environment workflows, never MCP tools.
 - **Host client limits**: MCP host clients currently do not provide output interception; `untrusted: true` metadata is a boundary marker, not a host-enforced sandbox.
 - **Local HTTP surfaces**: the read-only UI, dashboard, Connect wizard, and optional HTTP MCP server bind to loopback (`127.0.0.1`) by default; non-loopback HTTP MCP requires explicit `allowRemote: true` and TLS.
-- **Durable record vs. caches**: cached SQLite databases under `.ano/cache/` can be rebuilt; `.ano/ledger/` is the authoritative project record.
+- **Durable record vs. caches**: `.ano/ledger/` is the authoritative project record; derived index caches under `.ano/cache/` (such as `views.db` and `graph.db`) can be rebuilt, while `.ano/cache/memory-staging.db` holds non-rebuilt staging state.
 
 ## Scope & Safe Harbor
 
