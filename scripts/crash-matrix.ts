@@ -1314,6 +1314,7 @@ function parseCliArgs(argv: readonly string[]): CrashMatrixOptions {
   const concurrency = intFlag('--concurrency', defaultConcurrency);
   const batchSize = intFlag('--batch-size', 10);
   const maxDelayMs = intFlag('--max-delay-ms', 40);
+  const safetyTimeoutMs = intFlag('--safety-timeout-ms', process.platform === 'win32' ? 45_000 : 25_000);
   const outPath = valueOf('--out');
   return {
     rounds,
@@ -1321,6 +1322,7 @@ function parseCliArgs(argv: readonly string[]): CrashMatrixOptions {
     concurrency,
     batchSize,
     maxDelayMs,
+    safetyTimeoutMs,
     keepOnFailure: argv.includes('--keep-on-failure'),
     progress: argv.includes('--progress'),
     ...(outPath === undefined ? {} : { outPath }),

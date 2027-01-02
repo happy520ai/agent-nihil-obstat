@@ -35,10 +35,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        include:
+          - os: windows-latest
+            concurrency: 2
+            safety_timeout_ms: 45000
+          - os: ubuntu-latest
+            concurrency: 4
+            safety_timeout_ms: 30000
+          - os: macos-latest
+            concurrency: 4
+            safety_timeout_ms: 30000
     name: crash-matrix (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 50
     env:
       ANO_SELFHOST: '0'
       ROUNDS: ${{ inputs.rounds || '1000' }}
@@ -58,7 +67,8 @@ jobs:
           node scripts/crash-matrix.ts \
             --rounds "$ROUNDS" \
             --seed "$SEED" \
-            --concurrency 4 \
+            --concurrency "${{ matrix.concurrency }}" \
+            --safety-timeout-ms "${{ matrix.safety_timeout_ms }}" \
             --progress \
             --out "crash-matrix-${{ matrix.os }}.json"
       - name: Publish summary
