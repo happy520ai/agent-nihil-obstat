@@ -1,5 +1,6 @@
 name: codeql
 
+# Standalone CodeQL workflow; not yet wired into `ci.yml`'s `ci-ok` required check.
 on:
   push:
     branches: [main]

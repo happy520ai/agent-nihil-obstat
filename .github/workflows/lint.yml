@@ -1,5 +1,7 @@
 name: lint
 
+# Standalone correctness and code-hygiene gate (`oxlint` + monotonic baseline).
+# Not yet wired into `ci.yml`'s `ci-ok` required check.
 on:
   push:
     branches: [main]
@@ -20,9 +22,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run lint
+      - name: Run oxlint baseline and cross-commit monotonicity check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_REF" ]; then
+            node scripts/check-lint.ts --base-ref "origin/$PR_BASE_REF"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            node scripts/check-lint.ts --base-ref "$PUSH_BEFORE"
+          else
+            node scripts/check-lint.ts
+          fi
