@@ -2,26 +2,57 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  ANO_SELFHOST: '0'
+
 jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: node scripts/check-schema.ts
+      - run: npm run check-docs
+      - run: npm run build:all
+      - run: npm pack --dry-run
+
+  # Every OS/Node lane runs the whole suite. Windows is about five times slower
+  # than Linux, so its lanes are split into shards; no test is dropped.
   test:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
         node: ['22.18.0', '24']
+        shard: ['1/4', '2/4', '3/4', '4/4']
+        exclude:
+          - { os: ubuntu-latest, shard: '2/4' }
+          - { os: ubuntu-latest, shard: '3/4' }
+          - { os: ubuntu-latest, shard: '4/4' }
+          - { os: macos-latest, shard: '2/4' }
+          - { os: macos-latest, shard: '3/4' }
+          - { os: macos-latest, shard: '4/4' }
+    name: test (${{ matrix.os }}, ${{ matrix.node }}${{ matrix.os == 'windows-latest' && format(', {0}', matrix.shard) || '' }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    env:
-      ANO_SELFHOST: '0'
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,15 +79,41 @@ jobs:
           go-version: '1.27.5'
       - run: npm ci --ignore-scripts
       - run: npm --prefix scripts ci --ignore-scripts
-      - run: npm run typecheck
-      # M30/T-221: build the dashboard plugin from current source so CI never smokes a stale dist.
+      # Tests read dist/ and the plugin bundle; build both from current source.
       - run: npm run build:all
-      - name: npm test (required pytest lane)
+      - name: npm test (required pytest and Go lanes)
         env:
           ANO_TEST_PYTHON: ${{ steps.setup-python.outputs.python-path }}
           ANO_TEST_PYTHON_REQUIRED: '1'
           ANO_TEST_GO_REQUIRED: '1'
+          # Coverage is measured by the coverage job and the nightly workflow.
+          ANO_TEST_COVERAGE: '0'
+          # A file whose process never exits fails by name instead of using up the job.
+          ANO_TEST_FILE_TIMEOUT_MS: '600000'
+          ANO_TEST_SHARD: ${{ matrix.os == 'windows-latest' && matrix.shard || '' }}
         run: npm test
+
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v7
+        id: setup-python
+        with:
+          python-version: '3.14'
+      - run: ${{ steps.setup-python.outputs.python-path }} -m pip install pytest==9.1.1
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+      - run: npm ci --ignore-scripts
+      - run: npm run build:all
       - name: npm run coverage (required Go/Python lanes)
         env:
           ANO_TEST_PYTHON: ${{ steps.setup-python.outputs.python-path }}
@@ -64,9 +121,43 @@ jobs:
           ANO_TEST_GO_REQUIRED: '1'
           M18_COVERAGE_CONCURRENCY: '1'
         run: npm run coverage
-      - run: node scripts/check-schema.ts
-      - run: npm run check-docs
+
+  # Verify the exact package on every hosted OS/Node lane, not only the pack manifest.
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        node: ['22.18.0', '24']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # M30/T-221: build the dashboard plugin from current source so CI never smokes a stale dist.
+      - run: npm run build:all
       - run: node scripts/smoke-dashboard-plugin.ts
-      - run: npm pack --dry-run
-      # Verify the exact package on every hosted OS/Node lane, not only the pack manifest.
       - run: npm run smoke:pack
+
+  # The only check branch protection requires. It fails unless every job above
+  # succeeded, so a skipped or cancelled lane can never count as a pass.
+  ci-ok:
+    if: always()
+    needs: [static, test, coverage, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every required job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

@@ -616,7 +616,10 @@ test('M39-02 sqlite ingest keeps stable unique ids above 1000 rows and fails clo
   const writer = new sqlite.DatabaseSync(dbPath);
   writer.exec('CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT)');
   const insert = writer.prepare('INSERT INTO products (id, name) VALUES (?, ?)');
+  // One transaction: an implicit commit per row cost 105 s on hosted Windows.
+  writer.exec('BEGIN');
   for (let id = 1; id <= 1001; id += 1) insert.run(id, `product-${id}`);
+  writer.exec('COMMIT');
   writer.close();
 
   try {
