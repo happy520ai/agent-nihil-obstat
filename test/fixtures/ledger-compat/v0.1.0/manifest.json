@@ -1,0 +1,50 @@
+{
+  "releaseTag": "v0.1.0",
+  "tarball": "agent-nihil-obstat-0.1.0.tgz",
+  "tarballSha256": "b5fa6ae7df267465c301b8161f70ada08dd4ff510146585e98a3af7b3fee09ed",
+  "eventCount": 6,
+  "eventHashes": [
+    {
+      "id": "01KDY022YG2W2457PZQFV90NVP",
+      "kind": "segment.started",
+      "hash": "36ab5e1801538d7520ad8c80857f25dada295162571d2e25edb15815a710ef27"
+    },
+    {
+      "id": "01KDY022YG5EKV0QYV8WD5QV56",
+      "kind": "task.created",
+      "hash": "f9e8cf67ebe791165c13739da9aa773e9201961a640805e623e23969b984a4be"
+    },
+    {
+      "id": "01KDY024X09QS4EBENGMSCK530",
+      "kind": "task.updated",
+      "hash": "9c8741dbc3f3f8ff1a58d0355db13d6db7525bc7abf0a7fc3c5c5c6b728b1d12"
+    },
+    {
+      "id": "01KDY026VG9T3D66R901FVGRMC",
+      "kind": "note.recorded",
+      "hash": "0c0e1abb98ad9fb23ecff2a16c313e669f1e19835af1e49c685226634e63121c"
+    },
+    {
+      "id": "01KDY02ARG9DC66YQYMWXVDE0T",
+      "kind": "segment.started",
+      "hash": "f10e37879baa0c1605cb78bf27ff0ece662456199b558c5db18fcf7158c1a970"
+    },
+    {
+      "id": "01KDY02ARGTDPBAY2SD7439GPY",
+      "kind": "task.created",
+      "hash": "f8c59ee3cc6d4aaac99f656721e3a5fe4440822392ec67d6cae162142c0a7f71"
+    }
+  ],
+  "segments": [
+    {
+      "name": "2026-01-02T00-00-01-000Z-fixture-v0.1.0-s1.jsonl",
+      "bytes": 2203,
+      "sha256": "7a9f2aeaaa9a9c699bec8fac2ac47cbba6012e21393babcf0962f5b5e0061c30"
+    },
+    {
+      "name": "2026-01-02T00-00-07-000Z-fixture-v0.1.0-s2.jsonl",
+      "bytes": 1111,
+      "sha256": "992bc783fa0205033be5152e36549b4a661cf20b1ca7114d7fe201448239081b"
+    }
+  ]
+}
