@@ -61,11 +61,31 @@ export const ledgerEventKinds = [
  */
 export const LEDGER_EVENT_SCHEMA_VERSION = 3 as const;
 
+/** On-disk ledger format version checked by current and future readers. */
+export const LEDGER_FORMAT_VERSION = 1 as const;
+export const LEDGER_FORMAT_FILENAME = 'format.json';
+
 export const ledgerEventSchema = z.object({
   id: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/),
   hlc: z.object({ physical: z.number().int().nonnegative(), logical: z.number().int().nonnegative(), actor: z.string().min(1) }).strict(),
   actor: z.string().min(1),
   kind: z.enum(ledgerEventKinds),
+  payload: z.record(z.string(), z.unknown()),
+  idem_key: z.string().min(1).max(128).optional(),
+  prev_hash: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+
+/**
+ * Structural envelope shared across ledger versions (closed fields, open
+ * dotted `kind`). Used only AFTER `ledgerEventSchema` fails, so readers from
+ * this release onward report `LEDGER_NEWER_VERSION` ("please upgrade") on a
+ * validly-framed future event kind instead of `LedgerIntegrityError`.
+ */
+export const ledgerEventEnvelopeSchema = z.object({
+  id: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/),
+  hlc: z.object({ physical: z.number().int().nonnegative(), logical: z.number().int().nonnegative(), actor: z.string().min(1) }).strict(),
+  actor: z.string().min(1),
+  kind: z.string().regex(/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$/u),
   payload: z.record(z.string(), z.unknown()),
   idem_key: z.string().min(1).max(128).optional(),
   prev_hash: z.string().regex(/^[a-f0-9]{64}$/),
@@ -106,6 +126,83 @@ export class LedgerIntegrityError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'LedgerIntegrityError';
+  }
+}
+
+export interface LedgerNewerVersionDetails {
+  readonly reason: 'format_version' | 'event_schema_version' | 'unknown_event_kind' | 'unknown_record_version';
+  readonly foundFormatVersion?: number;
+  readonly supportedFormatVersion: number;
+  readonly foundEventSchemaVersion?: number;
+  readonly supportedEventSchemaVersion: number;
+  readonly unknownKind?: string;
+  readonly segment?: string;
+}
+
+/**
+ * Thrown when a ledger was written by a newer ANO version whose format or event
+ * vocabulary exceeds what this binary supports. Intentionally distinct from
+ * `LedgerIntegrityError` so callers prompt the user to upgrade instead of
+ * treating the ledger as corrupted.
+ */
+export class LedgerNewerVersionError extends Error {
+  readonly code = 'LEDGER_NEWER_VERSION';
+  readonly details: LedgerNewerVersionDetails;
+  constructor(message: string, details: LedgerNewerVersionDetails) {
+    super(message);
+    this.name = 'LedgerNewerVersionError';
+    this.details = details;
+  }
+}
+
+function optionalPositiveInt(value: unknown, field: string, eventId: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    throw new LedgerIntegrityError(`Invalid ${field} in segment.started event ${eventId}`);
+  }
+  return value;
+}
+
+/**
+ * Check optional version metadata carried on `segment.started` headers written
+ * by newer ANO versions. Legacy segments omit these fields and remain valid.
+ */
+export function assertSegmentHeaderVersionCompatible(event: LedgerEvent, segment?: string): void {
+  if (event.kind !== 'segment.started') return;
+  const formatVersion = optionalPositiveInt(event.payload['ledger_format_version'], 'ledger_format_version', event.id);
+  const minReaderVersion = optionalPositiveInt(event.payload['min_reader_version'], 'min_reader_version', event.id);
+  const eventSchemaVersion = optionalPositiveInt(event.payload['event_schema_version'], 'event_schema_version', event.id);
+  if (minReaderVersion !== undefined && formatVersion !== undefined && minReaderVersion > formatVersion) {
+    throw new LedgerIntegrityError(
+      `Invalid segment.started event ${event.id}: min_reader_version (${minReaderVersion}) exceeds ledger_format_version (${formatVersion})`,
+    );
+  }
+  const requiredFormat = minReaderVersion ?? formatVersion;
+  if (requiredFormat !== undefined && requiredFormat > LEDGER_FORMAT_VERSION) {
+    throw new LedgerNewerVersionError(
+      `Ledger segment requires format version ${requiredFormat}, but this version of ANO supports up to format version ${LEDGER_FORMAT_VERSION}. Please upgrade ANO.`,
+      {
+        reason: 'format_version',
+        foundFormatVersion: requiredFormat,
+        supportedFormatVersion: LEDGER_FORMAT_VERSION,
+        ...(eventSchemaVersion === undefined ? {} : { foundEventSchemaVersion: eventSchemaVersion }),
+        supportedEventSchemaVersion: LEDGER_EVENT_SCHEMA_VERSION,
+        ...(segment === undefined ? {} : { segment }),
+      },
+    );
+  }
+  if (eventSchemaVersion !== undefined && eventSchemaVersion > LEDGER_EVENT_SCHEMA_VERSION) {
+    throw new LedgerNewerVersionError(
+      `Ledger segment uses event schema version ${eventSchemaVersion}, but this version of ANO supports up to event schema version ${LEDGER_EVENT_SCHEMA_VERSION}. Please upgrade ANO.`,
+      {
+        reason: 'event_schema_version',
+        ...(formatVersion === undefined ? {} : { foundFormatVersion: formatVersion }),
+        supportedFormatVersion: LEDGER_FORMAT_VERSION,
+        foundEventSchemaVersion: eventSchemaVersion,
+        supportedEventSchemaVersion: LEDGER_EVENT_SCHEMA_VERSION,
+        ...(segment === undefined ? {} : { segment }),
+      },
+    );
   }
 }
 

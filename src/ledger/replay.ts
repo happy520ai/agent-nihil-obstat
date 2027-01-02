@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareHlc } from '../core/hlc.ts';
-import { eventChain, hashEvent, LedgerIntegrityError, type LedgerEvent, type ViewReplayEntry } from './event.ts';
+import { eventChain, hashEvent, LedgerIntegrityError, LedgerNewerVersionError, type LedgerEvent, type ViewReplayEntry } from './event.ts';
 import { DEFAULT_SEGMENT_STREAM_CHUNK_BYTES, listSegmentFiles, scanSegment, scanSegmentFile, truncateSegmentFile } from './append.ts';
 import { ARCHIVE_DIR_NAME, listArchivedSegmentNames, readArchivedSegmentBytes } from './checkpoint.ts';
+import { assertLedgerFormatCompatible } from './format.ts';
 
 export interface SegmentReplay {
   name: string;
@@ -145,6 +146,7 @@ export function replayLedger(directory: string, options: ReplayOptions = {}): Re
 
 /** Parse outside the shared lock, then validate this snapshot before installing its views. */
 export function prepareReplaySnapshot(directory: string, options: ReplayOptions = {}): ReplaySnapshot {
+  assertLedgerFormatCompatible(directory);
   const names = listSegmentFiles(directory);
   const liveSet = new Set(names);
   const archivedNames = listArchivedSegmentNames(directory);
@@ -167,7 +169,16 @@ export function prepareReplaySnapshot(directory: string, options: ReplayOptions 
       continue;
     }
     const { bytes, fileSha256, archiveSha256 } = readArchivedSegmentBytes(archivePath);
-    const scanned = scanSegment(bytes);
+    let scanned;
+    try {
+      scanned = scanSegment(bytes);
+    } catch (error) {
+      if (error instanceof LedgerNewerVersionError) {
+        throw new LedgerNewerVersionError(`${error.message} (archived segment ${name})`, { ...error.details, segment: name });
+      }
+      if (error instanceof LedgerIntegrityError) throw new LedgerIntegrityError(`${error.message} (archived segment ${name})`);
+      throw error;
+    }
     if (scanned.ignoredTail || !eventChain(scanned.events)) {
       throw new LedgerIntegrityError(`Invalid archived segment ${name}`);
     }
@@ -221,6 +232,9 @@ export function prepareReplaySnapshot(directory: string, options: ReplayOptions 
       totalBytes = prefix ? inspected!.bytes : tail.bytesRead;
       fullFileSha256 = prefix ? inspected!.hash : tail.fileSha256;
     } catch (error) {
+      if (error instanceof LedgerNewerVersionError) {
+        throw new LedgerNewerVersionError(`${error.message} (segment ${name})`, { ...error.details, segment: name });
+      }
       if (error instanceof LedgerIntegrityError) throw new LedgerIntegrityError(`${error.message} (segment ${name})`);
       throw error;
     }
