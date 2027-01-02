@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { closeSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { resolveSyncRoot, syncDirectories, syncDirectory } from '../core/durable.ts';
 import { LedgerIntegrityError, ledgerEventSchema, type LedgerEvent } from './event.ts';
 import { normalizeLineEnding } from './segment.ts';
 
@@ -307,9 +308,14 @@ export function truncateSegmentFile(path: string, length: number): void {
  * Append one complete batch (or the segment header plus one batch) with a
  * single O_APPEND write, then fsync. Synchronous operation keeps the caller's
  * SQLite transaction short: no event-loop yield occurs between BEGIN/COMMIT.
+ *
+ * Also syncs the directories from the segment up to `entryRoot`: a new file is
+ * lost with its directory entry. Pass null only when this process has already
+ * done that for this segment.
  */
-export function appendAtomically(path: string, buffer: Buffer): void {
-  mkdirSync(dirname(path), { recursive: true });
+export function appendAtomically(path: string, buffer: Buffer, entryRoot: string | null = dirname(path)): void {
+  const directory = dirname(path);
+  const created = mkdirSync(directory, { recursive: true });
   const fd = openSync(path, 'a');
   try {
     let offset = 0;
@@ -322,4 +328,40 @@ export function appendAtomically(path: string, buffer: Buffer): void {
   } finally {
     closeSync(fd);
   }
+  const syncRoot = resolveSyncRoot(directory, entryRoot, created);
+  if (syncRoot !== null) syncDirectories(directory, syncRoot);
+}
+
+function flushExistingFile(filePath: string): void {
+  let fd: number;
+  // Windows needs write access to flush. A segment this user cannot write was
+  // not appended to by this user's killed process.
+  try { fd = openSync(filePath, process.platform === 'win32' ? 'r+' : 'r'); }
+  catch (error) {
+    if (errorCode(error) === 'ENOENT' || (process.platform === 'win32' && errorCode(error) === 'EPERM')) return;
+    throw error;
+  }
+  try { fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+/**
+ * Make every segment durable before taking over from a dead lock holder. It may
+ * have been killed between write and fsync: its batch then replays as committed,
+ * and a retry would be acknowledged from bytes that a power cut can still lose.
+ */
+export function syncLedgerFiles(directory: string, root: string): void {
+  if (!existsSync(directory)) return;
+  for (const name of listSegmentFiles(directory)) flushExistingFile(join(directory, name));
+  const archiveDir = join(directory, 'archive');
+  if (existsSync(archiveDir)) {
+    try {
+      for (const entry of readdirSync(archiveDir, { withFileTypes: true })) {
+        if (entry.isFile() && entry.name.endsWith('.jsonl.gz')) flushExistingFile(join(archiveDir, entry.name));
+      }
+      syncDirectory(archiveDir);
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+    }
+  }
+  syncDirectories(directory, root);
 }

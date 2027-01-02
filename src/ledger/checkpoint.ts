@@ -4,21 +4,18 @@ import { Worker } from 'node:worker_threads';
 import {
   closeSync,
   existsSync,
-  fsyncSync,
-  mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   readSync,
-  renameSync,
   statSync,
   unlinkSync,
-  writeSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { z } from 'zod';
+import { syncDirectories, syncDirectory, writeFileAtomically } from '../core/durable.ts';
 import { DEFAULT_SEGMENT_STREAM_CHUNK_BYTES, listSegmentFiles, scanSegment } from './append.ts';
 import { canonicalJson, eventChain, hashEvent, LedgerIntegrityError, type LedgerEvent } from './event.ts';
 
@@ -96,27 +93,6 @@ function streamFileSha256(path: string): string {
   }
 }
 
-function writeAtomically(targetPath: string, payload: Buffer): void {
-  mkdirSync(dirname(targetPath), { recursive: true });
-  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
-  const fd = openSync(tempPath, 'w');
-  try {
-    let offset = 0;
-    while (offset < payload.length) {
-      const written = writeSync(fd, payload, offset, payload.length - offset, null);
-      if (written === 0) throw new Error(`Atomic write wrote zero bytes to ${tempPath}`);
-      offset += written;
-    }
-    fsyncSync(fd);
-  } catch (error) {
-    closeSync(fd);
-    try { unlinkSync(tempPath); } catch { /* ignore cleanup errors */ }
-    throw error;
-  }
-  closeSync(fd);
-  renameSync(tempPath, targetPath);
-}
-
 export function computeCheckpointSeal(body: LedgerCheckpointBody): string {
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }
@@ -162,7 +138,9 @@ export function writeLedgerCheckpoint(checkpointPath: string, checkpoint: Ledger
   if (computeCheckpointSeal(body) !== sealSha256) {
     throw new LedgerIntegrityError('Refusing to write checkpoint with invalid seal');
   }
-  writeAtomically(checkpointPath, Buffer.from(`${JSON.stringify(parsed, null, 2)}\n`, 'utf8'));
+  // A cache: losing this rename to power loss costs one full replay, not data,
+  // so an append does not pay for a directory fsync here.
+  writeFileAtomically(checkpointPath, Buffer.from(`${JSON.stringify(parsed, null, 2)}\n`, 'utf8'));
 }
 
 export function readVerifiedCheckpoint(checkpointPath: string): LedgerCheckpoint | undefined {
@@ -478,9 +456,13 @@ export function archiveColdSegments(
     }
     const archiveName = `${name}.gz`;
     const archivePath = join(archiveDir, archiveName);
-    writeAtomically(archivePath, compressed);
+    writeFileAtomically(archivePath, compressed);
     const archiveSha256 = createHash('sha256').update(compressed).digest('hex');
+    // The two names live in different directories, so a filesystem may persist
+    // the removal first. Make the archive durable before removing the source.
+    syncDirectories(archiveDir, ledgerDir);
     unlinkSync(sourcePath);
+    syncDirectory(ledgerDir);
     results.push({
       name,
       archiveName,

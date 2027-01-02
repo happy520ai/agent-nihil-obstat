@@ -18,7 +18,7 @@ import { resolveOwnedFiles } from '../core/owned-files.ts';
 import { hashEvent, lastHash, ledgerEventSchema, type LedgerEvent } from './event.ts';
 import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './payloads.ts';
 import { encodeBatch, encodeEvents } from './segment.ts';
-import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, truncateSegmentFile } from './append.ts';
+import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, syncLedgerFiles, truncateSegmentFile } from './append.ts';
 import { replayLedger, replaySnapshotMatches, prepareReplaySnapshot, type ReplayResult, type ReplaySnapshot } from './replay.ts';
 import {
   ARCHIVE_DIR_NAME,
@@ -484,9 +484,12 @@ export class Ledger {
   #observationTenantId: string | undefined;
   #segmentName: string;
   #segmentPath: string;
+  /** Segment whose directory entry this instance has already synced. */
+  #durableSegmentPath: string | undefined;
   #lockPath: string;
   #viewsLock: string;
   #lockOptions: LockOptions;
+  #viewsLockOptions: LockOptions;
   #replay: ReplayResult = { segments: [], entries: [], ignoredTailSegments: [], observedIssues: [], rawEventsById: new Map() };
   #viewPreparation: ViewSyncPrepared | undefined;
   #ownEvents: LedgerEvent[] = [];
@@ -526,6 +529,9 @@ export class Ledger {
       ...(options.lockTimeoutMs === undefined ? {} : { timeoutMs: options.lockTimeoutMs }),
       ...(options.lockStaleAfterMs === undefined ? {} : { staleAfterMs: options.lockStaleAfterMs }),
     };
+    // Every append holds the views lock, so its abandoned lease is the sign that
+    // some segment may hold a batch that was written but never fsynced.
+    this.#viewsLockOptions = { ...this.#lockOptions, beforeReclaim: () => syncLedgerFiles(this.ledgerDir, this.root) };
   }
 
   static async open(root: string, options: LedgerOpenOptions = {}): Promise<Ledger> {
@@ -567,7 +573,7 @@ export class Ledger {
         db.close();
         return false;
       }
-    }, this.#lockOptions);
+    }, this.#viewsLockOptions);
   }
 
   async saveCheckpoint(): Promise<LedgerCheckpoint> {
@@ -752,7 +758,7 @@ export class Ledger {
             this.#installSnapshotUnlocked(prepared);
             this.#viewPreparation = preparedViews;
             return operation(prepared);
-          }, this.#lockOptions),
+          }, this.#viewsLockOptions),
           this.#lockOptions,
         );
         if (!changed) return result as T;
@@ -1009,7 +1015,9 @@ export class Ledger {
     const batch = encodeBatch(ulid(now, randomBytes(10)), [event]);
     const committedBytes = this.#replay.segments.find((segment) => segment.name === this.#segmentName)?.committedBytes ?? 0;
     try {
-      appendAtomically(this.#segmentPath, header ? Buffer.concat([encodeEvents([header]), batch]) : batch);
+      appendAtomically(this.#segmentPath, header ? Buffer.concat([encodeEvents([header]), batch]) : batch,
+        this.#durableSegmentPath === this.#segmentPath ? null : this.root);
+      this.#durableSegmentPath = this.#segmentPath;
     } catch (error) {
       // A short write or failed fsync can leave bytes behind, including a
       // complete header or batch. Restore the old boundary while still locked.

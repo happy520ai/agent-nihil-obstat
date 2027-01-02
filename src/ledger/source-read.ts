@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { syncDirectories, writeFileAtomically } from '../core/durable.ts';
 import { withFileLockSync } from '../core/lock.ts';
 import { canonicalJson, hashEvent, type LedgerEvent } from './event.ts';
 
@@ -195,10 +196,8 @@ export function ledgerSourceCursorKey(root: string): Buffer {
     const inside = readExistingCursorKey(keyPath);
     if (inside !== null) return inside;
     const key = randomBytes(32);
-    const temporary = `${keyPath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
-    const fd = openSync(temporary, 'wx', 0o600);
-    try { writeFileSync(fd, key); fsyncSync(fd); } finally { closeSync(fd); }
-    renameSync(temporary, keyPath);
+    writeFileAtomically(keyPath, key, { mode: 0o600 });
+    syncDirectories(directory, resolve(root));
     return readExistingCursorKey(keyPath)!;
   });
 }

@@ -64,7 +64,7 @@
 - T1 执行测试清单由调用方提供，当前没有独立 runner 清单证明；不得伪造或默认全量执行。
 - 证据解析支持 Node TAP 风格计数、受限 pytest JUnit XML 与 Go `go test -json` 事件流；每种格式都由独立适配器与退出状态交叉校验。Python 适配器不覆盖 unittest/nose 的直接入口；Go 适配器只接受单根模块的受限 package-directory 选择。
 - 非 Git 根、源码在执行期间变化、图 stale/degraded 均拒绝完成；这是安全取舍而非可绕过选项。
-- 多进程并发有真实测试，但 Windows 目录 fsync 未通过，因此不承诺掉电持久性。
+- 账本断电持久性尚未实测，因此不承诺。一次写入在返回前会同步分段文件；新分段还会同步从账本目录到项目根的每级目录。Windows 不支持目录 fsync（返回 `EPERM`，见 S5），明确跳过；Linux/macOS 上返回 `EINVAL`/`ENOTSUP` 的文件系统同样跳过，其余错误使写入失败。这些顺序由模型测试验证，不等于真实断电；真实断电以虚拟机测试为准。
 - 审计 `deps` 默认只做离线 manifest/lock 检查；只有 CLI `--online --confirm` 才注入 OSV querybatch（仅 `deps`，仅 npm 锁文件包），其他 scope 记录 `network.refused=not-configured`；OSV 常只返回 id/modified，缺少严重级时保留保守默认值而不是推算评分；`security` 不扫 git 历史与二进制。
 - 审计事件可通过 sink 接账本；当前 Surface 仍写 `.ano/audit/findings.json`，默认不启用 ledger sink。
 - release 的源码指纹与制品哈希分别计算；源码指纹有意排除 `dist/`、`.ano/` 等缓存/制品，不能用源码指纹代替 tarball SHA-256。
