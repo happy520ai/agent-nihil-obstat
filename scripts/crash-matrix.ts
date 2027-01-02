@@ -177,6 +177,7 @@ interface PreOpenTailSnapshot {
   readonly path: string;
   readonly committedBytes: number;
   readonly rawBytes: number;
+  readonly committedPrefixSha256: string;
   readonly fullSha256: string;
   readonly isOwn: boolean;
 }
@@ -391,6 +392,7 @@ export async function verifyRecoveredLedger(
             path: segPath,
             committedBytes: segment.committedBytes,
             rawBytes: rawBytes.length,
+            committedPrefixSha256: sha256Hex(rawBytes.subarray(0, segment.committedBytes)),
             fullSha256: sha256Hex(rawBytes),
             isOwn: segment.name.endsWith(`-${options.verifierSessionId}.jsonl`),
           });
@@ -404,12 +406,26 @@ export async function verifyRecoveredLedger(
       : { segments: [], entries: [], ignoredTailSegments: [], observedIssues: [], rawEventsById: new Map() };
 
     // Verify observed tails AFTER Ledger.open() before crediting counters.
+    // Note: if a prior foreign session saved a valid views.checkpoint.json that
+    // hashes the untouched own-tail segment, Ledger.open() intentionally takes
+    // the read-only checkpoint fast path and defers own-tail truncation until
+    // the owning session's first write (entering #withLocks()). We verify
+    // deferred own tails right after the continue-write below.
     const postSegmentsByName = new Map(replay.segments.map((segment) => [segment.name, segment]));
+    const deferredOwnTails: PreOpenTailSnapshot[] = [];
     for (const tail of preOpenTails) {
-      const afterSize = statSync(tail.path).size;
+      const afterBytes = readFileSync(tail.path);
       const postSeg = postSegmentsByName.get(tail.name);
       if (tail.isOwn) {
-        if (afterSize !== tail.committedBytes || postSeg?.ignoredTail !== false) {
+        if (
+          afterBytes.length === tail.committedBytes
+          && postSeg?.ignoredTail === false
+          && sha256Hex(afterBytes) === tail.committedPrefixSha256
+        ) {
+          truncatedOwnTail = true;
+        } else if (afterBytes.length === tail.rawBytes && sha256Hex(afterBytes) === tail.fullSha256) {
+          deferredOwnTails.push(tail);
+        } else {
           return {
             ok: false,
             ledgerReadable: false,
@@ -419,12 +435,10 @@ export async function verifyRecoveredLedger(
             inFlightRecords: [],
             truncatedOwnTail,
             ignoredForeignTails,
-            reason: `Own tail in ${tail.name} was not truncated to committedBytes=${tail.committedBytes} (actual size=${afterSize})`,
+            reason: `Own tail in ${tail.name} was not truncated cleanly to committedBytes=${tail.committedBytes} (actual size=${afterBytes.length})`,
           };
         }
-        truncatedOwnTail = true;
       } else {
-        const afterBytes = readFileSync(tail.path);
         if (afterBytes.length !== tail.rawBytes || sha256Hex(afterBytes) !== tail.fullSha256) {
           return {
             ok: false,
@@ -495,6 +509,33 @@ export async function verifyRecoveredLedger(
     // discovered in-flight committed record, AND the continue-write probe.
     afterContinue = await Ledger.open(root, { sessionId: `post-${options.round}`, lockTimeoutMs: 15_000 });
     const postReplay = replayLedger(ledgerDir);
+    if (deferredOwnTails.length > 0) {
+      const postSegMap = new Map(postReplay.segments.map((segment) => [segment.name, segment]));
+      for (const tail of deferredOwnTails) {
+        const finalBytes = readFileSync(tail.path);
+        const finalSeg = postSegMap.get(tail.name);
+        if (
+          finalSeg === undefined
+          || finalSeg.ignoredTail !== false
+          || finalSeg.committedBytes !== finalBytes.length
+          || finalBytes.length <= tail.committedBytes
+          || sha256Hex(finalBytes.subarray(0, tail.committedBytes)) !== tail.committedPrefixSha256
+        ) {
+          return {
+            ok: false,
+            ledgerReadable: false,
+            verifiedKeys: [],
+            missingKeys: [],
+            mismatchedKeys: [],
+            inFlightRecords: [],
+            truncatedOwnTail,
+            ignoredForeignTails,
+            reason: `Deferred own tail in ${tail.name} was not truncated on first owning write (final size=${finalBytes.length}, ignoredTail=${String(finalSeg?.ignoredTail)})`,
+          };
+        }
+        truncatedOwnTail = true;
+      }
+    }
     const fullExpected = new Map(expected);
     for (const inFlight of firstCheck.inFlightRecords) {
       fullExpected.set(inFlight.key, inFlight);

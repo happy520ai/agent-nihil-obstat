@@ -439,6 +439,35 @@ test('I3: own partial tail is counted only after truncation and foreign partial 
   assert.equal(readFileSync(ownSegPath, 'utf8').includes('partial-own'), false);
   assert.ok(statSync(ownSegPath).size > ownCommittedSize);
   assert.deepEqual(readFileSync(foreignSegPath), foreignBeforeBytes);
+
+  // Checkpoint fast-open edge case (reproduces Linux round 450):
+  // When a foreign session saves views.checkpoint.json while `own-fast` has a
+  // partial tail, `own-fast` opens via the checkpoint fast path and truncates
+  // its own tail on its first write (continue-write). verifyRecoveredLedger
+  // proves the deferred truncation happened cleanly with zero data loss.
+  const fastRoot = tempRoot(t, 'ano-tail-fast-open-');
+  const fastOwn = await Ledger.open(fastRoot, { sessionId: 'own-fast' });
+  let fastSegPath = '';
+  let fastRec!: ConfirmedRecord;
+  try {
+    const res = await fastOwn.createTask('CM-R450-S1', ['src/fast.ts'], 'Committed before tail', 'crash-matrix:450:1');
+    fastRec = { seq: 1, kind: 'task.created', key: 'CM-R450-S1', eventId: res.event!.id, idemKey: 'crash-matrix:450:1', payloadSha256: payloadDigest(res.event!.payload) };
+    fastSegPath = fastOwn.segmentPath;
+  } finally { fastOwn.close(); }
+  appendFileSync(fastSegPath, '{"record":"batch.begin","batch_id":"partial-fast","event_count":1}\n{"truncated');
+  // Foreign session opens cold, ignores own-fast's tail, and persists views.checkpoint.json!
+  const foreignCp = await Ledger.open(fastRoot, { sessionId: 'foreign-cp' });
+  foreignCp.close();
+
+  const fastRes = await verifyRecoveredLedger(fastRoot, new Map([[fastRec.key, fastRec]]), {
+    round: 450,
+    workerSessionId: 'own-fast',
+    verifierSessionId: 'own-fast',
+    continueKey: 'CM-CONT-450',
+  });
+  assert.equal(fastRes.ok, true, fastRes.reason);
+  assert.equal(fastRes.truncatedOwnTail, true, 'deferred own-tail truncation on first write must be verified and counted');
+  assert.equal(readFileSync(fastSegPath, 'utf8').includes('partial-fast'), false);
 });
 
 test('I1 & M3: natural exit, safety timeout, and spawn failures are explicitly rejected and preserve verified+lost+unverified===confirmed', async () => {
