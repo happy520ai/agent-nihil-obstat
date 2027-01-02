@@ -157,12 +157,11 @@ test('read tools validate root existence and Git work-tree status before creatin
     assert.match(text(notGitResult), /No \.git found at or above|A Git work tree is required/i);
     assert.equal(existsSync(join(notGit, '.ano')), false);
 
-    // The `.git` file satisfies the Git-root check, so the visible failure is the
-    // missing package.json (NO_NODE_PACKAGE), not a Git work-tree error.
+    // A broken `.git` file pointing at a non-existent gitdir is not a real Git
+    // work tree and must be rejected before creating .ano.
     const fakeGitResult = await client.callTool({ name: 'explore', arguments: { root: fakeGit, query: 'alpha' } });
     assert.equal(fakeGitResult.isError, true);
-    assert.match(text(fakeGitResult), /No package\.json at/i);
-    assert.doesNotMatch(text(fakeGitResult), /No \.git found at or above|A Git work tree is required/i);
+    assert.match(text(fakeGitResult), /No \.git found at or above|A Git work tree is required/i);
     assert.equal(existsSync(join(fakeGit, '.ano')), false);
 
     const missingResult = await client.callTool({ name: 'explore', arguments: { root: missing, query: 'alpha' } });

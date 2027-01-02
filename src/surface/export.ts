@@ -3,10 +3,10 @@ import { join } from 'node:path';
 import { gitTouchedFiles } from '../core/git.ts';
 import { Ledger, type LedgerTask } from '../ledger/ledger.ts';
 import { GraphStore } from '../structure/store.ts';
-import type { Freshness, GraphCaveats } from '../structure/types.ts';
+import { emptyCaveats, type Freshness, type GraphCaveats } from '../structure/types.ts';
 import { listFindings, type StoredFinding } from '../audit/findings.ts';
 import { listBaselines, type BaselineListing } from '../readiness/baseline.ts';
-import { existingProjectRoot } from './service.ts';
+import { existingProjectContext } from './service-shared.ts';
 
 export interface ExportEvidenceSummary { id: string; taskId: string; ok: boolean }
 export interface ExportSnapshot {
@@ -18,6 +18,10 @@ export interface ExportSnapshot {
   evidence: ExportEvidenceSummary[];
   touched: string[];
   graph: {
+    available?: boolean;
+    status?: 'unavailable';
+    reason?: string;
+    detail?: string;
     revision: string;
     sourceFingerprint: string;
     freshness: Freshness;
@@ -33,12 +37,42 @@ export interface ExportSnapshot {
 
 /** Read-only export used by the CLI and the loopback UI. */
 export async function exportProject(root: string): Promise<ExportSnapshot> {
-  const projectRoot = await existingProjectRoot(root);
-  const manifest = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf8')) as { name?: string; version?: string };
-  const ledger = await Ledger.open(projectRoot);
-  const graph = await GraphStore.open(projectRoot);
+  const context = await existingProjectContext(root);
+  const projectRoot = context.root;
+  let manifest: { name?: string; version?: string } = {};
   try {
-    const snapshot = graph.snapshot();
+    manifest = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf8')) as { name?: string; version?: string };
+  } catch { /* non-Node Git repositories have no package.json */ }
+  const ledger = await Ledger.open(projectRoot);
+  const graph = context.structureUnavailable === undefined ? await GraphStore.open(projectRoot) : undefined;
+  try {
+    const graphSection: ExportSnapshot['graph'] = graph === undefined
+      ? {
+          available: false,
+          status: 'unavailable',
+          reason: context.structureUnavailable!.reason,
+          detail: context.structureUnavailable!.detail,
+          revision: '',
+          sourceFingerprint: '',
+          freshness: { status: 'degraded', stale: 0, reasons: [context.structureUnavailable!.reason] },
+          files: 0,
+          symbols: 0,
+          edges: 0,
+          caveats: emptyCaveats(),
+        }
+      : (() => {
+          const snapshot = graph.snapshot();
+          return {
+            revision: snapshot.revision,
+            sourceFingerprint: snapshot.sourceFingerprint,
+            freshness: graph.freshness(),
+            files: Object.keys(snapshot.files).length,
+            symbols: snapshot.symbols.length,
+            edges: snapshot.edges.length,
+            caveats: snapshot.caveats,
+          };
+        })();
+    if (graph !== undefined) graphSection.freshness = await graph.checkFreshness();
     return {
       schema: 'ano.export.v1',
       generatedAt: new Date().toISOString(),
@@ -55,22 +89,15 @@ export async function exportProject(root: string): Promise<ExportSnapshot> {
         ok: record.evidence.ok === true,
       })),
       touched: await gitTouchedFiles(projectRoot),
-      graph: {
-        revision: snapshot.revision,
-        sourceFingerprint: snapshot.sourceFingerprint,
-        freshness: await graph.checkFreshness(),
-        files: Object.keys(snapshot.files).length,
-        symbols: snapshot.symbols.length,
-        edges: snapshot.edges.length,
-        caveats: snapshot.caveats,
-      },
+      graph: graphSection,
       findings: listFindings(projectRoot),
       baselines: listBaselines(projectRoot),
       limitations: [
         'audit findings store only fingerprints and locations, never plaintext secrets',
         'audit ledger events are not wired in this build',
         'release approval, attestation, sync and push are not implemented',
+        ...(context.structureUnavailable !== undefined ? [context.structureUnavailable.detail] : []),
       ],
     };
-  } finally { ledger.close(); graph.close(); }
+  } finally { ledger.close(); graph?.close(); }
 }
