@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import test from 'node:test';
 import {
   applyClientConfig,
@@ -14,6 +14,7 @@ import {
   readClientConfig,
   resolveVendorCliAction,
   restoreClientConfig,
+  runVendorCli,
   type ClientConfigAuthorization,
   type ClientConfigTarget,
 } from '../../src/clients/config.ts';
@@ -592,4 +593,270 @@ test('S4.3 real vendor CLI smoke (codex & pi when installed) runs strictly in is
     assert.equal(restored.applied, true);
     assert.equal(readFileSync(piPath, 'utf8'), orig);
   }
+});
+
+test('S4.3 review B1: vendor CLI timeout/null exit after mutating file rolls back byte-for-byte', async (t) => {
+  const root = await makeTempDir(t, 'ano-s43-b1-root-');
+  const home = await makeTempDir(t, 'ano-s43-b1-home-');
+  mkdirSync(join(home, '.codex'), { recursive: true });
+  const tomlPath = join(home, '.codex', 'config.toml');
+  const original = '# keep top\nmodel = "o3"\n\n[mcp_servers.other]\ncommand = "x"\n';
+  writeFileSync(tomlPath, original, 'utf8');
+  const target: ClientConfigTarget = {
+    clientId: 'codex',
+    scope: 'user',
+    path: tomlPath,
+    format: 'toml',
+    serverPath: ['mcp_servers'],
+    serverName: 'ano',
+    allowedRoot: home,
+  };
+  const entry = { command: process.execPath, args: ['dist/surface/mcp.js'] };
+
+  // Simulate vendor CLI partially corrupting the file before timing out (exitCode: null).
+  const res = applyClientConfig(target, entry, {
+    mode: 'apply',
+    confirm: true,
+    root,
+    authorization: auth(root, 'codex'),
+    now: NOW,
+    vendorCliRunner: () => {
+      writeFileSync(tomlPath, 'CORRUPTED BY TIMED-OUT PROCESS\n', 'utf8');
+      return { ok: false, exitCode: null, stdout: '', stderr: '', error: 'spawnSync codex ETIMEDOUT' };
+    },
+  });
+  assert.equal(res.applied, false);
+  assert.equal(res.restoredOnFailure, true);
+  assert.equal(readFileSync(tomlPath, 'utf8'), original, 'timed-out vendor CLI mutation must roll back byte-for-byte');
+
+  // Verify runVendorCli distinguishes missing binary (notFound: true) from real timeout (notFound: false).
+  const missingRes = runVendorCli(
+    { clientId: 'codex', command: 'nonexistent-ano-vendor-bin', args: [], cwd: root, env: {}, description: 'missing' },
+    { probePaths: [root] },
+  );
+  assert.equal(missingRes.ok, false);
+  assert.equal(missingRes.notFound, true);
+
+  const timeoutRes = runVendorCli(
+    {
+      clientId: 'codex',
+      command: 'node',
+      args: ['-e', 'setTimeout(() => {}, 5000)'],
+      cwd: root,
+      env: {},
+      description: 'timeout-probe',
+    },
+    { probePaths: [dirname(process.execPath)], timeoutMs: 60 },
+  );
+  assert.equal(timeoutRes.ok, false);
+  assert.equal(timeoutRes.exitCode, null);
+  assert.equal(timeoutRes.notFound, false, 'real timeout must never be classified as notFound');
+});
+
+test('S4.3 review I1: updating existing ano preserves internal comments and unknown vendor keys across TOML/YAML/JSONC', async (t) => {
+  const root = await makeTempDir(t, 'ano-s43-i1-root-');
+  const home = await makeTempDir(t, 'ano-s43-i1-home-');
+
+  // 1. TOML existing [mcp_servers.ano] with internal comment + unknown vendor key.
+  mkdirSync(join(home, '.codex'), { recursive: true });
+  const tomlPath = join(home, '.codex', 'config.toml');
+  const tomlOrig = [
+    '# file header',
+    'model = "o3"',
+    '',
+    '[mcp_servers.ano]',
+    '# internal ano comment',
+    'command = "old-node"',
+    'args = ["old.js"]',
+    'startup_timeout_sec = 45',
+    '',
+    '[mcp_servers.other]',
+    'command = "other-bin"',
+    '',
+  ].join('\n');
+  writeFileSync(tomlPath, tomlOrig, 'utf8');
+  const tomlTarget: ClientConfigTarget = {
+    clientId: 'codex',
+    scope: 'user',
+    path: tomlPath,
+    format: 'toml',
+    serverPath: ['mcp_servers'],
+    serverName: 'ano',
+    allowedRoot: home,
+  };
+  const nextEntry = { command: process.execPath, args: ['dist/surface/mcp.js'] };
+  const tomlApplied = applyClientConfig(tomlTarget, nextEntry, {
+    mode: 'apply',
+    confirm: true,
+    root,
+    authorization: auth(root, 'codex'),
+    now: NOW,
+    vendorCli: false,
+  });
+  assert.equal(tomlApplied.applied, true, tomlApplied.error ?? tomlApplied.warnings.join('; '));
+  const tomlAfter = readFileSync(tomlPath, 'utf8');
+  assert.ok(tomlAfter.includes('# internal ano comment'), 'TOML internal ano comment preserved');
+  assert.ok(tomlAfter.includes('startup_timeout_sec = 45'), 'TOML unknown key inside ano preserved');
+  const tomlAno = plain(readClientConfig(tomlTarget).anoEntry) as Record<string, unknown>;
+  assert.equal(tomlAno['command'], nextEntry.command);
+  assert.deepEqual(tomlAno['args'], nextEntry.args);
+  assert.equal(tomlAno['startup_timeout_sec'], 45);
+
+  // 2. YAML existing mcp_servers.ano with internal comment + unknown vendor key.
+  mkdirSync(join(home, '.hermes'), { recursive: true });
+  const yamlPath = join(home, '.hermes', 'config.yaml');
+  const yamlOrig = [
+    '# hermes header',
+    'mcp_servers:',
+    '  ano:',
+    '    # internal yaml ano comment',
+    '    command: old-node',
+    '    args:',
+    '      - old.js',
+    '    custom_timeout: 30',
+    '  other:',
+    '    command: other-bin',
+    '',
+  ].join('\n');
+  writeFileSync(yamlPath, yamlOrig, 'utf8');
+  const yamlTarget: ClientConfigTarget = {
+    clientId: 'hermes-agent',
+    scope: 'user',
+    path: yamlPath,
+    format: 'yaml',
+    serverPath: ['mcp_servers'],
+    serverName: 'ano',
+    allowedRoot: home,
+  };
+  const yamlApplied = applyClientConfig(yamlTarget, nextEntry, {
+    mode: 'apply',
+    confirm: true,
+    root,
+    authorization: auth(root, 'hermes-agent'),
+    now: NOW,
+  });
+  assert.equal(yamlApplied.applied, true, yamlApplied.error ?? yamlApplied.warnings.join('; '));
+  const yamlAfter = readFileSync(yamlPath, 'utf8');
+  assert.ok(yamlAfter.includes('# internal yaml ano comment'), 'YAML internal ano comment preserved');
+  assert.ok(yamlAfter.includes('custom_timeout: 30'), 'YAML unknown key inside ano preserved');
+  const yamlAno = plain(readClientConfig(yamlTarget).anoEntry) as Record<string, unknown>;
+  assert.equal(yamlAno['command'], nextEntry.command);
+  assert.equal(yamlAno['custom_timeout'], 30);
+
+  // 3. JSONC existing mcp.ano with internal comment + unknown vendor key.
+  const jsoncPath = join(root, 'kilo.jsonc');
+  const jsoncOrig = [
+    '{',
+    '  "mcp": {',
+    '    "ano": {',
+    '      // internal jsonc ano comment',
+    '      "type": "local",',
+    '      "command": ["old-node"],',
+    '      "timeout": 5000,',
+    '    },',
+    '  },',
+    '}',
+    '',
+  ].join('\n');
+  writeFileSync(jsoncPath, jsoncOrig, 'utf8');
+  const jsoncTarget: ClientConfigTarget = {
+    clientId: 'kilo-code',
+    scope: 'project',
+    path: jsoncPath,
+    format: 'jsonc',
+    serverPath: ['mcp'],
+    serverName: 'ano',
+    allowedRoot: root,
+  };
+  const jsoncEntry = { type: 'local', command: [process.execPath, 'dist/surface/mcp.js'], enabled: true };
+  const jsoncApplied = applyClientConfig(jsoncTarget, jsoncEntry, {
+    mode: 'apply',
+    confirm: true,
+    root,
+    authorization: auth(root, 'kilo-code'),
+    now: NOW,
+  });
+  assert.equal(jsoncApplied.applied, true, jsoncApplied.error ?? jsoncApplied.warnings.join('; '));
+  const jsoncAfter = readFileSync(jsoncPath, 'utf8');
+  assert.ok(jsoncAfter.includes('// internal jsonc ano comment'), 'JSONC internal ano comment preserved');
+  assert.ok(jsoncAfter.includes('"timeout": 5000'), 'JSONC unknown key inside ano preserved');
+  const jsoncAno = readClientConfig(jsoncTarget).anoEntry as Record<string, unknown>;
+  assert.equal(jsoncAno['timeout'], 5000);
+  assert.equal(jsoncAno['enabled'], true);
+});
+
+test('S4.3 review I2: vendor CLI stripping end-of-line inline comments is detected and rolled back', async (t) => {
+  const root = await makeTempDir(t, 'ano-s43-i2-root-');
+  const home = await makeTempDir(t, 'ano-s43-i2-home-');
+  mkdirSync(join(home, '.codex'), { recursive: true });
+  const tomlPath = join(home, '.codex', 'config.toml');
+  const original = 'model = "o3" # user inline note\n\n[mcp_servers.other]\ncommand = "x"\n';
+  writeFileSync(tomlPath, original, 'utf8');
+  const target: ClientConfigTarget = {
+    clientId: 'codex',
+    scope: 'user',
+    path: tomlPath,
+    format: 'toml',
+    serverPath: ['mcp_servers'],
+    serverName: 'ano',
+    allowedRoot: home,
+  };
+  const entry = { command: process.execPath, args: ['dist/surface/mcp.js'] };
+
+  // Vendor CLI writes valid TOML with ano, but strips the end-of-line `# user inline note`.
+  const res = applyClientConfig(target, entry, {
+    mode: 'apply',
+    confirm: true,
+    root,
+    authorization: auth(root, 'codex'),
+    now: NOW,
+    vendorCliRunner: () => {
+      writeFileSync(
+        tomlPath,
+        `model = "o3"\n\n[mcp_servers.other]\ncommand = "x"\n\n[mcp_servers.ano]\ncommand = ${JSON.stringify(entry.command)}\nargs = ["dist/surface/mcp.js"]\n`,
+        'utf8',
+      );
+      return { ok: true, exitCode: 0, stdout: 'Added', stderr: '' };
+    },
+  });
+  assert.equal(res.applied, false, 'stripping end-of-line comment must fail verification');
+  assert.equal(res.restoredOnFailure, true);
+  assert.equal(readFileSync(tomlPath, 'utf8'), original);
+});
+
+test('S4.3 review I3: reserved serverName keys are refused in dry-run and apply with zero writes', async (t) => {
+  const root = await makeTempDir(t, 'ano-s43-i3-root-');
+  const cfgPath = join(root, '.mcp.json');
+  const original = '{"mcpServers":{}}\n';
+  writeFileSync(cfgPath, original, 'utf8');
+  for (const reserved of ['__proto__', 'constructor', 'prototype'] as const) {
+    const target: ClientConfigTarget = {
+      clientId: 'pi',
+      scope: 'project',
+      path: cfgPath,
+      format: 'json',
+      serverPath: ['mcpServers'],
+      serverName: reserved,
+      allowedRoot: root,
+    };
+    assert.throws(
+      () => planClientConfig(target, { command: 'node', args: ['mcp.js'] }),
+      (err: unknown) => err instanceof ClientConfigError && err.code === 'CLIENT_CONFIG_PATH',
+      `dry-run must reject reserved serverName ${reserved}`,
+    );
+    assert.throws(
+      () =>
+        applyClientConfig(target, { command: 'node', args: ['mcp.js'] }, {
+          mode: 'apply',
+          confirm: true,
+          root,
+          authorization: auth(root, 'pi'),
+          now: NOW,
+        }),
+      (err: unknown) => err instanceof ClientConfigError && err.code === 'CLIENT_CONFIG_PATH',
+      `apply must reject reserved serverName ${reserved}`,
+    );
+  }
+  assert.equal(readFileSync(cfgPath, 'utf8'), original);
+  assert.equal(Object.hasOwn(Object.prototype, 'command'), false);
 });

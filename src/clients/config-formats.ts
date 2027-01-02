@@ -364,10 +364,22 @@ export function patchJsoncServerEntry(
     return result;
   }
 
-  // Update existing entry in place: replace ONLY the value span!
+  // Update existing entry in place: if existing value is an object, perform
+  // field-level surgical patching so internal comments and vendor-private
+  // unknown keys inside `serverName` are preserved untouched!
   if (matchedDepth === serverPath.length) {
     const existing = current.props.find((p) => p.key === serverName);
     if (existing !== undefined) {
+      if (existing.objectNode !== null) {
+        let updated = originalText;
+        const nestedPath = [...serverPath, serverName];
+        for (const [fieldKey, fieldValue] of Object.entries(entry)) {
+          if (fieldValue === undefined) continue;
+          updated = patchJsoncFieldValue(updated, nestedPath, fieldKey, fieldValue, onError);
+        }
+        parseJsoncDocument(updated, onError);
+        return updated;
+      }
       const propIndent = lineIndentAt(originalText, existing.keyStart);
       const formatted = formatJsonValueIndented(entry, propIndent, indentUnit, eol);
       const result = originalText.slice(0, existing.valueStart) + formatted + originalText.slice(existing.valueEnd);
@@ -428,6 +440,72 @@ export function patchJsoncServerEntry(
 
   parseJsoncDocument(result, onError);
   return result;
+}
+
+/** Surgically upsert a single field inside an existing JSONC object at `objectPath`. */
+function patchJsoncFieldValue(
+  originalText: string,
+  objectPath: readonly string[],
+  fieldKey: string,
+  fieldValue: unknown,
+  onError: FormatErrorFactory,
+): string {
+  const eol = detectEol(originalText);
+  const indentUnit = detectIndent(originalText);
+  const rootStart = skipJsoncTrivia(originalText, 0, onError);
+  const rootNode = scanJsoncObject(originalText, rootStart, onError);
+  let current = rootNode;
+  for (const segment of objectPath) {
+    const found = current.props.find((p) => p.key === segment);
+    if (found === undefined || found.objectNode === null) {
+      throw onError(`expected JSONC object at ${objectPath.join('.')}`);
+    }
+    current = found.objectNode;
+  }
+  const existing = current.props.find((p) => p.key === fieldKey);
+  if (existing !== undefined) {
+    if (existing.objectNode !== null && isPlainObject(fieldValue)) {
+      let updated = originalText;
+      for (const [k, v] of Object.entries(fieldValue)) {
+        if (v === undefined) continue;
+        updated = patchJsoncFieldValue(updated, [...objectPath, fieldKey], k, v, onError);
+      }
+      return updated;
+    }
+    const propIndent = lineIndentAt(originalText, existing.keyStart);
+    const formatted = formatJsonValueIndented(fieldValue, propIndent, indentUnit, eol);
+    return originalText.slice(0, existing.valueStart) + formatted + originalText.slice(existing.valueEnd);
+  }
+  const closingBrace = current.end - 1;
+  const containerIndent = lineIndentAt(originalText, closingBrace);
+  const propIndent =
+    current.props.length > 0 ? lineIndentAt(originalText, current.props[0]!.keyStart) : `${containerIndent}${indentUnit}`;
+  const formattedVal = formatJsonValueIndented(fieldValue, propIndent, indentUnit, eol);
+  if (current.props.length === 0) {
+    const inside = originalText.slice(current.start + 1, closingBrace);
+    if (inside.trim().length === 0) {
+      return `${originalText.slice(0, current.start)}{${eol}${propIndent}${JSON.stringify(fieldKey)}: ${formattedVal}${eol}${containerIndent}}${originalText.slice(current.end)}`;
+    }
+    let insertAt = closingBrace;
+    while (insertAt > current.start + 1 && (originalText[insertAt - 1] === ' ' || originalText[insertAt - 1] === '\t')) {
+      insertAt -= 1;
+    }
+    const prefix = originalText.slice(0, insertAt);
+    const needsLeadingEol = !prefix.endsWith('\n');
+    return `${prefix}${needsLeadingEol ? eol : ''}${propIndent}${JSON.stringify(fieldKey)}: ${formattedVal}${eol}${originalText.slice(insertAt)}`;
+  }
+  const lastProp = current.props[current.props.length - 1]!;
+  const hasTrailingComma = lastProp.commaPos !== null;
+  let insertAt = closingBrace;
+  while (insertAt > lastProp.valueEnd && (originalText[insertAt - 1] === ' ' || originalText[insertAt - 1] === '\t')) {
+    insertAt -= 1;
+  }
+  const between = originalText.slice(lastProp.valueEnd, insertAt);
+  const needsLeadingEol = !between.endsWith('\n');
+  const comma = hasTrailingComma ? ',' : '';
+  const beforeLastEnd = originalText.slice(0, lastProp.valueEnd);
+  const afterLastEnd = hasTrailingComma ? between : `,${between}`;
+  return `${beforeLastEnd}${afterLastEnd}${needsLeadingEol ? eol : ''}${propIndent}${JSON.stringify(fieldKey)}: ${formattedVal}${comma}${eol}${originalText.slice(insertAt)}`;
 }
 
 // ===========================================================================
@@ -566,10 +644,96 @@ function segmentsStartWith(segs: readonly string[], prefix: readonly string[]): 
   return segs.length >= prefix.length && prefix.every((seg, i) => segs[i] === seg);
 }
 
+function splitTomlAssignment(line: string): { key: string; inlineComment: string } | null {
+  const code = stripTomlLineComment(line);
+  const comment = line.slice(code.length);
+  const trimmed = code.trim();
+  if (trimmed.length === 0 || trimmed.startsWith('[')) return null;
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  let eqIdx = -1;
+  for (let i = 0; i < code.length; i += 1) {
+    const ch = code[i]!;
+    if (quote === '"') {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') quote = null;
+    } else if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '=') {
+      eqIdx = i;
+      break;
+    }
+  }
+  if (eqIdx === -1) return null;
+  const rawKey = code.slice(0, eqIdx).trim();
+  const segments = splitTomlDots(rawKey);
+  if (segments.length !== 1 || !segments[0]) return null;
+  return { key: segments[0], inlineComment: comment };
+}
+
+function patchTomlTableInPlace(
+  rawLines: readonly string[],
+  tableSegments: readonly string[],
+  obj: Record<string, unknown>,
+  onError: FormatErrorFactory,
+): string[] {
+  let lines = [...rawLines];
+  const scalarEntries: Array<[string, unknown]> = [];
+  const nestedEntries: Array<[string, Record<string, unknown>]> = [];
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined) continue;
+    if (isPlainObject(v)) nestedEntries.push([k, v]);
+    else scalarEntries.push([k, v]);
+  }
+
+  const sections = scanTomlSections(lines);
+  const primary = sections.find((s) => segmentsEqual(s.segments, tableSegments));
+  if (primary !== undefined) {
+    const body = lines.slice(primary.startLine + 1, primary.endLine);
+    const updatedKeys = new Set<string>();
+    const nextBody = body.map((line) => {
+      const parsed = splitTomlAssignment(line);
+      if (parsed === null) return line;
+      const found = scalarEntries.find(([k]) => k === parsed.key);
+      if (found === undefined) return line;
+      updatedKeys.add(parsed.key);
+      const suffix = parsed.inlineComment.trim().length > 0 ? ` ${parsed.inlineComment.trim()}` : '';
+      return `${formatTomlKeySegment(parsed.key)} = ${formatTomlScalar(found[1], onError)}${suffix}`;
+    });
+    for (const [k, v] of scalarEntries) {
+      if (!updatedKeys.has(k)) {
+        nextBody.push(`${formatTomlKeySegment(k)} = ${formatTomlScalar(v, onError)}`);
+      }
+    }
+    lines = [...lines.slice(0, primary.startLine + 1), ...nextBody, ...lines.slice(primary.endLine)];
+  } else {
+    const block = formatTomlTableLines(tableSegments, Object.fromEntries(scalarEntries), onError);
+    const parentPrefix = tableSegments.slice(0, -1);
+    const siblings = sections.filter((s) => segmentsStartWith(s.segments, parentPrefix));
+    if (siblings.length > 0) {
+      const last = siblings[siblings.length - 1]!;
+      lines = [...lines.slice(0, last.endLine), '', ...block, ...lines.slice(last.endLine)];
+    } else {
+      while (lines.length > 0 && lines[lines.length - 1]!.trim() === '') lines.pop();
+      if (lines.length > 0) lines.push('');
+      lines.push(...block);
+    }
+  }
+
+  for (const [nestedKey, nestedVal] of nestedEntries) {
+    lines = patchTomlTableInPlace(lines, [...tableSegments, nestedKey], nestedVal, onError);
+  }
+  return lines;
+}
+
 /**
  * Surgically add, update, or remove `[serverPath.serverName]` (and any
  * `[serverPath.serverName.*]` sub-tables) inside a TOML document while
- * preserving comments, key/table order, and unknown fields.
+ * preserving comments (including internal comments), key/table order, and
+ * unknown fields.
  */
 export function patchTomlServerEntry(
   originalText: string,
@@ -586,35 +750,22 @@ export function patchTomlServerEntry(
   const targetSegments = [...serverPath, serverName];
   const sections = scanTomlSections(rawLines);
   const matching = sections.filter((s) => segmentsStartWith(s.segments, targetSegments));
-  const newBlockLines = entry === null ? [] : formatTomlTableLines(targetSegments, entry, onError);
 
   let nextLines: string[];
-  if (matching.length > 0) {
-    // Replace the first matching section in place; remove any additional sub-tables.
-    const primary = matching[0]!;
+  if (entry === null) {
+    if (matching.length === 0) return originalText;
     const removeSet = new Set<number>();
-    for (const sec of matching.slice(1)) {
+    for (const sec of matching) {
       let start = sec.startLine;
       if (start > 0 && rawLines[start - 1]!.trim() === '') start -= 1;
       for (let l = start; l < sec.endLine; l += 1) removeSet.add(l);
     }
-    nextLines = [];
-    for (let i = 0; i < rawLines.length; i += 1) {
-      if (i === primary.startLine) {
-        if (entry !== null) {
-          nextLines.push(...newBlockLines);
-        } else if (nextLines.length > 0 && nextLines[nextLines.length - 1]!.trim() === '') {
-          nextLines.pop();
-        }
-        i = primary.endLine - 1;
-        continue;
-      }
-      if (removeSet.has(i)) continue;
-      nextLines.push(rawLines[i]!);
-    }
-  } else if (entry === null) {
-    return originalText;
+    nextLines = rawLines.filter((_, idx) => !removeSet.has(idx));
+  } else if (matching.length > 0) {
+    // Field-level update preserves internal comments and unknown vendor keys inside [mcp_servers.ano].
+    nextLines = patchTomlTableInPlace(rawLines, targetSegments, entry, onError);
   } else {
+    const newBlockLines = formatTomlTableLines(targetSegments, entry, onError);
     // Append right after the last sibling `[serverPath.*]` section, or at EOF.
     const siblings = sections.filter((s) => segmentsStartWith(s.segments, serverPath) && !segmentsEqual(s.segments, targetSegments));
     if (siblings.length > 0) {
@@ -1111,10 +1262,44 @@ export function patchYamlServerEntry(
     nextLines = [...rawLines.slice(0, existing.keyLine), ...rawLines.slice(existing.endLine)];
   } else if (matchedDepth === serverPath.length) {
     const existing = findYamlMappingEntry(rawLines, rangeStart, rangeEnd, expectedIndent, serverName, onError);
-    const entryLines = formatYamlBlock({ [serverName]: entry }, expectedIndent, indentUnit, onError);
-    if (existing !== null) {
+    if (existing !== null && existing.inlineValue === '') {
+      // Field-level surgical merge preserves internal YAML comments and unknown vendor keys inside `serverName`.
+      let workingLines = [...rawLines];
+      for (const [fieldKey, fieldValue] of Object.entries(entry)) {
+        if (fieldValue === undefined) continue;
+        // Re-locate `serverName` span on each field splice so offsets stay exact.
+        let rStart = 0;
+        let rEnd = workingLines.length;
+        let expInd = 0;
+        for (const seg of [...serverPath, serverName]) {
+          const span = findYamlMappingEntry(workingLines, rStart, rEnd, expInd, seg, onError);
+          if (span === null) throw onError(`YAML mapping segment ${seg} disappeared during merge`);
+          rStart = span.keyLine + 1;
+          rEnd = span.endLine;
+          expInd = span.childIndent ?? span.indent + indentUnit.length;
+        }
+        const fieldSpan = findYamlMappingEntry(workingLines, rStart, rEnd, expInd, fieldKey, onError);
+        const fieldLines = formatYamlBlock({ [fieldKey]: fieldValue }, expInd, indentUnit, onError);
+        if (fieldSpan !== null) {
+          // Preserve inline comment on single-line scalar updates.
+          if (fieldLines.length === 1 && fieldSpan.inlineComment.trim().length > 0) {
+            fieldLines[0] = `${fieldLines[0]} ${fieldSpan.inlineComment.trim()}`;
+          }
+          workingLines = [
+            ...workingLines.slice(0, fieldSpan.keyLine),
+            ...fieldLines,
+            ...workingLines.slice(fieldSpan.endLine),
+          ];
+        } else {
+          workingLines = [...workingLines.slice(0, rEnd), ...fieldLines, ...workingLines.slice(rEnd)];
+        }
+      }
+      nextLines = workingLines;
+    } else if (existing !== null) {
+      const entryLines = formatYamlBlock({ [serverName]: entry }, expectedIndent, indentUnit, onError);
       nextLines = [...rawLines.slice(0, existing.keyLine), ...entryLines, ...rawLines.slice(existing.endLine)];
     } else if (parentSpan !== null && parentSpan.inlineValue === '{}') {
+      const entryLines = formatYamlBlock({ [serverName]: entry }, expectedIndent, indentUnit, onError);
       // Expand `mcp_servers: {}` to a block mapping while keeping any inline comment.
       const commentSuffix = parentSpan.inlineComment.trim().length > 0 ? ` ${parentSpan.inlineComment.trim()}` : '';
       const expandedHeader = `${' '.repeat(parentSpan.indent)}${formatYamlKey(serverPath[matchedDepth - 1]!)}:${commentSuffix}`;
@@ -1125,6 +1310,7 @@ export function patchYamlServerEntry(
         ...rawLines.slice(parentSpan.keyLine + 1),
       ];
     } else {
+      const entryLines = formatYamlBlock({ [serverName]: entry }, expectedIndent, indentUnit, onError);
       nextLines = [...rawLines.slice(0, rangeEnd), ...entryLines, ...rawLines.slice(rangeEnd)];
     }
   } else {
@@ -1157,4 +1343,78 @@ export function patchYamlServerEntry(
   const result = nextLines.length === 0 ? '' : `${nextLines.join(eol)}${eol}`;
   parseYamlDocument(result, onError);
   return result;
+}
+
+// ===========================================================================
+// 4. Quote-aware full + end-of-line comment extraction (I2)
+// ===========================================================================
+
+/**
+ * Extract every comment token (both full-line and end-of-line/inline comments)
+ * outside string literals for TOML, YAML, or JSONC so post-write verification
+ * detects stripped inline comments as well as full-line comments.
+ */
+export function extractConfigComments(text: string, format: 'json' | 'jsonc' | 'toml' | 'yaml'): string[] {
+  if (format === 'json') return [];
+  const comments: string[] = [];
+
+  if (format === 'toml' || format === 'yaml') {
+    for (const line of text.split(/\r?\n/u)) {
+      let quote: '"' | "'" | null = null;
+      let escaped = false;
+      for (let i = 0; i < line.length; i += 1) {
+        const ch = line[i]!;
+        if (quote === '"') {
+          if (escaped) escaped = false;
+          else if (ch === '\\') escaped = true;
+          else if (ch === '"') quote = null;
+        } else if (quote === "'") {
+          if (format === 'yaml' && ch === "'" && line[i + 1] === "'") i += 1;
+          else if (ch === "'") quote = null;
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '#') {
+          if (format === 'toml' || i === 0 || line[i - 1] === ' ' || line[i - 1] === '\t') {
+            comments.push(line.slice(i).trim());
+            break;
+          }
+        }
+      }
+    }
+    return comments;
+  }
+
+  // JSONC: scan both `// ...` and `/* ... */` outside double-quoted strings.
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '/') {
+      const start = i;
+      i += 2;
+      while (i < text.length && text[i] !== '\n' && text[i] !== '\r') i += 1;
+      comments.push(text.slice(start, i).trim());
+      i -= 1;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const start = i;
+      i += 2;
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i += 1;
+      const end = i + 2 <= text.length ? i + 2 : text.length;
+      comments.push(text.slice(start, end).trim());
+      i = end - 1;
+    }
+  }
+  return comments;
 }
