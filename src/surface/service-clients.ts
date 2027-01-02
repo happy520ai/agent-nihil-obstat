@@ -7,11 +7,11 @@ import { CLAUDE_CODE_SERVER_NAME, CLAUDE_CODE_SERVER_PATH } from '../clients/cla
 import { CODEX_SERVER_NAME, CODEX_SERVER_PATH } from '../clients/codex.ts';
 import { CLIENT_CONFIG_SCOPES, readClientConfigBackup, resolveClientConfigRoot, verifyClientConfigBackup, type ClientConfigAuthorization, type ClientConfigResult, type ClientConfigTarget } from '../clients/config.ts';
 import { CURSOR_PROJECT_CONFIG, CURSOR_SERVER_NAME, CURSOR_SERVER_PATH, CURSOR_USER_CONFIG } from '../clients/cursor.ts';
-import { doctorClient, doctorClients, registerAllClientAdapters, type DoctorReport } from '../clients/doctor.ts';
+import { discoverClientConfig, doctorClient, doctorClients, registerAllClientAdapters, type DoctorReport } from '../clients/doctor.ts';
 import { installClientConfig, restoreClientConfig as restoreClientConfigBase, type ClientInstallResult } from '../clients/install.ts';
 import { OPENCODE_PROJECT_ALT_CONFIG, OPENCODE_PROJECT_CONFIG, OPENCODE_SERVER_NAME, OPENCODE_SERVER_PATH, OPENCODE_USER_CONFIG } from '../clients/opencode.ts';
 import { defaultRegistry, UnknownClientError } from '../clients/registry.ts';
-import { type ClientAdapter, type ClientId, type ClientReport, type ConfigScope } from '../clients/types.ts';
+import { type ClientAdapter, type ClientId, type ClientReport, type ConfigFormat, type ConfigScope } from '../clients/types.ts';
 import { canonicalJson, sha256Hex } from '../connect/canonical.ts';
 import { errorMessage } from './service-shared.ts';
 
@@ -52,6 +52,51 @@ function clientProbeEnv(options: ClientSurfaceEnvironment): Record<string, strin
   if (env['HOME'] === undefined) env['HOME'] = options.home;
   if (env['USERPROFILE'] === undefined) env['USERPROFILE'] = options.home;
   return env;
+}
+
+export interface DiscoveredClientConfig {
+  readonly clientId: ClientId;
+  readonly configPath: string;
+  readonly scope: ConfigScope;
+  readonly format: ConfigFormat;
+  readonly key: string;
+  readonly entry: Record<string, unknown>;
+}
+
+/**
+ * Read-only discovery of every configured ANO entry across the registered
+ * client catalog, delegating parsing and secret redaction to `src/clients/**`.
+ */
+export function discoverConfiguredClientEntries(options: { readonly root: string; readonly home?: string }): DiscoveredClientConfig[] {
+  const root = resolve(options.root);
+  const results: DiscoveredClientConfig[] = [];
+  const seen = new Set<string>();
+  for (const descriptor of defaultRegistry.list()) {
+    for (const candidate of descriptor.configCandidates) {
+      if (candidate.scope === 'user' && options.home === undefined) continue;
+      const single = { ...descriptor, configCandidates: [candidate] };
+      const discovered = discoverClientConfig(single, {
+        root,
+        ...(options.home === undefined ? {} : { home: options.home }),
+        env: {},
+      });
+      if (!discovered.exists || discovered.configPath === null || discovered.scope === null || discovered.format === null || discovered.key === null) continue;
+      const entry = discovered.resolvedEntry;
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const dedupeKey = `${descriptor.id}\0${process.platform === 'win32' ? discovered.configPath.toLowerCase() : discovered.configPath}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      results.push({
+        clientId: descriptor.id,
+        configPath: discovered.configPath,
+        scope: discovered.scope,
+        format: discovered.format,
+        key: discovered.key,
+        entry: entry as Record<string, unknown>,
+      });
+    }
+  }
+  return results;
 }
 
 export async function clientDoctorReport(options: ClientDoctorOptions = {}): Promise<DoctorReport> {

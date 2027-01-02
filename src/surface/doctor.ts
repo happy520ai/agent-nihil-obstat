@@ -1,9 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { collectDoctorDiagnostics, type DoctorDiagnostic, type DoctorDiagnosticId } from './doctor-diagnostics.ts';
 import { toolCatalog } from './tool-catalog.ts';
+
+export type { DoctorDiagnostic, DoctorDiagnosticId };
 
 const PACKAGE_NAME = 'agent-nihil-obstat';
 const packageManifestPath = fileURLToPath(new URL('../../package.json', import.meta.url));
@@ -29,6 +33,7 @@ export interface InstallationInput {
   execPath?: string | undefined;
   env?: Record<string, string | undefined> | undefined;
   packageRoot?: string | undefined;
+  home?: string | undefined;
 }
 
 function normalize(path: string): string {
@@ -119,12 +124,20 @@ export interface DoctorReport {
   node: { version: string; supported?: boolean | undefined };
   installation: InstallationInfo;
   checks: DoctorCheck[];
+  diagnostics: DoctorDiagnostic[];
   project: { root: string; packageJson: boolean; gitWorkTree: boolean; anoDirectory: boolean; ledgerSegments: number; graphCache: boolean; auditStore: boolean };
   tools: { count: number; names: string[]; humanOnlyExcluded: true };
   human: { baselineApprove: 'cli-tty-human-only'; releaseApprove: 'not-implemented'; attestation: 'not-implemented'; mcpApproval: false };
   network: { default: 'deny'; confirmRequired: true; onlineScanner: 'injectable' };
   schemaCheck: { checkCommand: string; pinning: '7-tools-and-ledger-events' };
   caveats: string[];
+}
+
+function diagnosticHome(input: InstallationInput): string | undefined {
+  if (input.home !== undefined) return resolve(input.home);
+  if (input.env === undefined) return homedir();
+  const envHome = input.env['HOME'] ?? input.env['USERPROFILE'];
+  return envHome !== undefined && envHome.length > 0 ? resolve(envHome) : undefined;
 }
 
 export async function doctor(root: string, input: InstallationInput = {}): Promise<DoctorReport> {
@@ -161,6 +174,20 @@ export async function doctor(root: string, input: InstallationInput = {}): Promi
   checks.push({ id: 'surface.tool-count', status: toolCatalog.length === 7 ? 'ok' : 'fail', detail: `${toolCatalog.length} tools` });
   checks.push({ id: 'human.no-mcp-approval', status: 'ok', detail: 'no approve/attest/sync/push tool is exposed' });
 
+  const home = diagnosticHome(input);
+  const diagnostics = collectDoctorDiagnostics({
+    root: resolve(root),
+    ...(home === undefined ? {} : { home }),
+    ...(manifest.version ? { currentVersion: manifest.version } : {}),
+  });
+  for (const finding of diagnostics) {
+    checks.push({
+      id: finding.id,
+      status: 'warn',
+      detail: `${finding.problem} Impact: ${finding.impact} Fix: ${finding.fix}`,
+    });
+  }
+
   return {
     schema: 'ano.doctor.v1',
     package: {
@@ -171,6 +198,7 @@ export async function doctor(root: string, input: InstallationInput = {}): Promi
     node: { version: process.versions.node, ...(manifest.engines?.node ? { supported: supportsEngine(process.versions.node, manifest.engines.node) } : {}) },
     installation,
     checks,
+    diagnostics,
     project: { root: resolve(root), packageJson, gitWorkTree, anoDirectory, ledgerSegments, graphCache, auditStore },
     tools: { count: toolCatalog.length, names: toolCatalog.map((tool) => tool.name), humanOnlyExcluded: true },
     human: { baselineApprove: 'cli-tty-human-only', releaseApprove: 'not-implemented', attestation: 'not-implemented', mcpApproval: false },
@@ -179,6 +207,7 @@ export async function doctor(root: string, input: InstallationInput = {}): Promi
     caveats: [
       'doctor only inspects local files; it does not contact the npm registry',
       'npx detection is derived from the invoked path and npm environment, never a network lookup',
+      'client configuration diagnostics are read-only and never echo secret environment or header values',
       'release approval and attestation remain human CLI work and are not implemented in P7',
     ],
   };
