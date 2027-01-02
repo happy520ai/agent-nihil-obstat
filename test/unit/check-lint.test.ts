@@ -153,6 +153,11 @@ test('loadBaselineFromGitRef fails closed on unknown ref, returns null before ro
   // Unknown ref must fail closed (never silently skip monotonicity check).
   assert.throws(() => loadBaselineFromGitRef(dir, 'refs/heads/does-not-exist'), /could not be resolved/u);
 
+  // Non-git directory must fail closed (git failure never looks like a missing baseline file).
+  const nonGitDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'ano-lint-nongit-')));
+  onCleanup(t, () => rmSync(nonGitDir, { recursive: true, force: true }));
+  assert.throws(() => loadBaselineFromGitRef(nonGitDir, 'HEAD'), /could not be resolved|Failed to inspect/u);
+
   // Valid commit predating .oxlint-baseline.json returns null.
   assert.equal(loadBaselineFromGitRef(dir, commitWithoutBaseline), null);
 

@@ -333,12 +333,21 @@ export function loadBaselineFromGitRef(rootDir: string, baseRef: string, baselin
   if (verifyRef.error !== undefined || verifyRef.status !== 0) {
     throw new Error(`Base git ref ${JSON.stringify(baseRef)} could not be resolved; fetch target branch before running --base-ref`);
   }
-  const exists = spawnSync('git', ['cat-file', '-e', `${baseRef}:${baselineFile}`], {
+  const listed = spawnSync('git', ['ls-tree', '--name-only', baseRef, '--', baselineFile], {
     cwd: rootDir,
     shell: false,
     encoding: 'utf8',
   });
-  if (exists.status !== 0) {
+  if (listed.error !== undefined || listed.signal !== null || listed.status !== 0) {
+    throw new Error(
+      `Failed to inspect ${baselineFile} on ${baseRef}: ${listed.stderr?.trim() || listed.error?.message || `exit ${String(listed.status)}`}`,
+    );
+  }
+  const matched = listed.stdout
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (!matched.includes(baselineFile)) {
     return null;
   }
   const shown = spawnSync('git', ['show', `${baseRef}:${baselineFile}`], {
