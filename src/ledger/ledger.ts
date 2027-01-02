@@ -15,11 +15,12 @@ import { assertProjectPath } from '../core/paths.ts';
 import { resolveRoot } from '../connect/paths.ts';
 import { ulid } from '../core/ulid.ts';
 import { resolveOwnedFiles } from '../core/owned-files.ts';
-import { hashEvent, lastHash, ledgerEventSchema, type LedgerEvent } from './event.ts';
+import { hashEvent, lastHash, LEDGER_EVENT_SCHEMA_VERSION, LEDGER_FORMAT_VERSION, ledgerEventSchema, LedgerNewerVersionError, type LedgerEvent } from './event.ts';
+import { assertLedgerFormatCompatible, ensureLedgerFormatWritten } from './format.ts';
 import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './payloads.ts';
 import { encodeBatch, encodeEvents } from './segment.ts';
 import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, truncateSegmentFile } from './append.ts';
-import { replayLedger, replaySnapshotMatches, prepareReplaySnapshot, type ReplayResult, type ReplaySnapshot } from './replay.ts';
+import { formatFileHash, replayLedger, replaySnapshotMatches, prepareReplaySnapshot, type ReplayResult, type ReplaySnapshot } from './replay.ts';
 import {
   ARCHIVE_DIR_NAME,
   CHECKPOINT_FILENAME,
@@ -120,6 +121,8 @@ export interface LedgerAppendResult { event?: LedgerEvent; duplicate: boolean; o
 export interface LedgerCreateTaskResult extends LedgerAppendResult { task: LedgerTask }
 export interface LedgerUpdatePatch { status?: TaskStatus; verdict?: unknown; ownedFiles?: LedgerOwnedFile[]; declaredFiles?: string[] }
 export { IdempotencyConflictError, LedgerIntegrityError } from './views.ts';
+export { LEDGER_EVENT_SCHEMA_VERSION, LEDGER_FORMAT_VERSION, LedgerNewerVersionError } from './event.ts';
+export type { LedgerNewerVersionDetails } from './event.ts';
 export type { LedgerAuditFinding, LedgerAuditRun, LedgerNote, LedgerReadinessAttestation, LedgerReadinessEvidence, LedgerReleaseApproval, LedgerReleaseVerdict } from './views.ts';
 
 /**
@@ -496,6 +499,8 @@ export class Ledger {
   #lastObservationCaptureStatus: ObservationCaptureStatus | undefined;
   /** Set when a lock-held operation already wrote a fresh checkpoint this lock scope. */
   #checkpointFresh = false;
+  /** Set once format.json has been persisted for this ledger directory. */
+  #formatWritten = false;
   /** fileHashes of the snapshot last installed by #installSnapshotUnlocked. */
   #fileHashes: ReadonlyMap<string, string> = new Map();
 
@@ -546,10 +551,12 @@ export class Ledger {
   }
 
   async #tryOpenFromCheckpoint(): Promise<boolean> {
+    assertLedgerFormatCompatible(this.ledgerDir);
     if (!existsSync(this.viewsPath) || !existsSync(this.checkpointPath)) return false;
     const checkpoint = readVerifiedCheckpoint(this.checkpointPath);
     if (!checkpoint) return false;
     return withFileLock(this.#viewsLock, async () => {
+      assertLedgerFormatCompatible(this.ledgerDir);
       if (!existsSync(this.viewsPath)) return false;
       const db = new DatabaseSync(this.viewsPath);
       try {
@@ -563,8 +570,9 @@ export class Ledger {
         }
         this.#db = db;
         return true;
-      } catch {
+      } catch (error) {
         db.close();
+        if (error instanceof LedgerNewerVersionError) throw error;
         return false;
       }
     }, this.#lockOptions);
@@ -688,7 +696,7 @@ export class Ledger {
 
   /** The snapshot this instance just validated inside the lock scope. */
   #snapshotUnlocked(): ReplaySnapshot {
-    return { replay: this.#replay, fileHashes: this.#fileHashes };
+    return { replay: this.#replay, fileHashes: this.#fileHashes, formatHash: formatFileHash(this.ledgerDir) };
   }
 
   async archiveColdSegments(segmentNames: readonly string[]): Promise<{
@@ -732,6 +740,7 @@ export class Ledger {
         // previous committed operation). New bytes fall through to the locked
         // path so a page never exposes a batch whose fsync has not finished.
         if (sourceOnly && previous?.verified && replaySnapshotMatches(this.ledgerDir, previous.snapshot)) {
+          assertLedgerFormatCompatible(this.ledgerDir);
           started = true;
           return operation(previous.snapshot);
         }
@@ -746,6 +755,10 @@ export class Ledger {
         const result = await withFileLock(
           this.#lockPath,
           async () => withFileLock(this.#viewsLock, async () => {
+            // Re-verify format.json under the writer lock so an intervening
+            // upgrade by a newer ANO version can never be bypassed by a stale
+            // unlocked prepareReplaySnapshot or cached #formatWritten flag.
+            assertLedgerFormatCompatible(this.ledgerDir);
             if (!replaySnapshotMatches(this.ledgerDir, prepared)) { changed = true; return undefined; }
             started = true;
             replayCache = { directory: this.ledgerDir, snapshot: prepared, views: preparedViews, verified: true };
@@ -967,6 +980,9 @@ export class Ledger {
           // are not errors): only what this writer actually observed is
           // promised.
           observed: this.#observedHeads(),
+          ledger_format_version: LEDGER_FORMAT_VERSION,
+          min_reader_version: LEDGER_FORMAT_VERSION,
+          event_schema_version: LEDGER_EVENT_SCHEMA_VERSION,
         }, previous, undefined, now);
         previous = hashEvent(header);
         applyEventToDb(db, header, this.#segmentName);
@@ -976,6 +992,13 @@ export class Ledger {
       // Bind the newly applied rows to the same prefix proof in this transaction.
       // The next verified replay can then apply only its strict suffix.
       recordViewAppend(db, (header ? [header, event] : [event]).map((addition) => ({ event: addition, segment: this.#segmentName })));
+      // Always re-verify format compatibility under the writer lock before
+      // appending segment bytes (never skipped by #formatWritten).
+      assertLedgerFormatCompatible(this.ledgerDir);
+      if (!this.#formatWritten) {
+        ensureLedgerFormatWritten(this.ledgerDir);
+        this.#formatWritten = true;
+      }
       // SQLite is a cache: keep its changes private until the log batch is
       // durable. A pre-commit failure must not leave visible rows behind.
       this.#appendBatch(header, event, now);
