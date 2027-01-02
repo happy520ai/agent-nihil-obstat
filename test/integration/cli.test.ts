@@ -785,14 +785,17 @@ test('client support matrix keeps the stable schema and separates measured from 
     assert.ok(['adr-008-21', 'legacy-m11'].includes(client.catalog));
   }
 
-  // Only ZCode has a real local handshake; every other client stays unmeasured.
+  // Only clients backed by real measurement (OpenCode S4.4 real session + ZCode M19 stdio) are measured.
   const measured = matrix.clients.filter((client) => client.localMeasurement.tier === 'measured');
-  assert.deepEqual(measured.map((client) => client.clientId), ['zcode']);
+  assert.deepEqual(measured.map((client) => client.clientId).sort(), ['opencode', 'zcode']);
   const zcode = matrix.clients.find((client) => client.clientId === 'zcode')!;
   assert.equal(zcode.mcp, 'validated');
   assert.equal(zcode.columnEvidence.mcp, 'measured');
+  const opencode = matrix.clients.find((client) => client.clientId === 'opencode')!;
+  assert.equal(opencode.mcp, 'validated');
+  assert.equal(opencode.columnEvidence.mcp, 'measured');
   for (const client of matrix.clients) {
-    if (client.clientId === 'zcode') continue;
+    if (client.clientId === 'zcode' || client.clientId === 'opencode') continue;
     assert.notEqual(client.mcp, 'validated', `${client.clientId} must not claim a validated MCP column without measurement`);
   }
 
@@ -800,9 +803,9 @@ test('client support matrix keeps the stable schema and separates measured from 
   const dsh = matrix.clients.find((client) => client.clientId === 'deepseek-harness')!;
   assert.equal(dsh.alias, 'dsh');
   assert.equal(dsh.clientStatus, 'declared');
-  // Pi keeps the unknown intermediate state.
+  // Pi graduated from unknown to declared in S4.2 (built-in pi mcp + third-party extensions).
   const pi = matrix.clients.find((client) => client.clientId === 'pi')!;
-  assert.equal(pi.clientStatus, 'unknown');
+  assert.equal(pi.clientStatus, 'declared');
   // M11 legacy non-catalog clients are labelled, not deleted.
   for (const id of ['opencode', 'pi', 'zcode']) {
     assert.equal(matrix.clients.find((client) => client.clientId === id)!.catalog, 'legacy-m11');
