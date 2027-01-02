@@ -8,10 +8,64 @@ import type { EvidenceAdapter, EvidenceParseContext, EvidenceParseResult, Eviden
  */
 export const SHELL_EXECUTABLES: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'cscript', 'wscript']);
 const NODE_EXECUTABLES = new Set(['node', 'node.exe']);
-/** Flags that execute code before/around the test runner instead of selecting test files. */
-const PRELOAD_FLAGS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '--snapshot-blob', '--run']);
-/** Flags whose next token is a value, never a test file selection. */
-const VALUE_FLAGS = new Set(['--env-file', '--env-file-if-exists', '--test-name-pattern', '--test-skip-pattern', '--test-reporter-destination', '--test-concurrency', '--test-timeout', '--test-reporter', '--test-coverage-include', '--test-coverage-exclude', '--conditions', '-C', '--max-old-space-size', '--title', '--experimental-test-isolation', '--test-isolation', '--diagnostic-dir', '--inspect-port', '--input-type']);
+/**
+ * Flags that execute code before/around the test runner or inject NODE_OPTIONS
+ * instead of selecting test files (T1-G2).
+ */
+const PRELOAD_FLAGS = new Set([
+  '-r',
+  '--require',
+  '--import',
+  '--loader',
+  '--experimental-loader',
+  '--snapshot-blob',
+  '--run',
+  '--env-file',
+  '--env-file-if-exists',
+  '--test-global-setup',
+  '--test-preload',
+  '--experimental-policy',
+  '--policy-integrity',
+]);
+/** Explicit allowlist of value-taking Node flags accepted by verification (T1-G2). */
+const ALLOWED_VALUE_FLAGS = new Set([
+  '--test-name-pattern',
+  '--test-skip-pattern',
+  '--test-reporter-destination',
+  '--test-concurrency',
+  '--test-timeout',
+  '--test-reporter',
+  '--test-coverage-include',
+  '--test-coverage-exclude',
+  '--test-coverage-branches',
+  '--test-coverage-functions',
+  '--test-coverage-lines',
+  '--test-shard',
+  '--experimental-test-isolation',
+  '--test-isolation',
+  '--conditions',
+  '-C',
+  '--max-old-space-size',
+  '--title',
+  '--input-type',
+  '--disable-warning',
+]);
+/** Explicit allowlist of boolean Node flags accepted by verification (T1-G2). */
+const ALLOWED_BOOLEAN_FLAGS = new Set([
+  '--test',
+  '--test-only',
+  '--test-force-exit',
+  '--experimental-test-coverage',
+  '--experimental-strip-types',
+  '--no-warnings',
+  '--enable-source-maps',
+  '--trace-uncaught',
+  '--trace-warnings',
+  '--experimental-vm-modules',
+  '--expose-gc',
+  '--no-deprecation',
+  '--throw-deprecation',
+]);
 /** Flags that execute inline code instead of the declared test files. */
 const INLINE_FLAGS = new Set(['-e', '--eval', '--eval-file', '-p', '--print', '-c', '--command', '--exec']);
 /** Reporters bundled with Node. A path/package reporter can execute arbitrary code. */
@@ -41,8 +95,9 @@ function preloadFlag(token: string): boolean {
 interface ParsedRunner { positionals: string[]; hasTest: boolean }
 
 /**
- * Parses argv with the small, explicit Node option grammar the gate accepts.
- * Anything that can introduce a second script or inline code is refused before
+ * Parses argv with a strict, explicit allowlist of Node test-runner flags.
+ * Inline code, preloads, `--env-file*`, `--test-global-setup`, custom
+ * reporters, and any unknown flags (inline or separate) are refused before
  * positional selection is checked; only declared test files may remain.
  */
 function parseRunnerArguments(argv: string[]): ParsedRunner {
@@ -65,15 +120,16 @@ function parseRunnerArguments(argv: string[]): ParsedRunner {
         if (inlineValue === undefined) index += 1;
         continue;
       }
-      if (inlineValue !== undefined) continue;
-      if (VALUE_FLAGS.has(token)) {
-        if (index + 1 >= argv.length) throw new Error(`The ${token} flag requires a value`);
+      if (ALLOWED_VALUE_FLAGS.has(name)) {
+        if (inlineValue !== undefined) continue;
+        if (index + 1 >= argv.length) throw new Error(`The ${name} flag requires a value`);
         index += 1;
         continue;
       }
-      // A Node boolean/unknown option cannot select a test file by itself. The
-      // following token is still parsed as a positional and must be declared.
-      continue;
+      if (inlineValue === undefined && ALLOWED_BOOLEAN_FLAGS.has(name)) {
+        continue;
+      }
+      throw new Error(`Verification does not allow Node flag ${name}; refusing argument: ${token}`);
     }
     positionals.push(token);
   }
@@ -103,10 +159,8 @@ export function normalizeNodeRunnerExecutable(argv: readonly string[]): string[]
 
 /**
  * Requires a supported real Node test runner (`node`/`node.exe`), the `--test`
- * flag, and exactly the declared test files as positional arguments. A wrapper
- * script (`node --test fake.mjs a.test.ts`), a non-Node interpreter, inline
- * evaluation, a shell, a preload hook, or a custom reporter is refused because
- * the observed summary would not be produced by the declared files.
+ * flag, only allowlisted test-runner flags, and exactly the declared test files
+ * as positional arguments.
  */
 export function validateNodeTestCommand(root: string, argv: readonly string[], tests: readonly string[]): void {
   if (!argv.length) throw new Error('Verification requires an argv array');

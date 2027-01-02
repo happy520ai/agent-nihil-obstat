@@ -1,12 +1,9 @@
-import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
-import { promisify } from 'node:util';
 import { fingerprintTree } from '../core/fingerprint.ts';
+import { execReadOnlyGit } from '../core/git.ts';
 import { sha256Text } from './hash.ts';
 import type { EvidenceKind, EvidenceRecord, Requirement } from './types.ts';
-
-const execFileAsync = promisify(execFile);
 
 const excludedParts = new Set(['.git', '.ano', '.pm', 'node_modules', 'coverage']);
 const metadataFiles = /^(?:package\.json|README(?:\.[A-Za-z0-9]+)?|LICENSE(?:\.[A-Za-z0-9]+)?|CHANGELOG(?:\.[A-Za-z0-9]+)?|SECURITY(?:\.[A-Za-z0-9]+)?)$/;
@@ -139,10 +136,8 @@ async function scanGitHistory(root: string): Promise<string[]> {
   }
   let output: string;
   try {
-    const result = await execFileAsync('git', ['-C', root, 'log', '-p', '--all', '--no-color', '--no-ext-diff'], {
-      encoding: 'utf8',
+    const result = await execReadOnlyGit(root, ['log', '-p', '--all', '--no-color', '--no-ext-diff', '--no-textconv'], {
       maxBuffer: 16 * 1024 * 1024,
-      windowsHide: true,
     });
     output = result.stdout;
   } catch (error) {
