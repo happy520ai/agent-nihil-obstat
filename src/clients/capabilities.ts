@@ -776,11 +776,10 @@ const CLIENT_ACCESS_DECLARATIONS: Readonly<Record<ClientId, ClientAccessDeclarat
   },
   codex: {
     route: 'mcp',
-    // config.ts refuses TOML writes in v1; the plan stays dry-run-only.
-    reason: 'codex declares only ~/.codex/config.toml; TOML is read-only in v1, so the plan is dry-run-only',
+    reason: 'Codex uses ~/.codex/config.toml; apply prefers `codex mcp add` when installed and falls back to comment-preserving TOML editing',
     target: { scope: 'user', path: '~/.codex/config.toml', format: 'toml', serverPath: ['mcp_servers'], serverName: 'ano' },
     rulePaths: ['AGENTS.md'],
-    cli: [],
+    cli: ['codex', 'mcp', 'add'],
   },
   trae: {
     route: 'mcp',
@@ -812,15 +811,15 @@ const CLIENT_ACCESS_DECLARATIONS: Readonly<Record<ClientId, ClientAccessDeclarat
   },
   'kilo-code': {
     route: 'mcp',
-    reason: 'kilo.jsonc is parsed as JSON by config.ts; commented JSONC degrades to a zero-write plan',
-    target: { scope: 'project', path: '<root>/kilo.jsonc', format: 'json', serverPath: ['mcp'], serverName: 'ano' },
+    reason: 'kilo.jsonc is edited with comment-, order- and unknown-field-preserving JSONC patching',
+    target: { scope: 'project', path: '<root>/kilo.jsonc', format: 'jsonc', serverPath: ['mcp'], serverName: 'ano' },
     rulePaths: ['.kilo/rules', '.kilocode/rules'],
     cli: [],
   },
   'hermes-agent': {
-    route: 'rules',
-    reason: 'the documented config carrier is YAML (~/.hermes/config.yaml), which config.ts does not write in v1; rule takeover stays explicit',
-    target: null,
+    route: 'mcp',
+    reason: 'Hermes ~/.hermes/config.yaml is edited with comment-, order- and unknown-field-preserving YAML patching (hermes mcp add is interactive and strips comments)',
+    target: { scope: 'user', path: '~/.hermes/config.yaml', format: 'yaml', serverPath: ['mcp_servers'], serverName: 'ano' },
     rulePaths: ['~/.hermes/SOUL.md', '.hermes.md', 'HERMES.md', 'AGENTS.md', 'CLAUDE.md', '.cursorrules'],
     cli: ['hermes'],
   },
@@ -983,7 +982,9 @@ export function planClientAccess(
     ? 'identity or interface unclear: no access path is declared and no config may be guessed'
     : declaration.reason;
   const target = route === 'mcp' ? resolveAccessTarget(declaration.target, home, root) : null;
-  const writable = target !== null && target.format === 'json';
+  const writable =
+    target !== null &&
+    (target.format === 'json' || target.format === 'jsonc' || target.format === 'toml' || target.format === 'yaml');
   const needsAuthorization = route === 'mcp' || route === 'rules';
 
   const backup: ClientAccessBackupPlan | null =
@@ -1089,7 +1090,14 @@ export function planAccessReport(
     cli: clients.filter((client) => client.route === 'cli').length,
     explicitWorkflow: clients.filter((client) => client.route === 'explicit-workflow').length,
     skip: clients.filter((client) => client.route === 'skip').length,
-    writable: clients.filter((client) => client.target !== null && client.target.format === 'json').length,
+    writable: clients.filter(
+      (client) =>
+        client.target !== null &&
+        (client.target.format === 'json' ||
+          client.target.format === 'jsonc' ||
+          client.target.format === 'toml' ||
+          client.target.format === 'yaml'),
+    ).length,
     requireAuthorization: clients.filter((client) => client.needsAuthorization).length,
     tested: clients.filter((client) => client.support.effectiveStatus === 'tested').length,
     needsRetest: clients.filter((client) => client.support.effectiveStatus === 'needs-retest').length,

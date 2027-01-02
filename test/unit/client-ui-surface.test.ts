@@ -128,7 +128,7 @@ const EXPECTED_ACCESS_ROUTES: Readonly<Record<string, ClientAccessRoute>> = {
   'replit-agent': 'skip',
   cline: 'mcp',
   'kilo-code': 'mcp',
-  'hermes-agent': 'rules',
+  'hermes-agent': 'mcp',
   openclaw: 'explicit-workflow',
   zed: 'mcp',
   tabnine: 'skip',

@@ -145,7 +145,6 @@ const NON_MCP_ROUTE = [
   'replit-agent',
   'tabnine',
   'codegeex',
-  'hermes-agent',
   'openclaw',
   'qoder',
   'deepseek-harness',
@@ -509,13 +508,14 @@ test('T-100/01 forged config content is inert data for all 24 clients and never 
   const env = { HOME: home, USERPROFILE: home };
 
   const jsonApplied: string[] = [];
-  const tomlRefused: string[] = [];
+  const structuredApplied: string[] = [];
   const noCandidate: string[] = [];
 
   for (const id of ALL_24) {
     const descriptor = getDescriptor(id);
-    const jsonCandidate = descriptor.configCandidates.find((candidate) => candidate.format === 'json');
+    const jsonCandidate = descriptor.configCandidates.find((candidate) => candidate.format === 'json' || candidate.format === 'jsonc');
     const tomlCandidate = descriptor.configCandidates.find((candidate) => candidate.format === 'toml');
+    const yamlCandidate = descriptor.configCandidates.find((candidate) => candidate.format === 'yaml');
 
     if (jsonCandidate !== undefined) {
       const path = expand(jsonCandidate.path, home, root);
@@ -525,12 +525,12 @@ test('T-100/01 forged config content is inert data for all 24 clients and never 
         clientId: id,
         scope: jsonCandidate.scope,
         path,
-        format: 'json',
+        format: jsonCandidate.format,
         serverPath: jsonCandidate.key.split('.').slice(0, -1),
         allowedRoot: jsonCandidate.scope === 'user' ? home : root,
       });
       const result = applyClientConfig(target, payload, applyOptionsFor(root, { authorization: authorizationFor(root, { clientId: id }) }));
-      assert.equal(result.applied, true, `${id} must apply the declared JSON target`);
+      assert.equal(result.applied, true, `${id} must apply the declared ${jsonCandidate.format} target`);
       assert.equal(result.mode, 'apply', id);
       jsonApplied.push(id);
 
@@ -546,34 +546,54 @@ test('T-100/01 forged config content is inert data for all 24 clients and never 
       assert.ok(text.includes('other'), `${id}: unrelated service preserved`);
       assert.ok(text.includes('unknownKeep'), `${id}: unknown field preserved`);
       assert.equal(Object.hasOwn(Object.prototype, 'polluted'), false, `${id}: Object.prototype stays clean`);
-    } else if (tomlCandidate !== undefined) {
-      const path = expand(tomlCandidate.path, home, root);
+    } else if (tomlCandidate !== undefined || yamlCandidate !== undefined) {
+      const candidate = (tomlCandidate ?? yamlCandidate)!;
+      const path = expand(candidate.path, home, root);
       await mkdir(dirname(path), { recursive: true });
-      const original = '[mcp_servers.other]\ncommand = "x"\n';
+      const original = candidate.format === 'toml'
+        ? '# comment\n[mcp_servers.other]\ncommand = "x"\n'
+        : '# comment\nmcp_servers:\n  other:\n    command: x\n';
       writeFileSync(path, original);
       const target = targetFor(root, {
         clientId: id,
-        scope: tomlCandidate.scope,
+        scope: candidate.scope,
         path,
-        format: 'toml',
-        serverPath: tomlCandidate.key.split('.').slice(0, -1),
-        allowedRoot: tomlCandidate.scope === 'user' ? home : root,
+        format: candidate.format,
+        serverPath: candidate.key.split('.').slice(0, -1),
+        allowedRoot: candidate.scope === 'user' ? home : root,
       });
-      const result = applyClientConfig(target, payload, applyOptionsFor(root, { authorization: authorizationFor(root, { clientId: id }) }));
-      assert.equal(result.applied, false, `${id}: TOML is read-only in v1`);
-      assert.equal(result.refused, true, id);
-      assert.equal(result.mode, 'dry-run', id);
-      assert.equal(readFileSync(path, 'utf8'), original, `${id}: refused TOML write is byte-identical`);
-      tomlRefused.push(id);
+      // Reserved prototype keys inside TOML/YAML entries are explicitly rejected with zero write.
+      assert.throws(
+        () => applyClientConfig(target, payload, applyOptionsFor(root, { authorization: authorizationFor(root, { clientId: id }) })),
+        /reserved key/u,
+      );
+      assert.equal(readFileSync(path, 'utf8'), original, `${id}: rejected reserved-key write is byte-identical`);
+      // Inert shell/script metacharacters stay pure data and are never executed.
+      const inertPayload = {
+        command: `$(touch ${sentinel})`,
+        args: [`\`touch ${sentinel}\``, `a && touch ${sentinel}`, '<script>alert(1)</script>'],
+        env: { SECRET: 'SECRET_VALUE_MARKER' },
+      };
+      const result = applyClientConfig(target, inertPayload, {
+        ...applyOptionsFor(root, { authorization: authorizationFor(root, { clientId: id }) }),
+        vendorCli: false,
+      });
+      assert.equal(result.applied, true, `${id}: ${candidate.format} inert apply must succeed`);
+      const text = readFileSync(path, 'utf8');
+      assert.equal(existsSync(sentinel), false, `${id}: ${candidate.format} content must never be executed`);
+      assert.ok(text.includes('# comment'), `${id}: comment preserved`);
+      assert.ok(text.includes('$(touch'), `${id}: shell payload kept inert`);
+      assert.equal(Object.hasOwn(Object.prototype, 'polluted'), false);
+      structuredApplied.push(id);
     } else {
       noCandidate.push(id);
     }
   }
 
   // Every one of the 24 clients is covered by exactly one branch.
-  assert.equal(jsonApplied.length + tomlRefused.length + noCandidate.length, 24);
-  assert.ok(jsonApplied.includes('claude-code') && jsonApplied.includes('zcode'));
-  assert.deepEqual(tomlRefused, ['codex']);
+  assert.equal(jsonApplied.length + structuredApplied.length + noCandidate.length, 24);
+  assert.ok(jsonApplied.includes('claude-code') && jsonApplied.includes('zcode') && jsonApplied.includes('kilo-code'));
+  assert.deepEqual(structuredApplied.sort(), ['codex', 'hermes-agent']);
 
   // Adapter-level: pre-existing malicious content is read as data only. A
   // dry-run plan must leave the source file byte-identical and create nothing.
@@ -639,6 +659,14 @@ test('T-100/01 forged config content is inert data for all 24 clients and never 
       assert.equal((source.match(/spawn\(/gu) ?? []).length, 1, 'doctor.ts must contain exactly one spawn call');
       for (const token of ['execSync', 'spawnSync', 'execFileSync', 'eval(', 'new Function']) {
         assert.equal(source.includes(token), false, `doctor.ts must not contain ${token}`);
+      }
+      continue;
+    }
+    if (name === 'vendor-cli.ts') {
+      assert.match(source, /shell:\s*false/u, 'vendor-cli.ts must disable the shell');
+      assert.equal((source.match(/spawnSync\(/gu) ?? []).length, 1, 'vendor-cli.ts must contain exactly one spawnSync call');
+      for (const token of ['execSync', 'execFileSync', 'eval(', 'new Function', 'shell: true']) {
+        assert.equal(source.includes(token), false, `vendor-cli.ts must not contain ${token}`);
       }
       continue;
     }
@@ -817,6 +845,7 @@ test('T-100/02 traversal, absolute injection, symlink and directory targets are 
   }
   assert.equal(resolveClientTarget('zcode', { scope: 'user', home, root }).ok, false, 'zcode user-scope config stays read-only');
   assert.equal(resolveClientTarget('codex', { scope: 'project', home, root }).ok, false);
+  assert.equal(resolveClientTarget('hermes-agent', { scope: 'project', home, root }).ok, false);
 });
 
 // ---- 3. command injection never reaches a spawn ---------------------------
@@ -1285,11 +1314,17 @@ test('T-100/07 cloud-only and IDE-plugin-only clients generate no config and nev
     assert.notEqual(planned.route, 'mcp', `${id} must not claim an MCP write route`);
     assert.equal(planned.target, null, `${id} must not claim a write target`);
   }
-  // Every mcp-route plan is either writable JSON or the read-only TOML target.
+  // Every mcp-route plan uses a supported writable format (json/jsonc/toml/yaml).
   for (const planned of plan.clients) {
     if (planned.route !== 'mcp') continue;
     assert.ok(planned.target !== null, `${planned.clientId} mcp route needs a target`);
-    assert.ok(planned.target.format === 'json' || planned.target.format === 'toml', planned.clientId);
+    assert.ok(
+      planned.target.format === 'json' ||
+        planned.target.format === 'jsonc' ||
+        planned.target.format === 'toml' ||
+        planned.target.format === 'yaml',
+      planned.clientId,
+    );
   }
 });
 
@@ -1581,7 +1616,13 @@ test('T-100/11 registry, catalog routes and the support matrix stay consistent',
     assert.ok(descriptor.initialVerdict === 'unverified' || descriptor.initialVerdict === 'unavailable', descriptor.id);
     assert.notEqual(descriptor.initialVerdict, 'validated', descriptor.id);
     for (const candidate of descriptor.configCandidates) {
-      assert.ok(candidate.format === 'json' || candidate.format === 'toml', descriptor.id);
+      assert.ok(
+        candidate.format === 'json' ||
+          candidate.format === 'jsonc' ||
+          candidate.format === 'toml' ||
+          candidate.format === 'yaml',
+        descriptor.id,
+      );
       assert.ok(candidate.key.length > 0, descriptor.id);
       assert.ok(!candidate.path.includes('..'), `${descriptor.id} candidate must not traverse`);
     }

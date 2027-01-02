@@ -192,7 +192,7 @@ export interface IdentitySource {
 export const CONFIG_SCOPES = ['user', 'project', 'workspace'] as const;
 export type ConfigScope = (typeof CONFIG_SCOPES)[number];
 
-export const CONFIG_FORMATS = ['json', 'toml'] as const;
+export const CONFIG_FORMATS = ['json', 'jsonc', 'toml', 'yaml'] as const;
 export type ConfigFormat = (typeof CONFIG_FORMATS)[number];
 
 export interface ConfigCandidate {

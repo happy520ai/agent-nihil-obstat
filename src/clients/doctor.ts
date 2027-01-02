@@ -58,6 +58,7 @@ import {
 
 export { unavailableLayerReports };
 import { defaultRegistry, resolveClientSupportStatus, type ClientRegistry } from './registry.ts';
+import { parseJsoncDocument, parseYamlDocument } from './config-formats.ts';
 import { redactClientConfigEntry } from './redact.ts';
 import { createAmazonQAdapter } from './amazon-q.ts';
 import { antigravityAdapter } from './antigravity.ts';
@@ -525,7 +526,15 @@ function discoverClientConfigResolved(
     let extracted: { found: boolean; value: unknown };
     try {
       const text = readFileSync(expanded, 'utf8');
-      extracted = candidate.format === 'toml' ? readTomlKey(text, candidate.key) : readJsonKey(text, candidate.key);
+      if (candidate.format === 'toml') {
+        extracted = readTomlKey(text, candidate.key);
+      } else if (candidate.format === 'jsonc') {
+        extracted = walkJsonKey(parseJsoncDocument(text, (msg) => new Error(msg)), candidate.key);
+      } else if (candidate.format === 'yaml') {
+        extracted = walkJsonKey(parseYamlDocument(text, (msg) => new Error(msg)), candidate.key);
+      } else {
+        extracted = readJsonKey(text, candidate.key);
+      }
     } catch (error) {
       errors.push(
         isolated('configured', 'E2_PARSE_FAILED', `failed to parse ${expanded}: ${errorMessage(error)}`, resolved.now(), expanded),

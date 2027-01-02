@@ -26,6 +26,7 @@ import {
   type ClientConfigScope,
   type ClientConfigTarget,
   type ClientConfigChange,
+  type VendorCliRunner,
 } from './config.ts';
 
 /**
@@ -53,6 +54,9 @@ export interface ClientInstallOptions {
   readonly now?: string;
   readonly io?: ClientConfigIo;
   readonly hooks?: ClientConfigHooks;
+  readonly vendorCli?: boolean;
+  readonly vendorCliRunner?: VendorCliRunner;
+  readonly probePaths?: readonly string[];
 }
 
 export type ClientInstallAction = 'dry-run' | 'refused' | 'installed' | 'updated' | 'removed' | 'unchanged' | 'failed';
@@ -229,6 +233,9 @@ function runTransaction(
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.io === undefined ? {} : { io: options.io }),
       ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
+      ...(options.vendorCli === undefined ? {} : { vendorCli: options.vendorCli }),
+      ...(options.vendorCliRunner === undefined ? {} : { vendorCliRunner: options.vendorCliRunner }),
+      ...(options.probePaths === undefined ? {} : { probePaths: options.probePaths }),
     });
   } catch (error) {
     // Pre-write failures (drift, backup, format) happen before any byte is
@@ -402,6 +409,7 @@ function desiredEntryFor(clientId: string, root: string): Record<string, unknown
     case 'tongyi-lingma':
     case 'jetbrains-ai':
     case 'pi':
+    case 'hermes-agent':
       return { command: process.execPath, args: [packageEntry] };
     case 'zcode':
       return { type: 'stdio', command: process.execPath, args: [packageEntry], enabled: true };

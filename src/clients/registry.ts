@@ -362,9 +362,9 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       configPath('~/.config/kilo/kilo.jsonc', 'MCP 配置候选（待核实）'),
     ],
     configCandidates: [
-      candidate('~/.config/kilo/kilo.jsonc', 'user', 'json', 'mcp.ano'),
-      candidate('<root>/kilo.jsonc', 'project', 'json', 'mcp.ano'),
-      candidate('<root>/.kilo/kilo.jsonc', 'project', 'json', 'mcp.ano'),
+      candidate('~/.config/kilo/kilo.jsonc', 'user', 'jsonc', 'mcp.ano'),
+      candidate('<root>/kilo.jsonc', 'project', 'jsonc', 'mcp.ano'),
+      candidate('<root>/.kilo/kilo.jsonc', 'project', 'jsonc', 'mcp.ano'),
     ],
     rulePaths: [],
     notes: [
@@ -391,10 +391,10 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       configPath('~/.hermes/config.yaml', '配置候选（YAML，待核实）'),
       configPath('~/.hermes/SOUL.md', '规则文件候选（待核实）'),
     ],
-    configCandidates: [],
+    configCandidates: [candidate('~/.hermes/config.yaml', 'user', 'yaml', 'mcp_servers.ano')],
     rulePaths: ['~/.hermes/SOUL.md'],
     notes: [
-      'ADR-008 §3：CLI + 桌面 App + 云端 Portal；配置为 YAML，v1 配置读写仅支持 json/toml，暂不声明 configCandidate',
+      'ADR-008 §3 / S4.3：CLI + 桌面 App + 云端 Portal；配置载体为 YAML（~/.hermes/config.yaml, mcp_servers），由注释保留 YAML 写入路径维护',
       '初始 verdict=unverified：未实测，能力层默认 unavailable',
     ],
     uiSurface: NO_UI_SURFACE,

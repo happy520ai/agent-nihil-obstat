@@ -987,17 +987,20 @@ test('CLI clients install rejects unknown/unsupported clients and invalid paths 
     assert.match(dsh.output, /deepseek-harness has no declared writable configuration target/);
     assert.deepEqual(await readFile(configPath), emptyConfig, 'dsh refusal must not write the config');
 
-    // Codex declares TOML, which is read-only in v1: honest refusal, zero write.
+    // Codex declares TOML, which is now writable with comment/order preservation (S4.3).
     await mkdir(join(home, '.codex'), { recursive: true });
     const codexConfig = join(home, '.codex', 'config.toml');
-    const codexOriginal = '[mcp_servers.other]\ncommand = "x"\n';
+    const codexOriginal = '# keep comment\n[mcp_servers.other]\ncommand = "x"\n';
     await writeFile(codexConfig, codexOriginal);
     const codex = await runCli(['clients', 'install', 'codex', ...common, '--config-scope', 'user', '--json']);
-    assert.equal(codex.code, 1, codex.output);
+    assert.equal(codex.code, 0, codex.output);
     const codexResult = JSON.parse(codex.output) as ClientInstallResult;
-    assert.equal(codexResult.action, 'refused');
-    assert.equal(codexResult.applied, false);
-    assert.equal(await readFile(codexConfig, 'utf8'), codexOriginal);
+    assert.equal(codexResult.action, 'installed');
+    assert.equal(codexResult.applied, true);
+    const codexWritten = await readFile(codexConfig, 'utf8');
+    assert.ok(codexWritten.includes('# keep comment'));
+    assert.ok(codexWritten.includes('[mcp_servers.other]'));
+    assert.ok(codexWritten.includes('[mcp_servers.ano]'));
 
     // Cursor installs through its declared project target via the real
     // command entrypoint.

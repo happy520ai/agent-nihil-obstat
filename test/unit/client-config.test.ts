@@ -439,32 +439,36 @@ test('发现按注入候选顺序返回首个存在且安全的配置', (t) => {
   assert.deepEqual(discovery.missing, [first.path]);
 });
 
-test('TOML 只读 degraded：可解析、apply 拒绝零写', (t) => {
+test('TOML 可安全写入、保留注释与顺序并支持校验备份还原（S4.3）', (t) => {
   const root = rootFor(t);
   const target = targetFor(root, { path: join(root, 'config.toml'), format: 'toml', serverPath: ['mcp_servers'] });
-  const original = '[mcp_servers.other]\ncommand = "x"\nargs = ["y"]\n';
+  const original = '# comment\n[mcp_servers.other]\ncommand = "x"\nargs = ["y"]\n';
   writeFileSync(target.path, original);
 
   const snapshot = readClientConfig(target);
-  assert.equal(snapshot.degraded, true);
+  assert.equal(snapshot.degraded, false);
   assert.equal(snapshot.anoEntry, null);
   assert.equal(snapshot.services.length, 1);
   assert.equal(snapshot.services[0]?.name, 'other');
 
   const plan = planClientConfig(target, DESIRED);
   assert.equal(plan.changed, true);
-  assert.equal(plan.mergedBytes, null);
-  assert.equal(plan.afterHash, null);
-
-  const result = applyClientConfig(target, DESIRED, applyOptions(root));
-  assert.equal(result.applied, false);
-  assert.equal(result.refused, true);
+  assert.ok(plan.mergedBytes !== null);
+  assert.ok(plan.afterHash !== null);
   assert.deepEqual(readConfig(target), Buffer.from(original));
 
-  const installed = installClientConfig(target, DESIRED, applyOptions(root));
-  assert.equal(installed.applied, false);
-  assert.equal(installed.action, 'refused');
+  const result = applyClientConfig(target, DESIRED, { ...applyOptions(root), vendorCli: false });
+  assert.equal(result.applied, true);
+  assert.equal(result.refused, false);
+  assert.ok(readFileSync(target.path, 'utf8').includes('# comment'));
+
+  const restored = restoreClientConfig(target, { ...applyOptions(root), backupId: result.backupId! });
+  assert.equal(restored.applied, true);
   assert.deepEqual(readConfig(target), Buffer.from(original));
+
+  const installed = installClientConfig(target, DESIRED, { ...applyOptions(root), vendorCli: false });
+  assert.equal(installed.applied, true);
+  assert.equal(installed.action, 'installed');
 });
 
 test('卸载只删除 ANO 条目并保留其他服务与未知字段', (t) => {
@@ -993,8 +997,8 @@ test('T-153 非法 JSON、未知格式与合并容器冲突拒绝', (t) => {
   expectConfigError(() => readClientConfig(target), 'CLIENT_CONFIG_FORMAT', /JSON object at the top level/u);
 
   writeFileSync(target.path, '{}');
-  const yaml = targetFor(root, { format: 'yaml' as ClientConfigFormat });
-  expectConfigError(() => readClientConfig(yaml), 'CLIENT_CONFIG_FORMAT', /Unsupported config format/u);
+  const unknownFmt = targetFor(root, { format: 'ini' as ClientConfigFormat });
+  expectConfigError(() => readClientConfig(unknownFmt), 'CLIENT_CONFIG_FORMAT', /Unsupported config format/u);
 
   writeConfig(target, { mcpServers: ['not-an-object'] });
   expectConfigError(() => planClientConfig(target, DESIRED), 'CLIENT_CONFIG_FORMAT', /not an object/u);

@@ -582,6 +582,7 @@ export function createPiAdapter(options: PiAdapterOptions = {}): ClientAdapter {
           authorization,
           backup: input.backup ?? true,
           root,
+          probePaths: effectiveProbePaths(env),
         });
         if (!applied.applied) {
           const reason = applied.changed

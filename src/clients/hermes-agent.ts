@@ -49,11 +49,22 @@ import {
   type MutableLayerReports,
   type OrchestrationLayerReport,
   type OutputInterceptionLayerReport,
+  type ProposedChange,
   type VerifyInput,
   type VerifyResult,
 } from './types.ts';
 import { verifyStdioMcp } from './types.ts';
+import {
+  applyClientConfig,
+  planClientConfig,
+  readClientConfig,
+  type ClientConfigAuthorization,
+  type ClientConfigChange,
+  type ClientConfigTarget,
+} from './config.ts';
 import { defaultRegistry } from './registry.ts';
+import { redactClientConfigEntry } from './redact.ts';
+import { allowedRootForPath } from './scope.ts';
 import {
   MANAGED_INSTRUCTIONS_BEGIN,
   MANAGED_INSTRUCTIONS_END,
@@ -334,8 +345,64 @@ function buildDetectedLayer(detect: DetectResult, at: string): MutableLayerRepor
   };
 }
 
-function buildConfiguredLayer(detect: DetectResult, at: string): MutableLayerReports['configured'] {
-  const source = 'client:hermes-agent';
+interface ConfigDiscovery {
+  readonly path: string | null;
+  readonly exists: boolean;
+  readonly resolvedEntry: unknown;
+  readonly limitations: readonly string[];
+  readonly errors: readonly IsolatedError[];
+}
+
+function discoverConfig(ctx: AdapterContext, at: string): ConfigDiscovery {
+  const path = join(ctx.home, HERMES_USER_CONFIG);
+  if (!existsSync(path)) {
+    return {
+      path: null,
+      exists: false,
+      resolvedEntry: null,
+      limitations: ['no ~/.hermes/config.yaml found; configured entry absent'],
+      errors: [],
+    };
+  }
+  try {
+    const snapshot = readClientConfig({
+      clientId: 'hermes-agent',
+      scope: 'user',
+      path,
+      format: 'yaml',
+      serverPath: [...HERMES_SERVER_PATH],
+      serverName: HERMES_SERVER_NAME,
+      allowedRoot: ctx.home,
+    });
+    if (snapshot.anoEntry !== null) {
+      return {
+        path,
+        exists: true,
+        resolvedEntry: redactClientConfigEntry(snapshot.anoEntry),
+        limitations: ['YAML entry found read-only; no real stdio handshake was run during inspect'],
+        errors: [],
+      };
+    }
+    return {
+      path,
+      exists: false,
+      resolvedEntry: null,
+      limitations: ['no ano entry under mcp_servers in ~/.hermes/config.yaml'],
+      errors: [],
+    };
+  } catch (error) {
+    return {
+      path,
+      exists: false,
+      resolvedEntry: null,
+      limitations: [`failed to parse Hermes YAML config: ${errorMessage(error)}`],
+      errors: [isolated('configured', 'E2_CONFIG_READ_FAILED', errorMessage(error), at, path)],
+    };
+  }
+}
+
+function buildConfiguredLayer(detect: DetectResult, discovery: ConfigDiscovery, at: string): MutableLayerReports['configured'] {
+  const source = discovery.path ?? 'client:hermes-agent';
   if (!detect.detected) {
     return {
       layer: 'configured',
@@ -344,7 +411,7 @@ function buildConfiguredLayer(detect: DetectResult, at: string): MutableLayerRep
       evidence: 'absent',
       at,
       version: null,
-      source,
+      source: 'client:hermes-agent',
       limitations: ['detected prerequisite is unavailable; configured is not guessed'],
       errors: [],
       details: { configPath: null, scope: null, key: null, resolvedEntry: null, exists: false },
@@ -354,17 +421,19 @@ function buildConfiguredLayer(detect: DetectResult, at: string): MutableLayerRep
     layer: 'configured',
     code: 'E2',
     verdict: 'degraded',
-    evidence: 'absent',
+    evidence: discovery.exists ? 'configured' : 'absent',
     at,
     version: null,
     source,
-    limitations: [
-      'config carrier is YAML (~/.hermes/config.yaml, mcp_servers); T-092 configCandidates.format is json|toml only, so no YAML candidate is declared',
-      'YAML config content is not read and not written by the v1 client-config path; 待核实',
-      'configured but not measured; unverified',
-    ],
-    errors: [],
-    details: { configPath: null, scope: null, key: null, resolvedEntry: null, exists: false },
+    limitations: [...discovery.limitations, 'configured but not measured; unverified'],
+    errors: discovery.errors,
+    details: {
+      configPath: discovery.path,
+      scope: discovery.path === null ? null : 'user',
+      key: discovery.exists ? 'mcp_servers.ano' : null,
+      resolvedEntry: discovery.resolvedEntry,
+      exists: discovery.exists,
+    },
   };
 }
 
@@ -529,10 +598,11 @@ function inspectWith(options: HermesAgentAdapterOptions, input: InspectInput): C
     ...(input.signal !== undefined ? { signal: input.signal } : {}),
   });
   const rules = inspectRules(ctx, at);
+  const discovery = detect.detected ? discoverConfig(ctx, at) : { path: null, exists: false, resolvedEntry: null, limitations: [], errors: [] };
 
   const layers: MutableLayerReports = {
     detected: buildDetectedLayer(detect, at),
-    configured: buildConfiguredLayer(detect, at),
+    configured: buildConfiguredLayer(detect, discovery, at),
     mcp: unavailableMcpLayer(at),
     tools: unavailableToolsLayer(at),
     brief: unavailableBriefLayer(at),
@@ -544,7 +614,7 @@ function inspectWith(options: HermesAgentAdapterOptions, input: InspectInput): C
   const coreVerdict = weakestVerdict(CORE_LAYERS.map((layer) => layers[layer].verdict));
   const limitations = [
     'inspect is read-only and performs no stdio handshake; mcp/tools/brief not measured; unverified',
-    'YAML config carrier is deliberately not declared, not read and not written (v1 write path is json/toml only); 待核实',
+    'YAML config carrier (~/.hermes/config.yaml, mcp_servers) is edited surgically to preserve comments and key order',
     'desktop and cloud-portal capabilities are degraded/unavailable and are not local takeover',
     'a successful MCP handshake would not imply rule takeover, DAG takeover, history support or output interception',
   ];
@@ -562,25 +632,153 @@ function inspectWith(options: HermesAgentAdapterOptions, input: InspectInput): C
     layers,
     generatedAt: at,
     limitations: dedupe(limitations),
-    errors: [...detect.errors, ...rules.errors],
+    errors: [...detect.errors, ...discovery.errors, ...rules.errors],
   };
 }
 
 // ---------------------------------------------------------------------------
-// config: zero-write degradation (YAML is outside the v1 write path)
+// config: comment-preserving YAML via src/clients/config.ts (S4.3)
 // ---------------------------------------------------------------------------
 
-function configWith(_options: HermesAgentAdapterOptions, _input: ConfigInput): ConfigResult {
+function proposedChanges(target: ClientConfigTarget, changes: readonly ClientConfigChange[]): ProposedChange[] {
+  return changes.map((change) => ({
+    path: target.path,
+    scope: target.scope,
+    key: [...change.serverPath, change.serverName].join('.'),
+    operation:
+      change.kind === 'add-server'
+        ? 'add'
+        : change.kind === 'update-server'
+          ? 'update'
+          : change.kind === 'remove-server'
+            ? 'remove'
+            : 'none',
+    before: change.before,
+    after: change.after,
+  }));
+}
+
+function mapAuthorization(ref: ConfigInput['authorization']): ClientConfigAuthorization | string {
+  if (ref === undefined || ref === null) return 'missing authorization credential';
+  const statement = (ref as { readonly statement?: unknown }).statement;
+  if (typeof statement !== 'string' || statement.trim().length === 0) {
+    return 'authorization reference lacks the auditable statement required by the write path';
+  }
   return {
-    mode: 'dry-run',
-    changes: [],
-    backupPlan: null,
-    warnings: [
-      'Hermes Agent config carrier is YAML (~/.hermes/config.yaml, mcp_servers); the v1 client-config write path supports json/toml only',
-      'no YAML config candidate is declared (T-092 configCandidates.format is json|toml); 待核实',
-      'config refused; zero write',
-    ],
+    authorizationId: ref.authorizationId,
+    root: ref.root,
+    clientId: ref.clientId,
+    scope: ref.scope,
+    grantedBy: ref.grantedBy,
+    statement,
+    grantedAt: ref.grantedAt,
+    ...(ref.revokedAt === undefined ? {} : { revokedAt: ref.revokedAt }),
   };
+}
+
+function configWith(options: HermesAgentAdapterOptions, input: ConfigInput): ConfigResult {
+  const ctx = resolveContext(options, { root: input.root });
+  if (input.target.format !== undefined && input.target.format !== 'yaml') {
+    return {
+      mode: 'dry-run',
+      changes: [],
+      backupPlan: null,
+      warnings: [`Hermes Agent configuration format is yaml; refusing format ${input.target.format}`],
+    };
+  }
+  if (input.target.scope !== 'user' && input.target.path === undefined) {
+    return {
+      mode: 'dry-run',
+      changes: [],
+      backupPlan: null,
+      warnings: ['Hermes Agent declares user-scope ~/.hermes/config.yaml; refusing to guess a project path'],
+    };
+  }
+  const path = input.target.path !== undefined ? resolve(input.target.path) : join(ctx.home, HERMES_USER_CONFIG);
+  const target: ClientConfigTarget = {
+    clientId: 'hermes-agent',
+    scope: input.target.scope,
+    path,
+    format: 'yaml',
+    serverPath: [...HERMES_SERVER_PATH],
+    serverName: HERMES_SERVER_NAME,
+    allowedRoot: allowedRootForPath(input.target.scope, ctx),
+  };
+  const entry = hermesDesiredEntry();
+  let plan;
+  try {
+    plan = planClientConfig(target, entry);
+  } catch (error) {
+    return {
+      mode: 'dry-run',
+      changes: [],
+      backupPlan: null,
+      warnings: [`config plan failed: ${errorMessage(error)}; zero write`],
+    };
+  }
+  const changes = proposedChanges(target, plan.changes);
+  const backupPlan =
+    plan.changed && plan.afterHash !== null
+      ? { backupId: `planned:${plan.afterHash.slice(0, 16)}`, path: target.path, hashAlgorithm: 'sha256' as const }
+      : null;
+  if (input.mode !== 'apply') {
+    return { mode: 'dry-run', changes, backupPlan, warnings: [...plan.warnings] };
+  }
+  const root = input.root;
+  if (root === undefined) {
+    return {
+      mode: 'dry-run',
+      changes,
+      backupPlan,
+      warnings: [...plan.warnings, 'apply refused (project root is required for an authorized write); dry-run only'],
+    };
+  }
+  const authorization = mapAuthorization(input.authorization);
+  if (typeof authorization === 'string') {
+    return {
+      mode: 'dry-run',
+      changes,
+      backupPlan,
+      warnings: [...plan.warnings, `apply refused (${authorization}); dry-run only`],
+    };
+  }
+  try {
+    const applied = applyClientConfig(target, entry, {
+      mode: 'apply',
+      confirm: true,
+      authorization,
+      ...(input.backup === undefined ? {} : { backup: input.backup }),
+      root,
+      probePaths: ctx.probePaths,
+    });
+    if (!applied.applied) {
+      const reason = applied.changed
+        ? 'apply refused; dry-run only'
+        : 'configuration already matches the desired entry; zero write';
+      return {
+        mode: 'dry-run',
+        changes,
+        backupPlan,
+        warnings: [...plan.warnings, ...applied.warnings, reason],
+      };
+    }
+    return {
+      mode: 'apply',
+      backupId: applied.backupId ?? '',
+      backupHash: applied.backupHash ?? '',
+      beforeHash: applied.beforeHash ?? '',
+      afterHash: applied.afterHash ?? '',
+      changes,
+      restoredOnFailure: applied.restoredOnFailure,
+    };
+  } catch (error) {
+    return {
+      mode: 'dry-run',
+      changes,
+      backupPlan,
+      warnings: [...plan.warnings, `apply failed: ${errorMessage(error)}; zero write`],
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------

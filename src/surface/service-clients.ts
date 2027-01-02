@@ -10,6 +10,8 @@ import { CURSOR_PROJECT_CONFIG, CURSOR_SERVER_NAME, CURSOR_SERVER_PATH, CURSOR_U
 import { doctorClient, doctorClients, registerAllClientAdapters, type DoctorReport } from '../clients/doctor.ts';
 import { installClientConfig, restoreClientConfig as restoreClientConfigBase, type ClientInstallResult } from '../clients/install.ts';
 import { OPENCODE_PROJECT_ALT_CONFIG, OPENCODE_PROJECT_CONFIG, OPENCODE_SERVER_NAME, OPENCODE_SERVER_PATH, OPENCODE_USER_CONFIG } from '../clients/opencode.ts';
+import { HERMES_SERVER_NAME, HERMES_SERVER_PATH, HERMES_USER_CONFIG } from '../clients/hermes-agent.ts';
+import { KILO_PROJECT_CONFIGS, KILO_SERVER_NAME, KILO_SERVER_PATH, KILO_USER_CONFIG } from '../clients/kilo-code.ts';
 import { PI_PROJECT_CONFIG, PI_SERVER_NAME, PI_SERVER_PATH, PI_USER_CONFIG } from '../clients/pi.ts';
 import { defaultRegistry, UnknownClientError } from '../clients/registry.ts';
 import { type ClientAdapter, type ClientId, type ClientReport, type ConfigScope } from '../clients/types.ts';
@@ -266,6 +268,46 @@ export function resolveClientTarget(clientId: ClientId, options: ClientTargetOpt
         },
       };
     }
+    case 'hermes-agent': {
+      if (options.scope !== 'user' && explicit === undefined) {
+        return { ok: false, reason: 'hermes-agent declares user-scope ~/.hermes/config.yaml; refusing to guess a project path' };
+      }
+      const path = explicit ?? join(home, HERMES_USER_CONFIG);
+      return {
+        ok: true,
+        target: {
+          clientId,
+          scope: options.scope,
+          path,
+          format: 'yaml',
+          serverPath: [...HERMES_SERVER_PATH],
+          serverName: HERMES_SERVER_NAME,
+          allowedRoot,
+        },
+      };
+    }
+    case 'kilo-code': {
+      let path: string;
+      if (explicit !== undefined) path = explicit;
+      else if (options.scope === 'user') path = join(home, KILO_USER_CONFIG);
+      else {
+        const primary = join(root, KILO_PROJECT_CONFIGS[0]!);
+        const alt = join(root, KILO_PROJECT_CONFIGS[1]!);
+        path = !existsSync(primary) && existsSync(alt) ? alt : primary;
+      }
+      return {
+        ok: true,
+        target: {
+          clientId,
+          scope: options.scope,
+          path,
+          format: 'jsonc',
+          serverPath: [...KILO_SERVER_PATH],
+          serverName: KILO_SERVER_NAME,
+          allowedRoot,
+        },
+      };
+    }
     case 'pi': {
       const path = explicit ?? (options.scope === 'user' ? join(home, PI_USER_CONFIG) : join(root, PI_PROJECT_CONFIG));
       return {
@@ -325,6 +367,10 @@ function declaredInstallEntry(clientId: ClientId, root: string): Record<string, 
       return { command: 'node', args: [packageEntry] };
     case 'opencode':
       return { type: 'local', command: ['node', packageEntry] };
+    case 'hermes-agent':
+      return { command: process.execPath, args: [packageEntry] };
+    case 'kilo-code':
+      return { type: 'local', command: [process.execPath, packageEntry], enabled: true };
     case 'pi':
       return { command: process.execPath, args: [packageEntry] };
     case 'zcode':
