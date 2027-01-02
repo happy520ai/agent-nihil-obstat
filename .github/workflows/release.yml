@@ -1,0 +1,274 @@
+name: release
+
+# Tag-triggered GitHub Release pipeline (GitHub Releases only; never publishes to npm).
+# Supports rehearsal via `workflow_dispatch` and scoped PR validation without ever
+# entering the human-approved `publish` job.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Rehearsal mode (must remain true; real releases trigger only on vX.Y.Z tags)'
+        required: true
+        type: boolean
+        default: true
+      expected_version:
+        description: 'Optional semver override to assert against package.json (defaults to package.json version)'
+        required: false
+        type: string
+        default: ''
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/verify-release-gate.ts'
+      - 'scripts/smoke-packed.ts'
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  ANO_SELFHOST: '0'
+
+jobs:
+  verify:
+    name: Verify tag, version, and ci-ok
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      mode: ${{ steps.gate.outputs.mode }}
+      tag: ${{ steps.gate.outputs.tag }}
+      version: ${{ steps.gate.outputs.version }}
+      prerelease: ${{ steps.gate.outputs.prerelease }}
+      ci_ok_verified: ${{ steps.gate.outputs.ci_ok_verified }}
+      ci_ok_sha: ${{ steps.gate.outputs.ci_ok_sha }}
+      ci_ok_url: ${{ steps.gate.outputs.ci_ok_url }}
+      ci_ok_note: ${{ steps.gate.outputs.ci_ok_note }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - name: Fetch origin/main for ancestry and rehearsal checks
+        run: git fetch --no-tags origin main:refs/remotes/origin/main
+      - name: Verify release gate
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          EXPECTED_VERSION: ${{ inputs.expected_version || '' }}
+        run: node scripts/verify-release-gate.ts gate
+
+  build:
+    name: Build single tarball and SBOM
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      tarball_name: ${{ steps.pack.outputs.tarball_name }}
+      tarball_sha256: ${{ steps.pack.outputs.tarball_sha256 }}
+      sbom_sha256: ${{ steps.sbom_check.outputs.sbom_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build:all
+      - name: Pack single release tarball
+        id: pack
+        run: |
+          mkdir -p release-artifacts
+          TARBALL_NAME="$(npm pack --ignore-scripts --pack-destination release-artifacts | tail -n 1)"
+          case "$TARBALL_NAME" in
+            agent-nihil-obstat-*.tgz) ;;
+            *) echo "Unexpected tarball name: $TARBALL_NAME" >&2; exit 1 ;;
+          esac
+          TARBALL_PATH="release-artifacts/$TARBALL_NAME"
+          test -f "$TARBALL_PATH"
+          TARBALL_SHA256="$(sha256sum "$TARBALL_PATH" | awk '{print $1}')"
+          printf '%s  %s\n' "$TARBALL_SHA256" "$TARBALL_NAME" > release-artifacts/SHA256SUMS.txt
+          echo "tarball_name=$TARBALL_NAME" >> "$GITHUB_OUTPUT"
+          echo "tarball_sha256=$TARBALL_SHA256" >> "$GITHUB_OUTPUT"
+          cat release-artifacts/SHA256SUMS.txt
+      - name: Generate CycloneDX SBOM
+        run: npm sbom --sbom-format cyclonedx --omit=dev > release-artifacts/sbom.cdx.json
+      - name: Validate SBOM and record SHA-256
+        id: sbom_check
+        env:
+          EXPECTED_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node scripts/verify-release-gate.ts verify-sbom release-artifacts/sbom.cdx.json "$EXPECTED_VERSION"
+          SBOM_SHA256="$(sha256sum release-artifacts/sbom.cdx.json | awk '{print $1}')"
+          printf '%s  %s\n' "$SBOM_SHA256" "sbom.cdx.json" >> release-artifacts/SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-artifacts
+          path: release-artifacts/
+          retention-days: 7
+          if-no-files-found: error
+
+  smoke:
+    name: Smoke same tarball (${{ matrix.os }}, Node ${{ matrix.node }})
+    needs: [verify, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        node: ['22.18.0', '24']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - name: Verify downloaded tarball matches build SHA-256
+        env:
+          TARBALL_PATH: release-artifacts/${{ needs.build.outputs.tarball_name }}
+          TARBALL_SHA256: ${{ needs.build.outputs.tarball_sha256 }}
+        run: node scripts/verify-release-gate.ts verify-tarball
+      # Install smoke script runtime dependencies only; never rebuild dist/.
+      - run: npm ci --ignore-scripts
+      - name: Smoke pre-built tarball via ANO_PACK_TARBALL_PATH
+        env:
+          ANO_PACK_TARBALL_PATH: release-artifacts/${{ needs.build.outputs.tarball_name }}
+        run: node scripts/smoke-packed.ts
+      - name: Verify smoke report matches exact tarball hash
+        env:
+          SMOKE_REPORT_PATH: docs/evidence/package-smoke.json
+          TARBALL_SHA256: ${{ needs.build.outputs.tarball_sha256 }}
+        run: node scripts/verify-release-gate.ts verify-smoke-report
+
+  attest:
+    name: Attest build provenance and SBOM
+    needs: [verify, build, smoke]
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - name: Re-verify tarball and SBOM digests before attestation
+        env:
+          TARBALL_NAME: ${{ needs.build.outputs.tarball_name }}
+          TARBALL_SHA256: ${{ needs.build.outputs.tarball_sha256 }}
+          SBOM_SHA256: ${{ needs.build.outputs.sbom_sha256 }}
+        run: |
+          node scripts/verify-release-gate.ts verify-tarball "release-artifacts/$TARBALL_NAME" "$TARBALL_SHA256"
+          node scripts/verify-release-gate.ts verify-tarball "release-artifacts/sbom.cdx.json" "$SBOM_SHA256"
+      - name: Attest SLSA build provenance for tarball
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: release-artifacts/${{ needs.build.outputs.tarball_name }}
+      - name: Attest CycloneDX SBOM for tarball
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4
+        with:
+          subject-path: release-artifacts/${{ needs.build.outputs.tarball_name }}
+          sbom-path: release-artifacts/sbom.cdx.json
+
+  publish:
+    name: Publish GitHub Release (manual approval required)
+    needs: [verify, build, smoke, attest]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.verify.outputs.mode == 'release' && needs.verify.outputs.ci_ok_verified == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - name: Re-verify artifact integrity before GitHub Release upload
+        env:
+          TARBALL_NAME: ${{ needs.build.outputs.tarball_name }}
+          TARBALL_SHA256: ${{ needs.build.outputs.tarball_sha256 }}
+          SBOM_SHA256: ${{ needs.build.outputs.sbom_sha256 }}
+        run: |
+          node scripts/verify-release-gate.ts verify-tarball "release-artifacts/$TARBALL_NAME" "$TARBALL_SHA256"
+          node scripts/verify-release-gate.ts verify-tarball "release-artifacts/sbom.cdx.json" "$SBOM_SHA256"
+      - name: Create GitHub Release (no npm publish)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          TARBALL_NAME: ${{ needs.build.outputs.tarball_name }}
+          TARBALL_SHA256: ${{ needs.build.outputs.tarball_sha256 }}
+          SBOM_SHA256: ${{ needs.build.outputs.sbom_sha256 }}
+          CI_OK_SHA: ${{ needs.verify.outputs.ci_ok_sha }}
+          CI_OK_URL: ${{ needs.verify.outputs.ci_ok_url }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          NOTES_FILE="$(mktemp)"
+          cat > "$NOTES_FILE" <<EOF
+          ## Artifacts
+          - Tarball: \`$TARBALL_NAME\` (\`sha256:$TARBALL_SHA256\`)
+          - CycloneDX SBOM: \`sbom.cdx.json\` (\`sha256:$SBOM_SHA256\`)
+          - Checksums: \`SHA256SUMS.txt\`
+
+          ## Verification
+          - Verified \`ci-ok\` on commit \`$CI_OK_SHA\` ($CI_OK_URL)
+          - Built once and smoked the exact tarball across Windows, Linux, and macOS on Node 22.18.0 and 24
+          - GitHub build provenance and SBOM attestations recorded (\`gh attestation verify\`)
+          - Distribution channel: GitHub Release only (npm publication deferred)
+          EOF
+          ARGS=(
+            "$RELEASE_TAG"
+            "release-artifacts/$TARBALL_NAME"
+            "release-artifacts/sbom.cdx.json"
+            "release-artifacts/SHA256SUMS.txt"
+            --verify-tag
+            --title "ANO $RELEASE_TAG"
+            --notes-file "$NOTES_FILE"
+          )
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease)
+          fi
+          gh release create "${ARGS[@]}"
