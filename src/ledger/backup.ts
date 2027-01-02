@@ -91,15 +91,21 @@ const backupManifestSchema = backupManifestBodySchema.extend({
   manifestSha256: z.string().regex(sha256Regex),
 }).strict();
 
+function isSafeAnoRelPath(relPath: string): boolean {
+  if (!relPath || relPath.includes('\\') || isAbsolute(relPath)) return false;
+  const parts = relPath.split('/');
+  if (parts.length < 2 || parts[0] !== '.ano') return false;
+  return parts.every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
 const restoreTxSchema = z.object({
   schema: z.literal(RESTORE_TX_SCHEMA),
   txId: z.string().regex(/^[a-f0-9]{12,64}$/u),
   backupId: z.string().regex(backupIdRegex),
-  backupPath: z.string().min(1),
   preRestoreBackupId: z.string().regex(backupIdRegex).nullable(),
-  stagingLedgerDir: z.string().min(1),
-  liveLedgerDir: z.string().min(1),
-  quarantinedPreviousLedger: z.string().min(1).nullable(),
+  stagingLedgerRelPath: z.string().refine(isSafeAnoRelPath, 'stagingLedgerRelPath must stay within .ano/'),
+  liveLedgerRelPath: z.literal('.ano/ledger'),
+  quarantinedPreviousLedgerRelPath: z.string().refine(isSafeAnoRelPath, 'quarantinedPreviousLedgerRelPath must stay within .ano/').nullable(),
   expectedViewDigest: z.string().regex(sha256Regex).nullable(),
   state: z.enum(['prepared', 'old-isolated', 'installed', 'verified']),
   updatedAt: z.string().datetime(),
@@ -578,61 +584,85 @@ function verifyInstalledLedger(liveLedgerDir: string, expectedViewDigest: string
   return { eventCount: postReplay.entries.length, segmentCount: postReplay.segments.length, viewDigest: postDigest };
 }
 
+function resolveTxRelPath(resolvedRoot: string, relPath: string): string {
+  if (!isSafeAnoRelPath(relPath)) {
+    throw new LedgerIntegrityError(`Invalid project-relative path in restore transaction: ${relPath}`);
+  }
+  const reconstructed = assertNoSymlinks(resolvedRoot, relPath.split('/'), true);
+  const rel = relative(resolvedRoot, reconstructed);
+  if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`) || !rel.startsWith(`.ano${sep}`)) {
+    throw new LedgerIntegrityError(`Restore transaction path escapes project .ano root: ${relPath}`);
+  }
+  return reconstructed;
+}
+
+function countDirectoryEntries(dirPath: string): number {
+  try {
+    return readdirSync(dirPath).length;
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return 0;
+    throw error;
+  }
+}
+
 /**
  * Detect and complete (or roll back) an interrupted `restoreLedgerBackup`
- * transaction recorded in `.ano/restore-transaction.json` (B1). Must be called
- * under `.ano/cache/.views.lock`. Guarantees `.ano/ledger` is never left absent
- * between isolating the old ledger and installing the staged replacement.
+ * transaction recorded in `.ano/restore-transaction.json` (B1). Reconstructs
+ * all paths from `root` + stored project-relative `.ano/...` paths so moved or
+ * copied projects still recover cleanly without referencing stale absolute paths.
  */
 export function reconcileInterruptedRestore(root: string): ReconcileRestoreResult {
   const resolvedRoot = resolve(root);
   const tx = readRestoreTx(resolvedRoot);
   if (tx === undefined) return { reconciled: false, action: 'none' };
 
-  const anoDir = join(resolvedRoot, '.ano');
-  const liveExists = existsSync(tx.liveLedgerDir);
-  const stagingExists = existsSync(tx.stagingLedgerDir);
-  const quarantineExists = tx.quarantinedPreviousLedger !== null && existsSync(tx.quarantinedPreviousLedger);
+  const anoDir = assertNoSymlinks(resolvedRoot, ['.ano'], false);
+  const liveLedgerDir = resolveTxRelPath(resolvedRoot, tx.liveLedgerRelPath);
+  const stagingLedgerDir = resolveTxRelPath(resolvedRoot, tx.stagingLedgerRelPath);
+  const quarantinedPreviousLedger = tx.quarantinedPreviousLedgerRelPath === null
+    ? null
+    : resolveTxRelPath(resolvedRoot, tx.quarantinedPreviousLedgerRelPath);
+
+  const liveExists = existsSync(liveLedgerDir);
+  const stagingExists = existsSync(stagingLedgerDir);
+  const quarantineExists = quarantinedPreviousLedger !== null && existsSync(quarantinedPreviousLedger);
   const checkpointPath = join(anoDir, 'cache', CHECKPOINT_FILENAME);
 
   // Case 1: Crash happened during `prepared` BEFORE moving live -> quarantine.
-  // Original live ledger is still in place; remove staging copy and tx marker.
   if (tx.state === 'prepared' && liveExists && !quarantineExists) {
     if (stagingExists) {
-      try { rmSync(tx.stagingLedgerDir, { recursive: true, force: true }); } catch { /* best effort */ }
+      try { rmSync(stagingLedgerDir, { recursive: true, force: true }); } catch { /* best effort */ }
     }
     removeRestoreTx(resolvedRoot);
     return { reconciled: true, action: 'rolled-back', txId: tx.txId };
   }
 
-  // Case 2: Crash happened AFTER moving live -> quarantine and BEFORE installing
-  // staging -> live (whether marker still says `prepared` or already `old-isolated`).
+  // Case 2: Crash happened AFTER moving live -> quarantine and BEFORE installing staging -> live.
   if (!liveExists && stagingExists) {
-    renameSync(tx.stagingLedgerDir, tx.liveLedgerDir);
+    renameSync(stagingLedgerDir, liveLedgerDir);
     syncDirChain(anoDir, resolvedRoot);
     writeRestoreTx(resolvedRoot, { ...tx, state: 'installed', updatedAt: new Date().toISOString() });
     try { unlinkSync(checkpointPath); } catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
-    verifyInstalledLedger(tx.liveLedgerDir, tx.expectedViewDigest);
+    verifyInstalledLedger(liveLedgerDir, tx.expectedViewDigest);
     writeRestoreTx(resolvedRoot, { ...tx, state: 'verified', updatedAt: new Date().toISOString() });
     removeRestoreTx(resolvedRoot);
     return { reconciled: true, action: 'rolled-forward', txId: tx.txId };
   }
 
   // Case 2b: Both live and staging are missing, but quarantined original exists -> roll back original!
-  if (!liveExists && !stagingExists && quarantineExists && tx.quarantinedPreviousLedger !== null) {
-    renameSync(tx.quarantinedPreviousLedger, tx.liveLedgerDir);
+  if (!liveExists && !stagingExists && quarantineExists && quarantinedPreviousLedger !== null) {
+    renameSync(quarantinedPreviousLedger, liveLedgerDir);
     syncDirChain(anoDir, resolvedRoot);
     removeRestoreTx(resolvedRoot);
     return { reconciled: true, action: 'rolled-back', txId: tx.txId };
   }
 
-  // Case 3: Staging was already renamed into live (`installed` or `verified`, or
-  // crashed right after rename before marker update). Verify and remove marker.
+  // Case 3: Staging was already renamed into live (`installed` or `verified`).
   if (liveExists) {
     try { unlinkSync(checkpointPath); } catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
-    verifyInstalledLedger(tx.liveLedgerDir, tx.expectedViewDigest);
+    verifyInstalledLedger(liveLedgerDir, tx.expectedViewDigest);
     if (stagingExists) {
-      try { rmSync(tx.stagingLedgerDir, { recursive: true, force: true }); } catch { /* best effort */ }
+      try { rmSync(stagingLedgerDir, { recursive: true, force: true }); } catch { /* best effort */ }
     }
     removeRestoreTx(resolvedRoot);
     return { reconciled: true, action: 'verified-cleanup', txId: tx.txId };
@@ -673,7 +703,10 @@ function createBackupUnlocked(root: string, options: CreateBackupOptions = {}): 
     segmentCount = replay.segments.length;
     digest = viewDigest(replay.entries);
   } catch (error) {
-    if (error instanceof LedgerNewerVersionError && options.allowCorrupt !== true) throw error;
+    // Always propagate LEDGER_NEWER_VERSION unconditionally (even when
+    // allowCorrupt === true) so a valid newer-version ledger is NEVER
+    // downgraded to a corruptSnapshot or replaced during restore/repair.
+    if (error instanceof LedgerNewerVersionError) throw error;
     if (options.allowCorrupt !== true) throw error;
     corruptSnapshot = true;
     corruptNote = redactSensitiveText(error instanceof Error ? error.message : String(error));
@@ -1040,10 +1073,12 @@ export async function restoreLedgerBackup(
 
   const anoDir = join(resolvedRoot, '.ano');
   const liveLedgerDir = join(anoDir, 'ledger');
-  const existingFilesPrecheck = existsSync(liveLedgerDir) ? collectLedgerFiles(liveLedgerDir) : [];
+  // Non-empty target detection counts ALL entries in `.ano/ledger` (separate
+  // from `collectLedgerFiles()`), so non-ledger files also require `--confirm`.
+  const existingEntriesPrecheck = countDirectoryEntries(liveLedgerDir);
 
   // I1: Non-empty target requires explicit `--confirm` before modifying anything.
-  if (existingFilesPrecheck.length > 0 && options.confirm !== true) {
+  if (existingEntriesPrecheck > 0 && options.confirm !== true) {
     const plannedQuarantineDir = join(resolvedRoot, '.ano', QUARANTINE_DIR_NAME, 'pre-restore-<timestamp>');
     return {
       ok: false,
@@ -1053,7 +1088,7 @@ export async function restoreLedgerBackup(
       restoredFrom: manifest.id,
       backupPath: verification.path,
       targetLedgerDir: liveLedgerDir,
-      existingFilesCount: existingFilesPrecheck.length,
+      existingFilesCount: existingEntriesPrecheck,
       preRestoreBackupId: null,
       preRestoreBackupPath: null,
       quarantinedPreviousLedger: null,
@@ -1062,7 +1097,7 @@ export async function restoreLedgerBackup(
       segmentCount: manifest.segmentCount,
       filesRestored: 0,
       viewDigest: manifest.viewDigest,
-      message: `Target ledger at ${liveLedgerDir} contains ${existingFilesPrecheck.length} file(s); re-run with --confirm to back up current state, quarantine existing ledger into ${plannedQuarantineDir}, and restore backup ${manifest.id}.`,
+      message: `Target ledger at ${liveLedgerDir} contains ${existingEntriesPrecheck} entry/entries; re-run with --confirm to back up current state, quarantine existing ledger into ${plannedQuarantineDir}, and restore backup ${manifest.id}.`,
     };
   }
 
@@ -1080,8 +1115,8 @@ export async function restoreLedgerBackup(
 
     const nowMs = (options.now ?? Date.now)();
     const txId = randomBytes(8).toString('hex');
-    const existingFiles = existsSync(liveLedgerDir) ? collectLedgerFiles(liveLedgerDir) : [];
-    if (existingFiles.length > 0 && options.confirm !== true) {
+    const existingEntries = countDirectoryEntries(liveLedgerDir);
+    if (existingEntries > 0 && options.confirm !== true) {
       const plannedQuarantineDir = join(resolvedRoot, '.ano', QUARANTINE_DIR_NAME, 'pre-restore-<timestamp>');
       return {
         ok: false,
@@ -1091,7 +1126,7 @@ export async function restoreLedgerBackup(
         restoredFrom: manifest.id,
         backupPath: verification.path,
         targetLedgerDir: liveLedgerDir,
-        existingFilesCount: existingFiles.length,
+        existingFilesCount: existingEntries,
         preRestoreBackupId: null,
         preRestoreBackupPath: null,
         quarantinedPreviousLedger: null,
@@ -1100,15 +1135,22 @@ export async function restoreLedgerBackup(
         segmentCount: manifest.segmentCount,
         filesRestored: 0,
         viewDigest: manifest.viewDigest,
-        message: `Target ledger became non-empty (${existingFiles.length} file(s)); re-run with --confirm to restore.`,
+        message: `Target ledger became non-empty (${existingEntries} entry/entries); re-run with --confirm to restore.`,
       };
     }
 
+    // Never overwrite or quarantine a live ledger belonging to a newer ANO version.
+    if (existsSync(liveLedgerDir)) {
+      assertLedgerFormatCompatible(liveLedgerDir);
+    }
+
     // Step 1: Automatically back up current ledger state before modifying anything.
-    // If this backup fails, the exception propagates and `.ano/ledger` is NEVER touched.
+    // `createBackupUnlocked` unconditionally propagates LedgerNewerVersionError
+    // even with allowCorrupt=true, so newer-version live ledgers are never replaced.
     let preRestoreBackupId: string | null = null;
     let preRestoreBackupPath: string | null = null;
-    if (existingFiles.length > 0) {
+    const existingLedgerFiles = existsSync(liveLedgerDir) ? collectLedgerFiles(liveLedgerDir) : [];
+    if (existingLedgerFiles.length > 0) {
       const preBackup = createBackupUnlocked(resolvedRoot, {
         ...(options.backupDir === undefined ? {} : { backupDir: options.backupDir }),
         reason: 'pre-restore',
@@ -1121,7 +1163,9 @@ export async function restoreLedgerBackup(
 
     // Step 2: Stage verified backup files into a sibling temporary directory.
     ensurePrivateDir(anoDir);
-    const stagingLedgerDir = join(anoDir, `.ledger.restore.${process.pid}.${txId}.tmp`);
+    const stagingDirName = `.ledger.restore.${process.pid}.${txId}.tmp`;
+    const stagingLedgerRelPath = `.ano/${stagingDirName}`;
+    const stagingLedgerDir = join(anoDir, stagingDirName);
     ensurePrivateDir(stagingLedgerDir);
     let hasArchive = false;
     try {
@@ -1142,26 +1186,29 @@ export async function restoreLedgerBackup(
       throw error;
     }
 
-    // Step 3 (B1): Persist transaction marker `prepared` BEFORE moving `.ano/ledger`.
+    // Step 3 (B1): Persist transaction marker `prepared` using project-relative
+    // paths BEFORE moving `.ano/ledger`, so moved/copied projects still reconcile.
     let quarantinedPreviousLedger: string | null = null;
+    let quarantinedPreviousLedgerRelPath: string | null = null;
     let quarantineDir: string | null = null;
     if (existsSync(liveLedgerDir)) {
       const quarantineRoot = assertNoSymlinks(resolvedRoot, ['.ano', QUARANTINE_DIR_NAME], true);
-      quarantineDir = join(quarantineRoot, `pre-restore-${new Date(nowMs).toISOString().replace(/[:.]/gu, '-')}-${txId}`);
+      const qFolderName = `pre-restore-${new Date(nowMs).toISOString().replace(/[:.]/gu, '-')}-${txId}`;
+      quarantineDir = join(quarantineRoot, qFolderName);
       ensurePrivateDir(quarantineDir);
       syncDirChain(quarantineDir, resolvedRoot);
       quarantinedPreviousLedger = join(quarantineDir, 'ledger');
+      quarantinedPreviousLedgerRelPath = `.ano/${QUARANTINE_DIR_NAME}/${qFolderName}/ledger`;
     }
 
     const baseTx: Omit<RestoreTransactionRecord, 'state' | 'updatedAt'> = {
       schema: RESTORE_TX_SCHEMA,
       txId,
       backupId: manifest.id,
-      backupPath: verification.path,
       preRestoreBackupId,
-      stagingLedgerDir,
-      liveLedgerDir,
-      quarantinedPreviousLedger,
+      stagingLedgerRelPath,
+      liveLedgerRelPath: '.ano/ledger',
+      quarantinedPreviousLedgerRelPath,
       expectedViewDigest: manifest.viewDigest,
     };
 
@@ -1202,7 +1249,7 @@ export async function restoreLedgerBackup(
       restoredFrom: manifest.id,
       backupPath: verification.path,
       targetLedgerDir: liveLedgerDir,
-      existingFilesCount: existingFiles.length,
+      existingFilesCount: existingEntries,
       preRestoreBackupId,
       preRestoreBackupPath,
       quarantinedPreviousLedger,

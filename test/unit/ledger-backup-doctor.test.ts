@@ -3,11 +3,13 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs, {
   appendFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -558,4 +560,96 @@ test('.ano/backups/ is excluded from project scanning, source fingerprinting, an
   assert.ok(ignored.includes('.ano/backups/'));
   assert.equal((await runCli(['backup', 'create', '--root', root, '--out'])).code, 2);
   assert.equal((await runCli(['backup', 'list', '--root', root, '--backup-dir'])).code, 2);
+});
+
+test('PR #56 round-2 fixes: newer-version live ledger refuses confirmed restore, moved/copied interrupted tx reconciles via relative paths, and non-ledger files require --confirm', async (t) => {
+  // 1. Confirmed restore against a newer-version live ledger MUST throw LedgerNewerVersionError
+  //    (never downgraded to corruptSnapshot) and leave all live segments untouched!
+  const rootNewer = tempRoot(t, 'ano-r2-newer-restore-');
+  const sBase = await Ledger.open(rootNewer, { sessionId: 'base' });
+  let segPath = '';
+  try {
+    await sBase.createTask('T-BASE', ['src/a.ts']);
+    segPath = sBase.segmentPath;
+  } finally { sBase.close(); }
+  const goodBackup = await createLedgerBackup(rootNewer);
+  const prevHash = lastHash(replayLedger(join(rootNewer, '.ano', 'ledger')).segments[0]!.events);
+  const fe = {
+    id: '01KF0000000000000000000099',
+    hlc: { physical: Date.now() + 1000, logical: 0, actor: 'future' },
+    actor: 'future',
+    kind: 'future.record_added',
+    payload: { note: 'v2' },
+    prev_hash: prevHash,
+  };
+  const line = `${JSON.stringify(fe)}\n`;
+  const batch = `${JSON.stringify({ record: 'batch.begin', batch_id: '01KF0000000000000000000098', event_count: 1 })}\n${line}${JSON.stringify({ record: 'batch.end', batch_id: '01KF0000000000000000000098', event_count: 1, checksum: sha256(line) })}\n`;
+  const newerBytes = Buffer.concat([readFileSync(segPath), Buffer.from(batch, 'utf8')]);
+  writeFileSync(segPath, newerBytes);
+
+  await assert.rejects(restoreLedgerBackup(rootNewer, goodBackup.id, { confirm: true }), LedgerNewerVersionError);
+  assert.deepEqual(readFileSync(segPath), newerBytes, 'newer-version live segment must remain untouched');
+  assert.equal(listLedgerBackups(rootNewer).length, 1, 'must NOT create a corruptSnapshot pre-restore backup for newer-version ledger');
+  assert.equal(existsSync(join(rootNewer, '.ano', 'quarantine')), false);
+
+  // 2. Interrupted restore transaction stores ONLY project-relative paths and reconciles cleanly
+  //    even after the project directory is moved or copied to a different location!
+  const moveContainer = tempRoot(t, 'ano-r2-tx-move-');
+  const origRoot = join(moveContainer, 'orig-project');
+  const movedRoot = join(moveContainer, 'moved-project');
+  const copiedRoot = join(moveContainer, 'copied-project');
+  mkdirSync(origRoot, { recursive: true });
+  const sm = await Ledger.open(origRoot, { sessionId: 'base' });
+  try { await sm.createTask('T-ORIG', ['src/orig.ts']); } finally { sm.close(); }
+  const backupForMove = await createLedgerBackup(origRoot);
+  const sm2 = await Ledger.open(origRoot, { sessionId: 'after' });
+  try { await sm2.createTask('T-AFTER', ['src/after.ts']); } finally { sm2.close(); }
+
+  await assert.rejects(
+    restoreLedgerBackup(origRoot, backupForMove.id, {
+      confirm: true,
+      onRestoreStage: (stage) => {
+        if (stage === 'after-old-isolated-rename') throw new Error('CRASH_BEFORE_INSTALL');
+      },
+    }),
+    /CRASH_BEFORE_INSTALL/u,
+  );
+  const txText = readFileSync(join(origRoot, '.ano', RESTORE_TX_FILENAME), 'utf8');
+  assert.equal(txText.includes(origRoot), false, 'restore-transaction.json must not persist absolute project paths');
+
+  // Copy before moving so we test BOTH copy and move recovery independently!
+  cpSync(origRoot, copiedRoot, { recursive: true });
+  renameSync(origRoot, movedRoot);
+
+  for (const relocated of [movedRoot, copiedRoot]) {
+    const recovered = await Ledger.open(relocated, { sessionId: 'reconcile-relocated' });
+    try {
+      assert.deepEqual(recovered.getTasks().map((task) => task.id), ['T-ORIG']);
+    } finally { recovered.close(); }
+    assert.equal(existsSync(join(relocated, '.ano', RESTORE_TX_FILENAME)), false);
+  }
+
+  // 3. Target `.ano/ledger/` containing ONLY non-ledger files (e.g. notes.txt) still requires `--confirm`,
+  //    and with `--confirm` quarantines those files instead of losing them!
+  const nonLedgerRoot = tempRoot(t, 'ano-r2-nonledger-');
+  mkdirSync(join(nonLedgerRoot, '.ano', 'ledger'), { recursive: true });
+  const extraNotePath = join(nonLedgerRoot, '.ano', 'ledger', 'notes.txt');
+  writeFileSync(extraNotePath, 'important operator notes\n', 'utf8');
+
+  const dryRes = await restoreLedgerBackup(nonLedgerRoot, goodBackup.path, { confirm: false });
+  assert.equal(dryRes.ok, false);
+  assert.equal(dryRes.dryRun, true);
+  assert.equal(dryRes.requiresConfirm, true);
+  assert.equal(dryRes.existingFilesCount, 1);
+  assert.equal(readFileSync(extraNotePath, 'utf8'), 'important operator notes\n');
+
+  const appliedRes = await restoreLedgerBackup(nonLedgerRoot, goodBackup.path, { confirm: true });
+  assert.equal(appliedRes.ok, true);
+  assert.equal(appliedRes.applied, true);
+  assert.ok(appliedRes.quarantinedPreviousLedger);
+  assert.equal(
+    readFileSync(join(appliedRes.quarantinedPreviousLedger, 'notes.txt'), 'utf8'),
+    'important operator notes\n',
+    'non-ledger file in target directory must be preserved in quarantine',
+  );
 });
