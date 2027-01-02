@@ -121,6 +121,12 @@ step(state: RaftState, event: RaftEvent) -> { state: RaftState, effects: readonl
        else state.persistedSnapshotIndex
      ```
    - `BecomeLeader` 与每次 `Persisted` 回执到达时均以 `matchIndex[self] = durableSelfMatchIndex(state)` 同步领导者自身复制进度；未落盘的新条目或被截断旧分支的高水位绝不计入多数派。
+5. **本地 WAL 封口先于持久 `apply` 的应用屏障（独立于 `PendingMessage` 屏障）**：
+   - 节点允许对索引 `i` 执行本地持久状态机 `apply(i)`（写入集群账本分段/`views.db` 并推进持久 `lastApplied`），**必须同时满足全部条件**：
+     1. `i === lastApplied + 1` 且 `i <= commitIndex`；
+     2. `state.persistedHardStateGen === state.hardStateGen && state.persistedSnapshotGen === state.snapshotGen`（对应的快照发布或日志切换已完成）；
+     3. `state.persistedLogGen === state.logBranchGen && i <= state.persistedLogIndex`（索引 `i` 已在本节点完成本地 WAL 两步封口落盘）。
+   - 对于已达成集群多数派提交（`i <= commitIndex`）但本节点尚未完成本地 WAL 封口落盘的条目（例如 Follower 收到含更高 `leaderCommit` 的 `AppendEntries` 推进内存 `commitIndex`，或 Leader 借由远端多数派提交但本地尚未封口），**必须延迟本地持久 `apply` 以及依赖该结果向客户端返回的成功响应**，直到本节点收到对应 `Persisted` 回执满足上述应用屏障。由此杜绝正常断电时出现 `lastApplied > sealedLastIndex` 触发自判存储损坏。
 
 ### 3.3 通用任期处理、RPC 统一规则与选举（含 Pre-Vote、双多数派与 CheckQuorum）
 
@@ -184,7 +190,7 @@ step(state: RaftState, event: RaftEvent) -> { state: RaftState, effects: readonl
     - 若本地 `logLastIndex < prevLogIndex`：置 `conflictTerm = 0`，`conflictIndex = logLastIndex + 1`；
     - 否则（本地 `prevLogIndex` 处条目任期不等于 `prevLogTerm`）：置 `conflictTerm = termAt(prevLogIndex)`，`conflictIndex = max(snapshotIndex + 1, firstIndexOfTerm(conflictTerm))`。
   - 仅当本地同索引已有条目且**任期不同**时，才截断该索引及其后条目（`logBranchGen++`，重设分支持久化屏障，并立即执行 `recomputeEffectiveConfig`，见 §3.6）；若请求的 `entries` 已完全匹配本地前缀，**绝不截断其后已存在的日志后缀**。
-- **`commitIndex` 严格单调**：跟随者更新 `commitIndex = max(commitIndex, min(leaderCommit, lastMatchedIndex))`，永不回退。
+- **`commitIndex` 严格单调与本地应用屏障**：跟随者更新 `commitIndex = max(commitIndex, min(leaderCommit, lastMatchedIndex))`，永不回退；内存 `commitIndex` 推进后，本地持久 `apply` 仍严格受 §3.2 第 5 条应用屏障约束（须等本节点 WAL 封口完成后再写入持久账本与推进 `lastApplied`）。
 - **乱序应答防护**：领导者处理已通过 B2 校验的 `AppendEntriesResponse(success=true, matchIndex=m)` 时，按 `matchIndex[p] = max(matchIndex[p], m)` 与 `nextIndex[p] = max(nextIndex[p], m + 1)` 单调更新；处理日志不匹配拒绝时，结合 `(conflictTerm, conflictIndex)` 回退 `nextIndex[p]`，且始终钳制 `nextIndex[p] >= matchIndex[p] + 1`。
 
 ### 3.5 线性一致读（ReadIndex 封批与轮次绑定）
@@ -289,8 +295,8 @@ step(state: RaftState, event: RaftEvent) -> { state: RaftState, effects: readonl
   - 复制状态机维护单调持久字段 `leaseClockMs`（随快照、集群段与 SQLite 状态持久化）。应用租约命令时先按纯确定性公式计算本次判定时刻：
     $$\text{effectiveLeaseNowMs} = \max(\text{state.leaseClockMs},\; \text{op.leaseInput.proposedNowMs})$$
     仅当该租约命令通过校验并成功应用（`outcome === 'applied'`）时，才提交推进 `state.leaseClockMs ← effectiveLeaseNowMs`（被拒绝的非法租约命令不推进时钟，防止无效请求跃迁时钟提前挤掉合法租约）。四类事件确定性规则（全部以 `effectiveLeaseNowMs` 判定，所有节点产出完全一致结果）：
-    1. **`run.lease.acquired`**：仅当该 `runId` 尚无租约或既有租约状态为 `released` 时允许；若已有 `active` 租约且 `existing.expiresAt > effectiveLeaseNowMs`，确定性拒绝（`LEASE_HELD`）；若已有 `active` 且已过期，要求走显式 `run.lease.reclaimed`（附 `reclaimedFrom`）而不静默覆盖；成功后置 `acquired_at = heartbeat_at = effectiveLeaseNowMs`、`expires_at = effectiveLeaseNowMs + ttlMs`、`status = 'active'`、`produced_evidence = false`。
-    2. **`run.lease.reclaimed`**：必须存在 `active` 租约、满足 `existing.expiresAt <= effectiveLeaseNowMs`（未过期拒绝 `LEASE_HELD`），且 **`leaseInput.reclaimedFrom` 必须精确等于 `existing.leaseId`**（缺失或不匹配拒绝 `LEASE_MISMATCH`）；成功后原租约立即失效、新租约生效（`lease_id = leaseInput.leaseId`、`reclaimed_from = existing.leaseId`、`produced_evidence = false`），确保旧租约产出证据不记归新持有者。
+    1. **`run.lease.acquired`**：仅当该 `runId` 尚无租约或既有租约状态为 `released` 时允许；每次获取必须生成不可复用的新 `leaseId`（若存在历史记录且 `leaseInput.leaseId === existing.leaseId`，确定性拒绝 `LEASE_MISMATCH`）；若已有 `active` 租约且 `existing.expiresAt > effectiveLeaseNowMs`，确定性拒绝（`LEASE_HELD`）；若已有 `active` 且已过期，要求走显式 `run.lease.reclaimed`（附 `reclaimedFrom`）而不静默覆盖；成功后置 `acquired_at = heartbeat_at = effectiveLeaseNowMs`、`expires_at = effectiveLeaseNowMs + ttlMs`、`status = 'active'`、`produced_evidence = false`。
+    2. **`run.lease.reclaimed`**：必须存在 `active` 租约、满足 `existing.expiresAt <= effectiveLeaseNowMs`（未过期拒绝 `LEASE_HELD`）、**`leaseInput.reclaimedFrom` 必须精确等于 `existing.leaseId`**（缺失或不匹配拒绝 `LEASE_MISMATCH`），**且严禁复用旧 `leaseId`（若 `leaseInput.leaseId === existing.leaseId` 或 `leaseInput.leaseId === leaseInput.reclaimedFrom`，强制拒绝 `LEASE_MISMATCH`，防止旧持有者延迟请求借同 ID 恢复权限）**；成功后原租约立即失效、新租约生效（`lease_id = leaseInput.leaseId`、`reclaimed_from = existing.leaseId`、`produced_evidence = false`），确保旧租约产出证据不记归新持有者。
     3. **`run.lease.heartbeat`**：必须存在 `active` 租约、**`leaseInput.leaseId === existing.leaseId`**（不匹配拒绝 `LEASE_MISMATCH`）且 `existing.expiresAt > effectiveLeaseNowMs`（已过期拒绝 `LEASE_EXPIRED`），成功后推进 `heartbeat_at = effectiveLeaseNowMs`、`expires_at = effectiveLeaseNowMs + ttlMs`。
     4. **`run.lease.released`**：必须存在租约且 **`leaseInput.leaseId === existing.leaseId`**（不匹配拒绝 `LEASE_MISMATCH`）；若已 `released` 则幂等返回；若为 `active` 则置 `status = 'released'`、`released_at = effectiveLeaseNowMs`。
 
@@ -300,7 +306,7 @@ step(state: RaftState, event: RaftEvent) -> { state: RaftState, effects: readonl
 - **启动恢复不变量（开放服务前强制校验）**：
   1. 校验三者满足 **`snapshotIndex <= lastApplied <= sealedLastIndex`**（若 `lastApplied < snapshotIndex`，说明崩溃发生在快照安装后、本地账本重建完成前，先按已发布快照重建集群账本与 `views.db` 并将 `lastApplied` 对齐至 `snapshotIndex`；若 `lastApplied > sealedLastIndex`，判定存储状态矛盾 `CLUSTER_CORRUPT_STORAGE` 停机）；
   2. **重启后初始化 `commitIndex = max(snapshotIndex, lastApplied)`**（因为任何合法 apply 进本节点持久账本的索引均已在之前达成 Raft 提交，从而**严格维持 `commitIndex >= lastApplied >= snapshotIndex`**，杜绝重启后 `commitIndex` 归零导致旧快照覆盖已持久化 `lastApplied` 的回退漏洞！）。
-- **所有已提交 Raft 索引均推进持久 `appliedIndex`**：对每一个已达成 Raft 多数派提交的索引 `i = appliedIndex + 1`（无论类型是成功 `EntryCommand`、确定性拒绝 `EntryCommand`、重复 `opId`、`EntryNoop` 还是 `EntryConfig`），均必须推进持久 `appliedIndex = i`。
+- **所有已提交且满足应用屏障的 Raft 索引均推进持久 `appliedIndex`**：仅当索引 `i = appliedIndex + 1` 同时满足 §3.2 第 5 条应用屏障（`i <= commitIndex`、对应快照/日志切换已完成且 `persistedLogGen === logBranchGen && i <= persistedLogIndex`）时，才执行本地持久 apply；无论类型是成功 `EntryCommand`、确定性拒绝 `EntryCommand`、重复 `(dedupEpoch, opId)`、`EntryNoop` 还是 `EntryConfig`，均推进持久 `appliedIndex = i`。
 - **两步原子本地应用与崩溃对账**：
   1. 若索引 `i` 产生新 `LedgerEvent`（`outcome === 'applied'` 且非重复），向当前集群分段追加 `cluster.entry.v1` 记录（携带 `commit_index = i`、`term`、`op_id`、`request_hash`、`lease_clock_ms`、`dedup_epoch`、`event`）并 `fsync`；若该分段已含 `commit_index === i` 的完整记录（上次在步骤 1 后、步骤 2 前崩溃），跳过追加不重复写盘。
   2. 在 `views.db` 的单个 `BEGIN IMMEDIATE ... COMMIT` 事务中原子写入：事件投影行（若有）、`op_outcomes[opId]`（成功与拒绝均写）、最新 `last_event_hash`、`lease_clock_ms`、`current_dedup_epoch` 以及 `cluster_meta.applied_index = i`。
@@ -314,14 +320,14 @@ step(state: RaftState, event: RaftEvent) -> { state: RaftState, effects: readonl
 - 状态机为每个已处理的新 `opId` 持久记录紧凑凭证：
   `OpOutcomeRecord = { opId, dedupEpoch, requestHash, commitIndex, term, outcome: 'applied' | 'rejected', errorCode?: string, eventId?: string }`。
 - **该表同时保存成功写入与确定性业务拒绝**（独立于单机 `views.ts` 仅记录成功事件的 `idempotency` 表），并**完整纳入每一次 Raft 快照、备份与恢复**。
-- **apply 查重与纪元规则**：
-  1. **纪元校验**：
+- **apply 查重与统一纪元规则**：
+  1. **纪元校验（单一严格围栏）**：
      - 若 `op.dedupEpoch > state.currentDedupEpoch`：确定性拒绝（`CLUSTER_INVALID_DEDUP_EPOCH`）；
-     - 若 `op.dedupEpoch < state.currentDedupEpoch`：先查旧纪元保留表（若未清理则返回原记录结果）；若旧纪元凭证已归档清理，则**一律 fail-closed 拒绝（`CLUSTER_STALE_DEDUP_EPOCH`）**，绝不重新执行旧纪元请求！
-  2. **同纪元 `opId` 查重**：
-     - 若 `opId` 已存在于 `opOutcomes`：若 `existing.requestHash !== op.requestHash`，**强制拒绝（`IDEMPOTENCY_CONFLICT`）**；若 `existing.requestHash === op.requestHash`，直接返回原持久化的 `{ commitIndex, term, duplicate: true, outcome, errorCode, eventId }`，绝不重新执行、绝不翻转历史拒绝；
-     - 若 `opId` 首次出现，再检查 `idemKey`（若提供）：同键同规范内容返回 `duplicate: true`；同键异内容记为 `outcome: 'rejected', errorCode: 'IDEMPOTENCY_CONFLICT'` 并持久写入 `opOutcomes[opId]`。
-- **容量上限与显式纪元切换**：默认硬上限 `maxOpOutcomes = 500,000`（约 60 MB 紧凑记录）；触及上限时**绝不静默淘汰**，fail-closed 返回 `CLUSTER_DEDUP_CAPACITY_EXCEEDED`。仅当运维显式提交集群纪元切换命令将 `currentDedupEpoch` 推进至 `+1`（并归档旧表）后才允许新纪元写入，而任何旧纪元重试均受上述 `CLUSTER_STALE_DEDUP_EPOCH` 围栏拦阻。
+     - 若 `op.dedupEpoch < state.currentDedupEpoch`：**一律 fail-closed 拒绝（`CLUSTER_STALE_DEDUP_EPOCH`）**，不再查询旧表、绝不重新执行旧纪元请求！
+  2. **同纪元 `(dedupEpoch, opId)` 查重**：
+     - `opOutcomes` 以 `(dedupEpoch, opId)` 为唯一键：若 `(op.dedupEpoch, op.opId)` 已存在于当前纪元 `opOutcomes`：若 `existing.requestHash !== op.requestHash`，**强制拒绝（`IDEMPOTENCY_CONFLICT`）**；若 `existing.requestHash === op.requestHash`，直接返回原持久化的 `{ commitIndex, term, duplicate: true, outcome, errorCode, eventId }`，绝不重新执行、绝不翻转历史拒绝；
+     - 若 `(op.dedupEpoch, op.opId)` 首次出现，再检查 `idemKey`（若提供）：同键同规范内容返回 `duplicate: true`；同键异内容记为 `outcome: 'rejected', errorCode: 'IDEMPOTENCY_CONFLICT'` 并持久写入 `opOutcomes[(dedupEpoch, opId)]`。
+- **容量上限与显式纪元切换**：默认硬上限 `maxOpOutcomes = 500,000`（约 60 MB 紧凑记录）；触及上限时**绝不静默淘汰**，fail-closed 返回 `CLUSTER_DEDUP_CAPACITY_EXCEEDED`。仅当运维显式提交集群纪元切换命令将 `currentDedupEpoch` 推进至 `+1`（并归档旧纪元 `opOutcomes`）后才允许新纪元写入；切换后任何 `dedupEpoch < currentDedupEpoch` 的请求一律返回 `CLUSTER_STALE_DEDUP_EPOCH`。
 
 #### 4. 独立版本的集群分段与跨段哈希链格式（`ano.cluster-ledger.v1`）
 单机 `src/ledger/event.ts` 的严格 `ledgerEventSchema`（无 `commitIndex`）与单机 `replayLedger()` 保持逐字节兼容、不做破坏性修改。集群模式写入 `.ano/ledger/cluster/` 目录，采用独立版本格式 `ano.cluster-ledger.v1`：
@@ -338,18 +344,29 @@ step(state: RaftState, event: RaftEvent) -> { state: RaftState, effects: readonl
   - `request_hash`、`dedup_epoch` 与 `lease_clock_ms` 显式随 `cluster.entry.v1` 落盘，保证步骤 1→2 崩溃对账时无需从单向哈希反解即可完整恢复 `views.db` 的 `op_outcomes`、`current_dedup_epoch` 与 `lease_clock_ms`；
   - `event.prev_hash` 按全局 `commit_index` 跨段连续串联（首条事件为 `genesisHash`，后续每条事件均为上一条已应用事件的 `hashEvent(prevEvent)`；安装快照后，新段段头与首条新事件均锚定在 `snapshot.lastEventHash` 上）；
   - `entry_sha256 = sha256(canonicalJson({ commit_index, term, op_id, dedup_epoch, request_hash, lease_clock_ms, batch_id, event }))`。
-- **专用集群重放入口（`replayClusterLedger`）**：从快照锚点（或创世零点）起按段序加载，校验段头 `prev_chain_hash` 跨段衔接、每条 `entry_sha256`、`commit_index` 严格单调递增、全局 `event.prev_hash` 链无断裂且无重复 `event.id`/`op_id`，**严格按 `commit_index` 升序重放（绝不调用 `compareHlc`）**。
+- **专用集群重放入口（`replayClusterLedger`）**：从快照锚点（或创世零点）起按段序加载，校验段头 `prev_chain_hash` 跨段衔接、每条 `entry_sha256`、`commit_index` 严格单调递增、全局 `event.prev_hash` 链无断裂、无重复 `event.id` 且无重复 `(dedup_epoch, op_id)`，**严格按 `commit_index` 升序重放（绝不调用 `compareHlc`）**。
 
 #### 5. Gate 双命令契约与三层确定性边界（消除首次记录证据循环依赖）
 三台云服务器投票节点不持有项目源代码（S7 计划明确不上传源码），因此复制状态机 `apply()` **严禁读取本地工作树、调用 `git` 或读取本地时钟**。参照 `src/gate/verify.ts:450-503` 与 `src/ledger/ledger.ts:1165-1294`，将 Gate 写入严格拆分为两个独立命令契约：
 
-1. **命令契约 A — 记录新证据（`evidence.recorded` / `verify.finished`）**：
-   - **允许记录 `ok === true` 与 `ok === false` 的完整验证历史，绝不要求账本中预先存在该 `evidenceId` 或 `ok === true` 证据**；
-   - **发起方本地可信复核点**：先执行新鲜 `ReadIndex` 读取任务定义（`declaredFiles`、`ownedFiles`），在本机工作树运行测试并执行 `resolveOwnedFiles` 与 `fingerprintProject`（`src/gate/verify.ts:450-498`），构造完整的 `RecordedEvidence` 载荷及 `gateRecordEvidence: GateEvidenceRecordPreconditions`（包含 `taskId`、`expectedTaskCommitIndex`、`evidenceId`、`ok`、`sourceFingerprint`、`scan`、`ownedFiles`、`verdict`、以及 Go T1 所需的 `targetMatrixId` / `targetMatrixSha256`）；
-   - **复制状态机确定性 `apply()`**：仅使用复制状态校验——① `projectId` 匹配；② `taskId` 存在且未取消；③ 载荷通过严格证据 schema 校验（`evidenceId`、归属 `taskId`、`sourceFingerprint` 64 位十六进制格式、以及非空 `verdict` 与载荷内 `evidence.verification.verdict` 一致）；④ 若任务有 `ownedFiles`，核对 `gateRecordEvidence.ownedFiles` 与任务当前已提交 `ownedFiles` 一致（允许记录因 `ownedFiles` 漂移导致的 `ok === false` 失败事实）；⑤ 同一 `evidenceId` 不得被不同内容覆盖；无论 `ok` 为 `true` 还是 `false`，均作为历史事实持久化记录，绝不因记录了 `evidence.recorded` 就自动把任务置为 `done`。
-2. **命令契约 B — 消费已提交证据完成任务（`task.updated` 且 `status === 'done'` 或携带非空 `verdict`）**：
+1. **命令契约 A — 记录新证据与验证终态（区分 `evidence.recorded` 与 `verify.finished`，对照 `src/gate/verify.ts:499-507`）**：
+   - **允许记录 `ok === true` 与 `ok === false` 的完整验证历史，绝不要求账本中预先存在该 `evidenceId` 或 `ok === true` 证据**；且两条事件均**绝不能独立授权任何任务完成**：
+     - **`evidence.recorded`（写入完整证据）**：发起方先执行新鲜 `ReadIndex` 读取任务定义（`declaredFiles`、`ownedFiles`），在本机工作树运行测试并执行 `resolveOwnedFiles` 与 `fingerprintProject`（`src/gate/verify.ts:450-498`），构造完整 `RecordedEvidence` 载荷及 `gateRecordEvidence: GateEvidenceRecordPreconditions`（包含 `taskId`、`expectedTaskCommitIndex`、`evidenceId`、`ok`、`sourceFingerprint`、`scan`、`ownedFiles`、`verdict`、以及 Go T1 所需的 `targetMatrixId` / `targetMatrixSha256`）。状态机 `apply()` 仅用复制状态校验：① `projectId` 匹配；② `taskId` 存在且未取消；③ 载荷通过严格证据 schema 校验（非空 `evidenceId`、归属 `taskId`、`sourceFingerprint` 64 位十六进制格式、非空 `verdict` 与 `evidence.verification.verdict` 一致）；④ 若任务有 `ownedFiles`，核对 `gateRecordEvidence.ownedFiles` 与任务已提交 `ownedFiles` 一致（允许记录因漂移产生的 `ok === false` 失败事实）；⑤ 同一 `evidenceId` 不得被不同内容覆盖。
+     - **`verify.finished`（写入验证过程终态摘要）**：记录验证运行的终态摘要（`task_id`、`idem_key`、`evidence_id`、`ok`、`verdict` 或 `error`），对照 `src/gate/verify.ts:507` **显式允许异常中止时 `evidence_id = null`**，不要求携带完整 `RecordedEvidence` 或 `gateRecordEvidence`；状态机仅校验 `projectId`、`taskId` 存在与基本字段合法，绝不凭 `verify.finished` 授权任务进入 `done`。
+2. **命令契约 B — 消费已提交证据完成任务（`task.updated` 且 `status === 'done'` 或携带非空 `verdict`，对照 `src/ledger/ledger.ts:1173, 1250`）**：
    - **发起方本地可信复核点**：先执行新鲜 `ReadIndex` 读取最新任务状态与已提交证据；在本地工作树重新计算当前 `sourceFingerprint` 与 `resolveOwnedFiles`（确认证据记录之后工作树与 `ownedFiles` 均未变化且无降级）；构造 `gateCompletion: GateCompletionPreconditions`（包含 `taskId`、`expectedTaskCommitIndex`、`evidenceId`、`sourceFingerprint`、`scan`、`ownedFiles`、`verdict` 及 Go T1 所需的 `targetMatrixId` / `targetMatrixSha256`）；通过 `CommitLog.append(op)` 提交，**仅当该完成操作经多数派提交且确定性 `apply()` 返回 `outcome: 'applied'` 时，才构成有效完成结论**；
-   - **复制状态机确定性 `apply()`**：仅使用已复制账本状态校验——① `projectId` 匹配；② 任务存在、当前修订索引等于 `expectedTaskCommitIndex`（防并发修改/重开 TOCTOU）、且任务当前 `ownedFiles` 与 `gateCompletion.ownedFiles` 规范全等；③ 引用的 `evidenceId` **已在此前提交于复制账本中**、归属该 `taskId` 且 `evidence.ok === true`；④ 证据记录的 `sourceFingerprint`、`scan` 与 `verification.verdict` 与 `gateCompletion` 及 `payload.verdict` 逐字段规范全等；⑤ 若涉及 Go T1 矩阵，仅基于复制账本中已记录的 `evidence` 行与任务元数据确定性重算 `aggregateTargetMatrix`，验证 `matrix.status === 'done'`、包含 `evidenceId` 且 `sha256(canonicalJson(matrix)) === targetMatrixSha256`、且与 `verdict` 一致；⑥ 任一条件失败即确定性拒绝（`GateEvidenceError` / `GATE_STALE_TASK_VERSION`）并持久化写入 `opOutcomes`。
+   - **复制状态机确定性 `apply()`（明确区分 `evidence.ok === true` 与 Gate 判决 `status === 'done'`）**：仅使用已复制账本状态逐项强制校验——
+     1. `projectId` 匹配；
+     2. 任务存在、当前修订索引等于 `expectedTaskCommitIndex`（防并发修改/重开 TOCTOU）；
+     3. 引用的 `evidenceId` **已在此前提交于复制账本中**、归属该 `taskId` 且 `evidence.ok === true`；
+     4. **强制 Gate 判决为 `done` 且身份绑定一致**（测试通过但结构图过期或覆盖率不足时 `verdict.status` 仍为 `blocked`，必须拒绝）：
+        - `payload.verdict.status === 'done'`；
+        - `evidence.verification.verdict.status === 'done'`；
+        - `payload.verdict.evidenceId === gateCompletion.evidenceId` 且 `evidence.verification.verdict.evidenceId === gateCompletion.evidenceId`；
+        - `payload.verdict` 或 `evidence.verification.verdict` 含有 `taskId` 字段时，必须等于目标 `taskId`；
+     5. **三方 `ownedFiles` 与指纹/判决一致**：证据记录的 `ownedFiles`、任务当前已提交 `ownedFiles`、`gateCompletion.ownedFiles` **三方规范全等**，且证据的 `sourceFingerprint`、`scan`、`verification.verdict` 与 `gateCompletion` 及 `payload.verdict` 逐字段规范全等；
+     6. 若涉及 Go T1 矩阵，仅基于复制账本中已记录的 `evidence` 行与任务元数据确定性重算 `aggregateTargetMatrix`，验证 `matrix.status === 'done'`、包含 `evidenceId` 且 `sha256(canonicalJson(matrix)) === targetMatrixSha256`、且与 `verdict` 一致；
+     7. 任一条件不满足即确定性拒绝（`GateEvidenceError` / `GATE_STALE_TASK_VERSION`）并持久化写入 `opOutcomes`。
 3. **跨机器复用结论时的独立本地复核**：
    - 当另一台机器（如另一台开发机或 CI 节点）从集群读到某条已提交的 Gate 证据/完成结论并准备针对自身工作树复用时，必须在本地按证据记录的 `scan` 范围独立重算本地 `sourceFingerprint` 与 `ownedFiles` 摘要并与证据记录值比对；若源码或 `ownedFiles` 不同，该结论对本机工作树无效，必须重新运行测试验证。
 
@@ -600,7 +617,7 @@ Windows 不支持对目录句柄调用 `fsync`（返回 `EPERM`），因此运�
 | 15 | 被移除领导者与未提交前参选规则 | 扩展论文 §6 / 博士论文 §4.2.2 | **无差异** | 旧主不在 $C_{\text{new}}$ 中时继续复制至 $C_{\text{new}}$ 提交后退位（不计自己入 $C_{\text{new}}$ 多数派）；$C_{\text{new}}$ 提交前不在最新配置中的节点仍可参选（不计自己一票） |
 | 16 | 日志压缩与 `InstallSnapshot` | 扩展论文 §7, Figure 13 | **协议语义无差异；四项工程强化** | ① 分块绑定 `transferId`、单并发互斥、偏移连续性校验与预发布复核（同时校验 `term`、`lastIncludedIndex > max(snapshotIndex, commitIndex, lastApplied)`）；② 禁止旧快照回退 `commitIndex` 或 `lastApplied`；③ 保留后缀与重启恢复时从 `snapshotConfig` 重扫后缀重建 `effectiveConfig`；④ 2×2 双对元槽 + Phase A/B 两阶段切换，无运行期 `rename` |
 | 17 | 线性一致读 | 扩展论文 §8 / 博士论文 §6.4 | **采用 ReadIndex（细化封批与四元组绑定）；禁用 Lease Read** | 发心跳即封批，后到请求入新轮；绑定 `(term, leadershipGeneration, configIndex, readRoundId)` 按节点去重；配置变化重跑、退位即失败；禁用基于时钟的 Lease Read |
-| 18 | 客户端写幂等去重与运行租约时钟 | 扩展论文 §8 / 博士论文 §6.3 | **有差异（持久紧凑 `opOutcomes` + `dedupEpoch` + 复制单调 `leaseClockMs`）** | 不采用墙钟过期会话；同时持久记录成功与业务拒绝凭证并纳入快照/备份，同 `opId` 异 `requestHash` 拒绝，纪元切换后旧 `dedupEpoch` 一律 fail-closed 拒绝；运行租约四类转换按复制到日志的单调 `leaseClockMs` 与 `leaseId`/`reclaimedFrom` 确定性判定 |
+| 18 | 客户端写幂等去重与运行租约时钟 | 扩展论文 §8 / 博士论文 §6.3 | **有差异（持久紧凑 `opOutcomes` + `dedupEpoch` 围栏 + 复制单调 `leaseClockMs`）** | 不采用墙钟过期会话；以 `(dedupEpoch, opId)` 为键持久记录成功与业务拒绝凭证并纳入快照/备份，同键异 `requestHash` 拒绝，任何 `dedupEpoch < currentDedupEpoch` 一律 fail-closed 返回 `CLUSTER_STALE_DEDUP_EPOCH`；运行租约按单调 `leaseClockMs`、`leaseId`/`reclaimedFrom` 确定性判定且禁止复用旧 `leaseId` |
 | 19 | 少数派与离线本地只读 | 扩展论文 §8 未展开 | **有差异（显式允许 `stale_local` 并与 Gate 硬隔离）** | 少数派与离线个人电脑仅允许显式 `stale_local` 只读，强制 `canProduceGateVerdict: false`；完成结论只由对应完成写操作多数派提交并成功 `apply` 产生 |
 | 20 | 传输安全、存储可证明边界、集群分段格式与 Gate 双命令边界 | 超出 Raft 论文范围 | **ANO 系统层约束** | 跨机强制 TLS 1.3 mTLS；三类权威元数据统一强制 2×2 双对两步协议（无降级关闭开关）+ 显式撕裂隔离前提 + 两步 WAL 封口（区分本地 `sealedLastIndex` 与 Raft `commitIndex`）；独立 `ano.cluster-ledger.v1` 跨段哈希链；Gate 拆分“记录新证据”与“消费已提交证据完成任务”双命令契约 |
 
@@ -620,9 +637,9 @@ Windows 不支持对目录句柄调用 `fsync`（返回 `EPERM`），因此运�
 | 6 | 12 种典型故障变异证明 | `test/cluster/mutations/` | 植入 12 种典型错误，12/12 全部被测试检出 | 未验证 |
 | 7 | 第三方线性一致性检查 | 开发/CI 工具（如 Go Porcupine，不进安装包） | 独立核对模拟历史满足线性一致性，0 违规 | 未验证 |
 
-#### 必须纳入 TLA+ 模型检查与模拟器具名回归的 11 类核心反例（CE-1～CE-11）
+#### 必须纳入 TLA+ 模型检查与模拟器具名回归的 13 类核心反例（CE-1～CE-13）
 
-以下 11 类高危场景须作为第 2 项（TLA+）与第 4–6 项（存储 / 模拟器 / 变异测试）的必测回归用例：
+以下 13 类高危场景须作为第 2 项（TLA+）与第 4–6 项（存储 / 模拟器 / 变异测试）的必测回归用例：
 
 1. **CE-1（重复 `AppendEntries` 穿透未完成写盘屏障）**：跟随者收到 `AppendEntries(e1)` 触发异步写盘，在 `Persisted` 到达前又收到重复的 `AppendEntries(e1)` 或空心跳；验证核心绝不在 `e1` 真正落盘前释放 `AppendEntriesResponse(success=true)`，且过期 `Persisted` 回执绝不释放新世代消息。
 2. **CE-2（五节点旧任期/旧代际延迟 `AppendEntriesResponse` 虚构多数派）**：五节点集群中，先前任期或先前 `leadershipGeneration` 的延迟 `AppendEntriesResponse` 抵达新主；验证其被严格丢弃，不会推进 `matchIndex`、不会凑出虚假提交多数派或 CheckQuorum 活跃数。
@@ -634,7 +651,9 @@ Windows 不支持对目录句柄调用 `fsync`（返回 `EPERM`），因此运�
 8. **CE-8（最新权威元槽在无交叉证据下的介质损坏）**：分别对 `hardstate.bin`、`wal-meta.bin`、`snapshot-meta.bin` 的最新已确认对注入无外部交叉证据的单扇区/双扇区坏块，验证 2×2 双对协议绝不回退旧世代（如 `X0` 损坏而 `X1` 为新世代，或 `X0`/`X1` 同坏，或 `EIO` 均强制触发 `CLUSTER_CORRUPT_STORAGE` 停机，绝不丢弃已提交的 WAL 索引 42 或导致双票）。
 9. **CE-9（重启后旧快照回退 `lastApplied` 与本地未提交 WAL 越界 apply）**：持久账本节点在 `lastApplied = 100` 重启后，验证 `commitIndex` 初始化为 `max(snapshotIndex, lastApplied) = 100`，拒绝 `lastIncludedIndex = 50` 的旧 `InstallSnapshot` 覆盖状态机；并验证当本地 `wal-meta.sealedLastIndex = 120 > commitIndex = 100` 时，重启绝不把本地已封口但未获 Raft 多数派提交的 `101..120` 提前 apply 到账本。
 10. **CE-10（Gate 首次记录证据无死锁与完成契约完整校验）**：验证任务在尚无历史证据时可正常记录 `ok === false` 与 `ok === true` 的 `evidence.recorded`（无循环依赖），且 `task.updated(done)` 消费已提交 `ok === true` 证据时完整校验 `expectedTaskCommitIndex`、`ownedFiles`、`verdict`、`sourceFingerprint` 与 Go T1 `targetMatrixSha256`。
-11. **CE-11（拒绝结果跨快照/重启/纪元切换重试）**：验证业务拒绝凭证随快照持久化后跨重启与安装快照重试仍返回同一拒绝结果，同 `opId` 异 `requestHash` 被 `IDEMPOTENCY_CONFLICT` 拒绝，且 `dedupEpoch` 切换归档后旧纪元重试一律被 `CLUSTER_STALE_DEDUP_EPOCH` fail-closed 拒绝、绝不翻转为成功。
+11. **CE-11（拒绝结果跨快照/重启/纪元切换重试）**：验证业务拒绝凭证随快照持久化后跨重启与安装快照重试仍返回同一拒绝结果，同 `(dedupEpoch, opId)` 异 `requestHash` 被 `IDEMPOTENCY_CONFLICT` 拒绝，且 `dedupEpoch` 切换后任何 `dedupEpoch < currentDedupEpoch` 的请求一律被 `CLUSTER_STALE_DEDUP_EPOCH` fail-closed 拒绝、绝不翻转为成功。
+12. **CE-12（Follower 收到已提交新条目、本地 WAL 封口前断电）**：Follower 收到含更高 `leaderCommit` 的 `AppendEntries` 推进内存 `commitIndex`，但在本地 WAL 两步封口完成前发生断电；验证节点绝不会绕过 §3.2 第 5 条应用屏障提前执行持久 `apply` 或推进持久 `lastApplied`，重启后仍满足 `lastApplied <= sealedLastIndex` 且不误报 `CLUSTER_CORRUPT_STORAGE`。
+13. **CE-13（测试通过但 Gate 判决为 `blocked` 时的完成命令拒绝）**：已提交 `evidence.recorded` 具有 `evidence.ok === true`，但因结构图过期或覆盖不足其 `verification.verdict.status` 为 `blocked`（或证据/任务/完成请求三方 `ownedFiles` 不一致）；验证 `task.updated(status='done')` 在复制状态机内确定性拒绝且绝不把任务标记完成。
 
 - **第一阶段明确不做**：真实网络传输（`src/cluster/transport.ts`）、接入 `src/ledger/`、集群 CLI 运维命令、Hyper-V 虚拟机 10,000 次故障测试与三台云服务器实测。上述工作待 S2 完成后另行分派。
 - **独立评审与 7 周决策点**：本 ADR（第 1 项）须经原独立评审者（`654c94da`）复审通过后，方可展开 `raft-core.ts` 与 `storage.ts` 编码；S5 开始满 7 周仍未达标时，按 ADR-018 停止条件交由委托人陈炯炯决定。任何安全违规必须定位种子、根因并修复，严禁放宽检查。
@@ -644,7 +663,7 @@ Windows 不支持对目录句柄调用 `fsync`（返回 `EPERM`），因此运�
 假设本方案上线 6 个月后发生严重事故，最可能的路径与对应防线如下：
 
 1. **模型与实现脱节（TLA+ 无反例但 TypeScript 核心存在边界笔误）**：
-   - 防线：保持 `raft-core.ts` 动作与 TLA+ 动作一一映射；强制覆盖 CE-1～CE-11 回归；通过 12 种变异测试检验模拟器杀伤力；1,000,000 种子确定性模拟 + 第三方 Porcupine 交叉核对。
+   - 防线：保持 `raft-core.ts` 动作与 TLA+ 动作一一映射；强制覆盖 CE-1～CE-13 回归；通过 12 种变异测试检验模拟器杀伤力；1,000,000 种子确定性模拟 + 第三方 Porcupine 交叉核对。
 2. **联合共识、快照保留后缀与日志截断叠加触发配置或水位错乱**：
    - 防线：区分 `snapshotConfig` 与 `effectiveConfig`；按 `logBranchGen` 分支覆写重设持久化水位；强制每次快照、截断与重启后重扫后缀重建配置再开放服务。
 3. **存储层静默介质坏块或误用旧备份以原身份恢复导致双票或丢已提交日志**：
