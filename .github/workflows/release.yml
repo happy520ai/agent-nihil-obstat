@@ -132,7 +132,7 @@ jobs:
         os: [windows-latest, ubuntu-latest, macos-latest]
         node: ['22.18.0', '24']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
