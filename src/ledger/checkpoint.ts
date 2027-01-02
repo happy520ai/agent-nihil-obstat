@@ -4,21 +4,20 @@ import { Worker } from 'node:worker_threads';
 import {
   closeSync,
   existsSync,
+  fstatSync,
   fsyncSync,
-  mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   readSync,
-  renameSync,
   statSync,
   unlinkSync,
-  writeSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { z } from 'zod';
+import { syncDirectories, syncDirectory, writeFileAtomically } from '../core/durable.ts';
 import { DEFAULT_SEGMENT_STREAM_CHUNK_BYTES, listSegmentFiles, scanSegment } from './append.ts';
 import { canonicalJson, eventChain, hashEvent, LedgerIntegrityError, type LedgerEvent } from './event.ts';
 
@@ -96,27 +95,6 @@ function streamFileSha256(path: string): string {
   }
 }
 
-function writeAtomically(targetPath: string, payload: Buffer): void {
-  mkdirSync(dirname(targetPath), { recursive: true });
-  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
-  const fd = openSync(tempPath, 'w');
-  try {
-    let offset = 0;
-    while (offset < payload.length) {
-      const written = writeSync(fd, payload, offset, payload.length - offset, null);
-      if (written === 0) throw new Error(`Atomic write wrote zero bytes to ${tempPath}`);
-      offset += written;
-    }
-    fsyncSync(fd);
-  } catch (error) {
-    closeSync(fd);
-    try { unlinkSync(tempPath); } catch { /* ignore cleanup errors */ }
-    throw error;
-  }
-  closeSync(fd);
-  renameSync(tempPath, targetPath);
-}
-
 export function computeCheckpointSeal(body: LedgerCheckpointBody): string {
   return createHash('sha256').update(canonicalJson(body)).digest('hex');
 }
@@ -162,7 +140,9 @@ export function writeLedgerCheckpoint(checkpointPath: string, checkpoint: Ledger
   if (computeCheckpointSeal(body) !== sealSha256) {
     throw new LedgerIntegrityError('Refusing to write checkpoint with invalid seal');
   }
-  writeAtomically(checkpointPath, Buffer.from(`${JSON.stringify(parsed, null, 2)}\n`, 'utf8'));
+  // A cache: losing this rename to power loss costs one full replay, not data,
+  // so an append does not pay for a directory fsync here.
+  writeFileAtomically(checkpointPath, Buffer.from(`${JSON.stringify(parsed, null, 2)}\n`, 'utf8'));
 }
 
 export function readVerifiedCheckpoint(checkpointPath: string): LedgerCheckpoint | undefined {
@@ -182,11 +162,94 @@ export function readVerifiedCheckpoint(checkpointPath: string): LedgerCheckpoint
 
 export function listArchivedSegmentNames(ledgerDir: string): string[] {
   const archiveDir = join(ledgerDir, ARCHIVE_DIR_NAME);
-  if (!existsSync(archiveDir)) return [];
-  return readdirSync(archiveDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl.gz'))
-    .map((entry) => entry.name.slice(0, -3))
-    .sort();
+  try {
+    return readdirSync(archiveDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl.gz'))
+      .map((entry) => entry.name.slice(0, -3))
+      .sort();
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+export function hasDuplicateLiveAndArchived(ledgerDir: string): boolean {
+  const archived = listArchivedSegmentNames(ledgerDir);
+  if (archived.length === 0) return false;
+  const live = new Set(listSegmentFiles(ledgerDir));
+  return archived.some((name) => live.has(name));
+}
+
+/**
+ * Complete an interrupted `archiveColdSegments` transition under the ledger
+ * lock. When a crash or EIO leaves both `<name>` and `archive/<name>.gz`, this
+ * opens the archive strictly (never ignoring ENOENT), proves byte-for-byte
+ * equivalence and valid hash-chain integrity, fsyncs that exact descriptor,
+ * syncs directory entries up to `root`, and re-verifies the archive inode
+ * before removing the redundant live copy. Any missing, changed, divergent, or
+ * corrupt archive fails closed while preserving the live segment.
+ */
+export function reconcileInterruptedArchives(ledgerDir: string, root: string): string[] {
+  const archivedNames = listArchivedSegmentNames(ledgerDir);
+  if (archivedNames.length === 0) return [];
+  const liveSet = new Set(listSegmentFiles(ledgerDir));
+  const archiveDir = join(ledgerDir, ARCHIVE_DIR_NAME);
+  const reconciled: string[] = [];
+  for (const name of archivedNames) {
+    if (!liveSet.has(name)) continue;
+    const sourcePath = join(ledgerDir, name);
+    const archivePath = join(archiveDir, `${name}.gz`);
+    const liveBytes = readFileSync(sourcePath);
+    const archiveFd = openSync(archivePath, process.platform === 'win32' ? 'r+' : 'r');
+    let syncedStat;
+    let gzBytes: Buffer;
+    try {
+      gzBytes = readFileSync(archiveFd);
+      let archivedBytes: Buffer;
+      try {
+        archivedBytes = gunzipSync(gzBytes);
+      } catch (error) {
+        throw new LedgerIntegrityError(`Corrupt archived segment ${archivePath}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (Buffer.compare(liveBytes, archivedBytes) !== 0) {
+        throw new LedgerIntegrityError(`Duplicate live and archived segment ${name} with mismatched contents`);
+      }
+      const scanned = scanSegment(liveBytes);
+      if (scanned.ignoredTail || !eventChain(scanned.events)) {
+        throw new LedgerIntegrityError(`Duplicate live and archived segment ${name} is unsealed or invalid`);
+      }
+      fsyncSync(archiveFd);
+      syncedStat = fstatSync(archiveFd, { bigint: true });
+    } finally {
+      closeSync(archiveFd);
+    }
+    syncDirectories(archiveDir, root);
+    // Re-open the archive after directory sync, check both file identity
+    // (dev/ino/size) and exact compressed bytes against what was just verified
+    // and fsynced (defending against same-inode, same-length in-place edits;
+    // still relies on cooperative ledger locking against uncoordinated writers).
+    const verifyFd = openSync(archivePath, 'r');
+    let currentStat;
+    let currentGzBytes: Buffer;
+    try {
+      currentStat = fstatSync(verifyFd, { bigint: true });
+      currentGzBytes = readFileSync(verifyFd);
+    } finally {
+      closeSync(verifyFd);
+    }
+    if (
+      currentStat.dev !== syncedStat.dev
+      || currentStat.ino !== syncedStat.ino
+      || currentStat.size !== syncedStat.size
+      || Buffer.compare(currentGzBytes, gzBytes) !== 0
+    ) {
+      throw new LedgerIntegrityError(`Archived segment ${name} changed before live copy removal`);
+    }
+    unlinkSync(sourcePath);
+    syncDirectory(ledgerDir);
+    reconciled.push(name);
+  }
+  return reconciled;
 }
 
 export function verifyCheckpointAgainstDisk(
@@ -450,7 +513,7 @@ export function readArchivedSegmentBytes(archivePath: string): { bytes: Buffer; 
 export function archiveColdSegments(
   ledgerDir: string,
   segmentNames: readonly string[],
-  options: { readonly ownSegment?: string } = {},
+  options: { readonly ownSegment?: string; readonly root?: string } = {},
 ): ArchivedSegmentRecord[] {
   const archiveDir = join(ledgerDir, ARCHIVE_DIR_NAME);
   const results: ArchivedSegmentRecord[] = [];
@@ -478,9 +541,13 @@ export function archiveColdSegments(
     }
     const archiveName = `${name}.gz`;
     const archivePath = join(archiveDir, archiveName);
-    writeAtomically(archivePath, compressed);
+    writeFileAtomically(archivePath, compressed);
     const archiveSha256 = createHash('sha256').update(compressed).digest('hex');
+    // The two names live in different directories, so a filesystem may persist
+    // the removal first. Make the archive durable up to root before removing the source.
+    syncDirectories(archiveDir, options.root ?? ledgerDir);
     unlinkSync(sourcePath);
+    syncDirectory(ledgerDir);
     results.push({
       name,
       archiveName,
