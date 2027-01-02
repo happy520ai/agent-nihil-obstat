@@ -591,8 +591,11 @@ ano baseline approve <version> --name <human> --role <role> --statement <text> -
 
 ```sh
 ano brief --memory-context --context-budget 20 --root <path>
+ano brief --context-budget 4000 --root <path>  # 自动启用 --memory-context
 ano verify context --context-id <id> --project-scope <id> --draft draft.json --root <path>
 ```
+
+`context_budget` / `--context-budget` 接受 1–10000 的正整数。单独提供预算等价于启用 `include_memory_context=true` / `--memory-context`；预算表示 AnchorProbe 候选节点数，不是 token 数。MCP 显式设置 `micro_protocol=true` 时仍走微协议分支，预算仍为字符数；`source_read=true` 仍不能与任何这些上下文字段混用。
 
 `--draft` 是结构化 JSON（`anchorprobe.draft.v1`），只被读取和校验，永不执行；其中 `claims[].text` 是不受信输入。校验只覆盖可判定项：Schema/枚举/大小、引用是否属于冻结证据集合、项目/根/context/版本/过期、快照摘要、缺失填造、形式化参数。语义支持度在 v1 恒为 `unknown`，因此结构干净的 draft 也返回 `NEEDS_REVIEW`，绝不返回 `ALLOW` 或泛化 `passed=true`。
 
@@ -614,6 +617,20 @@ ano verify context --context-id <id> --project-scope <id> --draft draft.json --r
 - `ano audit` 是本地只读审计；Finding 只保留规则、严重级、指纹与位置，永不保留明文秘密。
 - `--online` 必须与 `--confirm` 同时给出，默认拒绝联网；CLI 只在 `deps` scope 注入 OSV querybatch，其他 scope 明确记录 `refused=not-configured` 且 `performed=false`。OSV 响应缺少严重级时使用保守默认值，不声称已获得真实评分；结果数量与查询不匹配或结构畸形时整次扫描失败，不会把缺失结果当成无漏洞。
 - `.ano/audit/findings.json` 中未解决的 high/medium Finding 会让 `ok=false`，降级扫描同样失败关闭。
+- `governance` 读取 `.ano/governance.json`（优先）或只读 `.pm/governance.json`；缺失时返回 `policy-missing` 并降级。Go 项目同样使用该格式，`roots` 填项目相对目录，只有两端都落在已声明模块 root 内的图边参与依赖判定；标准库和第三方导入是外部节点，不参与边界判定。最小示例：
+
+```json
+{
+  "schemaVersion": 1,
+  "modules": [
+    { "id": "cmd", "roots": ["cmd"], "languages": ["go"], "allowedDependencies": ["internal"] },
+    { "id": "internal", "roots": ["internal"], "languages": ["go"], "allowedDependencies": [] }
+  ],
+  "policies": { "enforceDeclaredDependencies": true, "failOnCycles": true }
+}
+```
+
+- `deps`/`license`/`drift` 当前面向 Node 清单（`package.json`/`package-lock.json`）；纯 Go 仓库缺少 `package.json` 时会报告 `package-json-unreadable:ENOENT`，与 `governance` scope 独立。
 - `ano baseline` 管理版本化验收基线：`draft` 只引用 quality/coverage/build 三份报告；`approve` 必须由具名人工在交互 TTY 上背书，agent 无法代批。
 
 ## Memory 与 Readiness（已接通）

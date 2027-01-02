@@ -9,10 +9,11 @@ import { DASHBOARD_CURRENT_URI, DASHBOARD_OPERATIONS_URI, DASHBOARD_SNAPSHOT_URI
 import { DashboardObservability } from '../../src/surface/dashboard-observability.ts';
 import { DashboardOperationStore, nodeDashboardOperationFs } from '../../src/surface/dashboard-operation-store.ts';
 import { startDashboardServer } from '../../src/surface/dashboard-server.ts';
+import { onCleanup } from '../helpers/cleanup.ts';
 
 async function fixture(t: { after(callback: () => void | Promise<void>): void }): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'ano-dashboard-obs-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  onCleanup(t, () => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, '.pm'), { recursive: true });
   await writeFile(join(root, '.pm', 'tasks.json'), JSON.stringify({ seq: 1, tasks: [
     { id: 'T-1', title: 'Observability fixture', status: 'done', type: 'feature', priority: 'P1', milestone: 'M30', author: 'Ada', tags: ['obs'], files: ['src/a.ts'], steps: [], created: '2026-12-01T00:00:00.000Z', updated: '2026-12-01T01:00:00.000Z', verification: '', result_note: 'done' },
@@ -109,7 +110,7 @@ test('HTTP dashboard serves versioned operations with health and never touches .
   const root = await fixture(t);
   const pmBefore = await readFile(join(root, '.pm', 'tasks.json'), 'utf8');
   const server = await startDashboardServer({ root, port: 0 });
-  t.after(() => server.close());
+  onCleanup(t, () => server.close());
   const response = await fetch(`${server.url}api/dashboard/operations`);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
@@ -124,7 +125,7 @@ test('HTTP operations rejects malformed, duplicate and out-of-range options', as
   const root = await fixture(t);
   const operationStore = new DashboardOperationStore(root);
   const server = await startDashboardServer({ root, port: 0, operationStore });
-  t.after(() => server.close());
+  onCleanup(t, () => server.close());
 
   for (const query of ['limit=0', 'limit=1001', 'limit=abc', 'limit=', 'limit=1e2', 'limit=1&limit=2', 'extra=1']) {
     const response = await fetch(`${server.url}api/dashboard/operations?${query}`);
@@ -151,7 +152,7 @@ test('HTTP dashboard remains available when telemetry writes fail and exposes de
     },
   });
   const server = await startDashboardServer({ root, port: 0, operationStore });
-  t.after(() => server.close());
+  onCleanup(t, () => server.close());
   const dashboard = await fetch(`${server.url}api/dashboard`);
   assert.equal(dashboard.status, 200);
   assert.ok((await dashboard.json() as { tasks: unknown[] }).tasks.length > 0);

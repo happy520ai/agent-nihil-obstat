@@ -45,9 +45,10 @@ test('brief freezes different context budgets without colliding and reuses ident
     ledger.close();
   }
   const before = viewDigest(replayLedger(join(root, '.ano', 'ledger')).entries);
-  const first = await brief(root, { include_memory_context: true, context_budget: 1 });
+  assert.equal('memory_context' in await brief(root), false, 'default brief stays lightweight');
+  const first = await brief(root, { context_budget: 1 });
   const second = await brief(root, { include_memory_context: true, context_budget: 20 });
-  const repeated = await brief(root, { include_memory_context: true, context_budget: 20 });
+  const repeated = await brief(root, { context_budget: 20 });
   type MemoryContext = { context_id: string; project_scope: string; duplicate: boolean; evidence_count: number };
   const low = first.memory_context as MemoryContext;
   const high = second.memory_context as MemoryContext;
@@ -57,6 +58,10 @@ test('brief freezes different context budgets without colliding and reuses ident
   assert.notEqual(low.context_id, high.context_id);
   assert.equal(same.context_id, high.context_id);
   assert.equal(same.duplicate, true);
+  const upper = await brief(root, { context_budget: 10_000 });
+  const upperContext = upper.memory_context as MemoryContext;
+  const upperFrozen = JSON.parse(await readFile(join(root, '.ano', 'memory', 'probes', `${upperContext.context_id}.json`), 'utf8')) as FrozenProbeManifest;
+  assert.equal(upperFrozen.rules.budget.max_nodes, 10_000);
   const store = new ProbeManifestStore({ root });
   for (const context of [low, high]) assert.equal(store.read(context.context_id, context.project_scope).status, 'ok');
   const file = join(root, '.ano', 'memory', 'probes', `${high.context_id}.json`);

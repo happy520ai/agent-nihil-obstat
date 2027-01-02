@@ -173,6 +173,8 @@ export async function brief(
       };
     } finally { ledger?.close(); }
   }
+  // A standalone budget opts into memory context unless micro_protocol owns it.
+  const includeMemoryContext = input.include_memory_context === true || (input.context_budget !== undefined && input.micro_protocol !== true);
   const scan = input.scan === undefined ? projectScan : await traceAsync('explicit-graph-scan', internal.phaseTrace, () => resolveGraphScan(projectRoot, input.scan));
   const Store = await loadGraphStore();
   const graphOpening = traceAsync('graph-open', internal.phaseTrace, () => Store.open(projectRoot, scan !== undefined ? { scan } : {}));
@@ -206,7 +208,7 @@ export async function brief(
       connected: null,
       limitations: ['Native tasks and breakpoints are unavailable while the views lock is held; do not infer that there are no unfinished tasks. Retry brief after the owner releases the lock.'],
       ...(takeoverSurfaceField(projectRoot) ?? {}),
-      ...(input.include_memory_context === true ? { memory_context: { available: false, reason: error.code } } : {}),
+      ...(includeMemoryContext ? { memory_context: { available: false, reason: error.code } } : {}),
     };
   }
   let graph: GraphStore | undefined;
@@ -299,7 +301,7 @@ export async function brief(
         ...(typeof input.context_budget === 'number' ? { budgetChars: input.context_budget } : {}),
       }) as unknown as Record<string, unknown>;
     }
-    if (input.include_memory_context !== true) return traceSync('brief-byte-budget', internal.phaseTrace, () => enforceBriefByteBudget(base));
+    if (!includeMemoryContext) return traceSync('brief-byte-budget', internal.phaseTrace, () => enforceBriefByteBudget(base));
 
     // include_memory_context: freeze a derived probe manifest so a later
     // `verify scope=context` has a stable context id. The manifest is

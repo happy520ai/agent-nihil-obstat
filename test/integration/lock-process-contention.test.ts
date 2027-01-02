@@ -6,12 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
+import { onCleanup } from '../helpers/cleanup.ts';
 
 const WORKER = fileURLToPath(new URL('../fixtures/lock-process-worker.ts', import.meta.url));
 
 async function lockPath(t: TestContext): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'ano-process-lock-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  onCleanup(t, () => rm(root, { recursive: true, force: true }));
   return join(root, 'shared.lock');
 }
 
@@ -91,7 +92,7 @@ test('independent OS processes serialize access to one shared file lock', async 
 test('a second OS process cannot reclaim a live owner lease', async t => {
   const path = await lockPath(t);
   const holder = startWorker(path, 5_000);
-  t.after(() => { if (holder.exitCode === null) holder.kill('SIGKILL'); });
+  onCleanup(t, () => { if (holder.exitCode === null) holder.kill('SIGKILL'); });
   await acquired(holder);
   const contenders = Array.from({ length: 2 }, () => startWorker(path, 0, 'contend', 80));
   const results = await Promise.all(contenders.map(async child => {
@@ -109,7 +110,7 @@ test('a second OS process cannot reclaim a live owner lease', async t => {
 test('a crashed OS lock owner is reclaimed and its lease is preserved for inspection', async t => {
   const path = await lockPath(t);
   const holder = startWorker(path, 30_000);
-  t.after(() => { if (holder.exitCode === null) holder.kill('SIGKILL'); });
+  onCleanup(t, () => { if (holder.exitCode === null) holder.kill('SIGKILL'); });
   await acquired(holder);
   holder.kill('SIGKILL');
   const crashCode = await exited(holder);

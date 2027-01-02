@@ -317,6 +317,13 @@ test('CLI brief --memory-context freezes a context and verify context never muta
     assert.equal(jsonContext.memory_context.context_id, memoryContext.memory_context.context_id);
     assert.equal(jsonContext.memory_context.project_scope, memoryContext.memory_context.project_scope);
 
+    const implicit = await runCli(['brief', '--json', '--context-budget', '20', '--root', root]);
+    assert.equal(implicit.code, 0, implicit.output);
+    assert.equal((JSON.parse(implicit.output) as typeof memoryContext).memory_context.context_id, memoryContext.memory_context.context_id);
+    const implicitText = await runCli(['brief', '--context-budget', '20', '--root', root]);
+    assert.equal(implicitText.code, 0, implicitText.output);
+    assert.equal((JSON.parse(implicitText.output) as typeof memoryContext).memory_context.context_id, memoryContext.memory_context.context_id);
+
     const manifestPath = join(root, '.ano', 'memory', 'probes', `${memoryContext.memory_context.context_id}.json`);
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { response: { active_evidence: Array<{ ref: string }> } };
     const ref = manifest.response.active_evidence[0]?.ref;
@@ -365,9 +372,11 @@ test('CLI brief --memory-context freezes a context and verify context never muta
       assert.equal(ledgerFinal.getTask('T-CTX')?.status, 'in_progress');
     } finally { ledgerFinal.close(); }
 
-    const badBudget = await runCli(['brief', '--json', '--context-budget', '20', '--root', root]);
-    assert.equal(badBudget.code, 2);
-    assert.match(badBudget.output, /--memory-context/);
+    for (const budget of ['0', '-1', '1.5', '10001', 'NaN', 'Infinity', 'invalid']) {
+      const badBudget = await runCli(['brief', '--json', '--context-budget', budget, '--root', root]);
+      assert.equal(badBudget.code, 2, badBudget.output);
+      assert.match(badBudget.output, /integer between 1 and 10000/);
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

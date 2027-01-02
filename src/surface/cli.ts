@@ -802,11 +802,8 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     const allowed = ['--root', '--json', '--memory-context', '--context-budget'];
     const unknown = unknownFlag(ownArgs, allowed);
     if (unknown) return { code: 2, output: `brief does not accept ${unknown}\n` };
-    const includeMemoryContext = hasFlag(ownArgs, '--memory-context');
     const contextBudgetRaw = value(ownArgs, '--context-budget');
-    if (contextBudgetRaw !== undefined && !includeMemoryContext) {
-      return { code: 2, output: 'brief --context-budget requires --memory-context\n' };
-    }
+    const includeMemoryContext = hasFlag(ownArgs, '--memory-context') || contextBudgetRaw !== undefined;
     let contextBudget: number | undefined;
     if (contextBudgetRaw !== undefined) {
       const parsed = Number(contextBudgetRaw);

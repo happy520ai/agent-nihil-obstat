@@ -32,6 +32,7 @@
 - **T1 必须覆盖完整目标矩阵**：必需目标为 `windows/amd64`、`linux/amd64`、`darwin/arm64`，每个目标都要有独立的原生执行证据；缺少目标环境或证据时保持 `blocked`/`pending`，不得聚合为通过。
 - **Go 测试证据 fail-closed**：只接受绝对路径 Go 可执行文件的窄 `go test` 命令；`-json` 与 `-count=1` 由 ANO 独占追加。必须收到完整且可解析的 JSON 测试事件流以及与命令选包完全一致的 test/package 终态；skip、无测试、失败、畸形或截断输出一律不能通过。结果通道不是密码学签名。
 - **真实项目验收未完成**：没有提供目标源码根，因此真实 `af-harness` acceptance pending；CI 与仓库夹具/自动化证据不等于指定真实 Go 项目验收，也不升级 Go 的真实项目支持声明。
+- **审计 scope 的清单边界**：`governance` 只要求 `.ano/governance.json` 或 `.pm/governance.json`；`deps`/`license`/`drift` 仍按 Node 的 `package.json`/`package-lock.json` 清单工作，纯 Go 仓库缺少 Node 清单时会以 `package-json-unreadable:ENOENT` 降级。Go 仓库中的运行期/大二进制目录（如 `.local/**`）应通过 `.ano/project.json` 的 `exclude` 声明排除，避免进入源指纹与图扫描。
 
 ## 永久边界
 

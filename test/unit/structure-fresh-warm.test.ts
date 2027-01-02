@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { resolveProjectScan } from '../../src/core/project-scan.ts';
 import { checkGraphFreshness, collectSourceMetadata, metadataMatches, snapshotMatchesContent, type SourceMetadata } from '../../src/structure/fresh.ts';
@@ -102,6 +103,39 @@ test('a warm graph cache answers from metadata only and reads no content', async
     assert.equal(outcome.stale, false);
     assert.equal(second.freshness().status, 'fresh');
     assert.equal(reads, 0, 'warm path must not read file content');
+  } finally {
+    second.close();
+  }
+});
+
+test('a cached snapshot with degraded caveats is reported degraded, not fresh', async (t) => {
+  const root = await fixture(t);
+  const first = await openStore(root);
+  try {
+    await first.ensureFresh();
+  } finally {
+    first.close();
+  }
+
+  const database = new DatabaseSync(join(root, '.ano', 'cache', 'graph.db'));
+  try {
+    const row = database.prepare("SELECT value FROM meta WHERE key = 'caveats'").get() as { value?: string } | undefined;
+    assert.ok(row?.value);
+    const caveats = JSON.parse(row.value) as { degradedReasons: string[] };
+    caveats.degradedReasons = ['fingerprint-degraded:src/a.ts:EACCES'];
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'caveats'").run(JSON.stringify(caveats));
+  } finally {
+    database.close();
+  }
+
+  const second = await openStore(root);
+  try {
+    const freshness = second.freshness();
+    assert.equal(freshness.status, 'degraded');
+    if (freshness.status === 'degraded') assert.deepEqual(freshness.reasons, ['fingerprint-degraded:src/a.ts:EACCES']);
+    const outcome = await second.ensureFresh();
+    assert.equal(outcome.cache, 'miss', 'a degraded snapshot must be rebuilt, never answered from the cache as fresh');
+    assert.equal(second.freshness().status, 'fresh', 'the healthy rebuild clears the transient degraded caveat');
   } finally {
     second.close();
   }
