@@ -202,8 +202,9 @@ export function reconcileInterruptedArchives(ledgerDir: string, root: string): s
     const liveBytes = readFileSync(sourcePath);
     const archiveFd = openSync(archivePath, process.platform === 'win32' ? 'r+' : 'r');
     let syncedStat;
+    let gzBytes: Buffer;
     try {
-      const gzBytes = readFileSync(archiveFd);
+      gzBytes = readFileSync(archiveFd);
       let archivedBytes: Buffer;
       try {
         archivedBytes = gunzipSync(gzBytes);
@@ -223,8 +224,25 @@ export function reconcileInterruptedArchives(ledgerDir: string, root: string): s
       closeSync(archiveFd);
     }
     syncDirectories(archiveDir, root);
-    const currentStat = statSync(archivePath, { bigint: true });
-    if (currentStat.dev !== syncedStat.dev || currentStat.ino !== syncedStat.ino || currentStat.size !== syncedStat.size) {
+    // Re-open the archive after directory sync, check both file identity
+    // (dev/ino/size) and exact compressed bytes against what was just verified
+    // and fsynced (defending against same-inode, same-length in-place edits;
+    // still relies on cooperative ledger locking against uncoordinated writers).
+    const verifyFd = openSync(archivePath, 'r');
+    let currentStat;
+    let currentGzBytes: Buffer;
+    try {
+      currentStat = fstatSync(verifyFd, { bigint: true });
+      currentGzBytes = readFileSync(verifyFd);
+    } finally {
+      closeSync(verifyFd);
+    }
+    if (
+      currentStat.dev !== syncedStat.dev
+      || currentStat.ino !== syncedStat.ino
+      || currentStat.size !== syncedStat.size
+      || Buffer.compare(currentGzBytes, gzBytes) !== 0
+    ) {
       throw new LedgerIntegrityError(`Archived segment ${name} changed before live copy removal`);
     }
     unlinkSync(sourcePath);
