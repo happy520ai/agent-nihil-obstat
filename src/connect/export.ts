@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { sensitiveReason } from './backup.ts';
 import { ConnectStoreError } from './errors.ts';
 import { resolveRoot } from './paths.ts';
 import { toConnectedTask } from './records.ts';
@@ -20,30 +21,50 @@ export async function exportConnection(root: string, now: () => string): Promise
 
   const versions = [];
   const allChanges: ExportChange[] = [];
+  let currentFilteredExcluded: typeof manifest.current extends never ? never : Array<{ path: string; reason: 'derived-cache' | 'sensitive-file'; bytes: number }> = [];
+  let currentFilteredRecords: Record<string, unknown>[] = [];
+  let currentFilteredTasks: ReturnType<typeof toConnectedTask>[] = [];
   for (const version of manifest.versions) {
     const load = store.verifySnapshotVersion(current.connectionId, version);
-    const files = load.snapshot.files.map((file) => ({
-      path: file.path,
-      hash: file.hash,
-      bytes: file.bytes,
-      ...(file.mediaType !== undefined ? { mediaType: file.mediaType } : {}),
-      ...(file.binary !== undefined ? { binary: file.binary } : {}),
-      base64: store.readBlob(file.hash).toString('base64'),
-    }));
+    const files = [];
+    const excluded = [...load.snapshot.excluded];
+    const excludedPaths = new Set(excluded.map((entry) => entry.path));
+    for (const file of load.snapshot.files) {
+      if (sensitiveReason(file.path) !== null) {
+        if (!excludedPaths.has(file.path)) {
+          excluded.push({ path: file.path, reason: 'sensitive-file', bytes: file.bytes });
+          excludedPaths.add(file.path);
+        }
+        continue;
+      }
+      files.push({
+        path: file.path,
+        hash: file.hash,
+        bytes: file.bytes,
+        ...(file.mediaType !== undefined ? { mediaType: file.mediaType } : {}),
+        ...(file.binary !== undefined ? { binary: file.binary } : {}),
+        base64: store.readBlob(file.hash).toString('base64'),
+      });
+    }
+    const safeRecords = load.snapshot.records.filter((record) => sensitiveReason(record.sourcePath) === null);
     versions.push({
       version: version.version,
       sourceDigest: version.sourceDigest,
       snapshotPath: version.snapshotPath,
       createdAt: version.createdAt,
       files,
-      excluded: load.snapshot.excluded,
-      records: load.snapshot.records.map((record) => record.raw),
+      excluded,
+      records: safeRecords.map((record) => record.raw),
       changes: version.changes,
     });
+    if (version.version === manifest.current.version) {
+      currentFilteredExcluded = excluded;
+      currentFilteredRecords = safeRecords.map((record) => record.raw);
+      currentFilteredTasks = safeRecords.filter((record) => record.kind === 'task').map(toConnectedTask);
+    }
     allChanges.push(...version.changes);
   }
 
-  const currentLoad = store.verifySnapshotVersion(current.connectionId, manifest.current);
   return {
     schema: CONNECT_EXPORT_SCHEMA,
     connectionId: current.connectionId,
@@ -55,9 +76,9 @@ export async function exportConnection(root: string, now: () => string): Promise
       snapshotPath: current.snapshotPath,
     },
     versions,
-    excluded: currentLoad.snapshot.excluded,
-    records: currentLoad.snapshot.records.map((record) => record.raw),
-    tasks: currentLoad.snapshot.records.filter((record) => record.kind === 'task').map(toConnectedTask),
+    excluded: currentFilteredExcluded,
+    records: currentFilteredRecords,
+    tasks: currentFilteredTasks,
     changes: allChanges,
     capabilities: [...CONNECT_CAPABILITIES],
     limitations: [

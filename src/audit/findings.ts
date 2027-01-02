@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { withFileLockSync } from '../core/lock.ts';
+import { assertNoSymlinkBelow, ensureSafeDirectoryBelow } from '../core/paths.ts';
 import type { AuditFinding, AuditScope } from './types.ts';
 import { sortFindings } from './util.ts';
 
@@ -42,7 +43,9 @@ export interface FindingStoreRead {
 }
 
 export function readFindingStore(root: string): FindingStoreRead {
-  const path = findingStorePath(root);
+  const resolvedRoot = resolve(root);
+  const path = findingStorePath(resolvedRoot);
+  assertNoSymlinkBelow(resolvedRoot, path);
   if (!existsSync(path)) return { findings: [], degraded: [], corrupt: false };
   try {
     const parsed = storeSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
@@ -54,14 +57,17 @@ export function readFindingStore(root: string): FindingStoreRead {
 }
 
 function writeFindingStore(root: string, findings: StoredFinding[], now: string): void {
-  const path = findingStorePath(root);
-  mkdirSync(dirname(path), { recursive: true });
+  const resolvedRoot = resolve(root);
+  const path = findingStorePath(resolvedRoot);
+  ensureSafeDirectoryBelow(resolvedRoot, dirname(path));
+  assertNoSymlinkBelow(resolvedRoot, path);
   const state: FindingStoreState = {
     schema: FINDINGS_SCHEMA,
     updatedAt: now,
     findings: [...findings].sort((a, b) => a.id.localeCompare(b.id)),
   };
   const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
+  assertNoSymlinkBelow(resolvedRoot, temporary);
   writeFileSync(temporary, JSON.stringify(state, null, 2) + '\n', 'utf8');
   renameSync(temporary, path);
 }

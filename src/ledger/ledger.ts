@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Hlc } from '../core/hlc.ts';
 import { canonicalJson, sha256Hex } from '../core/canonical.ts';
+import { assertNoSymlinkBelow } from '../core/paths.ts';
 import { aggregateTargetMatrix, matrixIdentityFor, recordedTargets } from '../gate/target-matrix.ts';
 import { recordedEvidenceSchema } from '../gate/recorded-evidence.ts';
 import type { SourceFingerprint } from '../core/fingerprint.ts';
@@ -539,6 +540,7 @@ export class Ledger {
   static async open(root: string, options: LedgerOpenOptions = {}): Promise<Ledger> {
     const ledger = new Ledger(root, options);
     try {
+      ledger.#assertSafeLedgerPaths();
       if (!await ledger.#tryOpenFromCheckpoint()) {
         await ledger.#withLocks(() => {
           ledger.#ensureViewsUnlocked();
@@ -553,7 +555,25 @@ export class Ledger {
     } catch (error) { ledger.close(); throw error; }
   }
 
+  #assertSafeLedgerPaths(): void {
+    for (const candidate of [
+      join(this.root, '.ano'),
+      this.ledgerDir,
+      this.cacheDir,
+      this.viewsPath,
+      `${this.viewsPath}-wal`,
+      `${this.viewsPath}-shm`,
+      this.checkpointPath,
+      this.#segmentPath,
+      this.#lockPath,
+      this.#viewsLock,
+    ]) {
+      assertNoSymlinkBelow(this.root, candidate);
+    }
+  }
+
   async #tryOpenFromCheckpoint(): Promise<boolean> {
+    this.#assertSafeLedgerPaths();
     if (!existsSync(this.viewsPath) || !existsSync(this.checkpointPath)) return false;
     const checkpoint = readVerifiedCheckpoint(this.checkpointPath);
     if (!checkpoint) return false;
@@ -741,6 +761,7 @@ export class Ledger {
     let snapshotChanges = 0;
     for (let attempt = 0; ; attempt += 1) {
       this.#assertOpen();
+      this.#assertSafeLedgerPaths();
       this.#checkpointFresh = false;
       let started = false;
       let changed = false;

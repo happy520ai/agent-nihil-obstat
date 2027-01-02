@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { mergeFindings, readFindingStore } from '../../src/audit/findings.ts';
+import { pmMcpAdapter, DEFAULT_SCAN_LIMITS } from '../../src/connect/adapter.ts';
+import { backupDir, backupProject, restoreProject, sensitiveReason, verifyBackup } from '../../src/connect/backup.ts';
+import { connectProject } from '../../src/connect/engine.ts';
+import { exportConnection } from '../../src/connect/export.ts';
+import { ConnectStore } from '../../src/connect/store.ts';
+import { withFileLock, withFileLockSync } from '../../src/core/lock.ts';
+import { Ledger } from '../../src/ledger/ledger.ts';
+import { GraphStore } from '../../src/structure/store.ts';
+import { onCleanup } from '../helpers/cleanup.ts';
+
+function tempRoot(t: TestContext, prefix = 'ano-sec-hardening-'): string {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  onCleanup(t, () => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  return root;
+}
+
+function sha256(bytes: Buffer | string): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function makeDirLink(target: string, linkPath: string): boolean {
+  try {
+    symlinkSync(target, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('T6-G1: connect backupProject, verifyBackup, and restoreProject reject ID traversal, manifest entry.path escape, and symlinks', async (t) => {
+  const container = tempRoot(t, 'ano-t6-g1-');
+  const root = join(container, 'project');
+  mkdirSync(join(root, '.pm'), { recursive: true });
+  writeFileSync(join(root, '.pm', 'project.json'), '{"name":"safe"}\n');
+
+  // 1. Backup ID path traversal must be refused before creating any directory outside .ano/backup.
+  await assert.rejects(backupProject(root, '../escape-backup'), /invalid|traversal|escape|backup id/iu);
+  assert.equal(existsSync(join(root, '.ano', 'escape-backup')), false, 'must not create directory outside .ano/backup');
+
+  const badVerifyId = await verifyBackup(root, '../escape-backup');
+  assert.equal(badVerifyId.ok, false);
+  await assert.rejects(restoreProject(root, '../escape-backup'), /refusing|invalid|traversal|backup/iu);
+
+  // 2. Tampered manifest with path traversal entry (`../../pwned.txt`) MUST fail verifyBackup and NEVER write outside projectRoot!
+  const good = await backupProject(root, 'valid-backup-1');
+  const bDir = join(backupDir(root), good.id);
+  const evilPayload = Buffer.from('PWNED OUTSIDE PROJECT\n', 'utf8');
+  const evilHash = sha256(evilPayload);
+  // Place payload at the traversed source path inside backupDir so pre-fix verifyBackup would actually PASS!
+  const traversedInBackup = join(bDir, '.pm', '..', '..', 'pwned.txt');
+  writeFileSync(traversedInBackup, evilPayload);
+  const manifestPath = join(bDir, 'manifest.json');
+  const evilManifest = {
+    ...good,
+    pm: [{ path: '../../pwned.txt', sha256: evilHash, bytes: evilPayload.length }],
+  };
+  writeFileSync(manifestPath, `${JSON.stringify(evilManifest, null, 2)}\n`);
+
+  const verifyEvil = await verifyBackup(root, good.id);
+  assert.equal(verifyEvil.ok, false, 'verifyBackup MUST reject manifest entry.path traversal');
+  await assert.rejects(restoreProject(root, good.id), /refusing|traversal|relative|escape/iu);
+  assert.equal(existsSync(join(container, 'pwned.txt')), false, 'restoreProject MUST NEVER write outside projectRoot');
+
+  // 3. Symlink inside .pm must be refused during backupProject (never following outside data).
+  const outsideSecret = join(container, 'outside-dir');
+  mkdirSync(outsideSecret, { recursive: true });
+  writeFileSync(join(outsideSecret, 'data.txt'), 'outside\n');
+  const symRoot = join(container, 'sym-project');
+  mkdirSync(join(symRoot, '.pm'), { recursive: true });
+  if (makeDirLink(outsideSecret, join(symRoot, '.pm', 'linked'))) {
+    await assert.rejects(backupProject(symRoot, 'sym-backup-1'), /symlink|link|junction/iu);
+  }
+
+  // 4. Symlink planted inside restore destination `.pm/` must be refused before restoreProject writes outside!
+  const restoreSymRoot = join(container, 'restore-sym-project');
+  mkdirSync(join(restoreSymRoot, '.pm', 'sub'), { recursive: true });
+  writeFileSync(join(restoreSymRoot, '.pm', 'sub', 'item.json'), '{"ok":true}\n');
+  const restoreGood = await backupProject(restoreSymRoot, 'restore-sym-good');
+  rmSync(join(restoreSymRoot, '.pm', 'sub'), { recursive: true, force: true });
+  const outsideRestoreTarget = join(container, 'outside-restore');
+  mkdirSync(outsideRestoreTarget, { recursive: true });
+  if (makeDirLink(outsideRestoreTarget, join(restoreSymRoot, '.pm', 'sub'))) {
+    await assert.rejects(restoreProject(restoreSymRoot, restoreGood.id), /symlink|link|junction/iu);
+    assert.deepEqual(readdirSync(outsideRestoreTarget), [], 'restoreProject MUST NOT write through symlinked target subdir');
+  }
+});
+
+test('T6-G2: Ledger, lock, GraphStore, and audit findings refuse .ano and subpath symlinks/junctions before writing outside project', async (t) => {
+  const container = tempRoot(t, 'ano-t6-g2-');
+  const outside = join(container, 'outside-target');
+  mkdirSync(outside, { recursive: true });
+
+  // Case A: `.ano` itself is a symlink/junction pointing outside the project!
+  const rootA = join(container, 'proj-ano-link');
+  mkdirSync(rootA, { recursive: true });
+  const linkedAno = makeDirLink(outside, join(rootA, '.ano'));
+  assert.equal(linkedAno, true, 'directory junction/symlink must be creatable in temp test root');
+
+  await assert.rejects(Ledger.open(rootA, { sessionId: 't6' }), /symlink|link|junction/iu);
+  await assert.rejects(
+    withFileLock(join(rootA, '.ano', 'cache', '.views.lock'), async () => 'bad', { timeoutMs: 200 }),
+    /symlink|link|junction/iu,
+  );
+  assert.throws(
+    () => withFileLockSync(join(rootA, '.ano', 'cache', '.sync.lock'), () => 'bad', { timeoutMs: 200 }),
+    /symlink|link|junction/iu,
+  );
+  await assert.rejects(GraphStore.open(rootA), /symlink|link|junction/iu);
+  assert.throws(() => readFindingStore(rootA), /symlink|link|junction/iu);
+  assert.throws(
+    () => mergeFindings(rootA, [], { scope: 'security', now: '2027-01-02T00:00:00.000Z', autoResolve: false, persist: true }),
+    /symlink|link|junction/iu,
+  );
+  assert.deepEqual(readdirSync(outside), [], 'NO file or directory may be created inside outside symlink target');
+
+  // Case B: Sub-directories `.ano/ledger`, `.ano/cache`, `.ano/audit` are symlinks/junctions!
+  for (const sub of ['ledger', 'cache', 'audit'] as const) {
+    const subOut = join(container, `outside-${sub}`);
+    mkdirSync(subOut, { recursive: true });
+    const rootSub = join(container, `proj-${sub}-link`);
+    mkdirSync(join(rootSub, '.ano'), { recursive: true });
+    assert.equal(makeDirLink(subOut, join(rootSub, '.ano', sub)), true);
+    if (sub === 'ledger') {
+      await assert.rejects(Ledger.open(rootSub, { sessionId: 'sub-ledger' }), /symlink|link|junction/iu);
+    } else if (sub === 'cache') {
+      await assert.rejects(Ledger.open(rootSub, { sessionId: 'sub-cache' }), /symlink|link|junction/iu);
+      await assert.rejects(GraphStore.open(rootSub), /symlink|link|junction/iu);
+      await assert.rejects(withFileLock(join(rootSub, '.ano', 'cache', '.views.lock'), async () => 'bad'), /symlink|link|junction/iu);
+    } else {
+      assert.throws(
+        () => mergeFindings(rootSub, [], { scope: 'security', now: '2027-01-02T00:00:00.000Z', autoResolve: false, persist: true }),
+        /symlink|link|junction/iu,
+      );
+    }
+    assert.deepEqual(readdirSync(subOut), [], `NO writes allowed through symlinked .ano/${sub}`);
+  }
+});
+
+test('T7-G1 & T7-G2: sensitive files with extensions (tokens.json, secrets.yaml, api-token.txt, .npmrc, .netrc) are excluded from backup, adapter scan, and exportConnection', async (t) => {
+  const root = tempRoot(t, 'ano-t7-sensitive-');
+  const pmDir = join(root, '.pm');
+  mkdirSync(pmDir, { recursive: true });
+
+  writeFileSync(join(pmDir, 'project.json'), '{"name":"t7-proj","version":"1.0.0"}\n');
+  writeFileSync(join(pmDir, 'tasks.json'), '{"tasks":[{"id":"T-1","title":"Safe task","status":"todo"}]}\n');
+  writeFileSync(join(pmDir, 'tokenizer.md'), '# Not a secret token file\n');
+
+  const sensitiveFixtures: Array<[string, string]> = [
+    ['tokens.json', '{"token":"SUPER_SECRET_TOKEN_VALUE_1"}'],
+    ['secrets.yaml', 'db_password: SUPER_SECRET_PASSWORD_2\n'],
+    ['api-token.txt', 'SUPER_SECRET_API_TOKEN_3\n'],
+    ['.npmrc', '//registry.npmjs.org/:_authToken=SUPER_SECRET_NPM_4\n'],
+    ['.netrc', 'machine api.example.com login u password SUPER_SECRET_NETRC_5\n'],
+    ['.env.local', 'API_KEY=SUPER_SECRET_ENV_6\n'],
+  ];
+  for (const [name, content] of sensitiveFixtures) {
+    assert.notEqual(sensitiveReason(name), null, `sensitiveReason must classify ${name} as sensitive`);
+    writeFileSync(join(pmDir, name), content);
+  }
+  assert.equal(sensitiveReason('project.json'), null);
+  assert.equal(sensitiveReason('tasks.json'), null);
+  assert.equal(sensitiveReason('tokenizer.md'), null, 'word-boundary matching must not false-positive on tokenizer.md');
+
+  // 1. T7-G1: backupProject must exclude ALL 6 sensitive files, record them in skippedSensitive, and use 0o700 on POSIX!
+  const manifest = await backupProject(root, 't7-backup');
+  const backedUpPaths = new Set(manifest.pm.map((entry) => entry.path));
+  const skippedPaths = new Set(manifest.skippedSensitive.map((entry) => entry.path));
+  assert.equal(backedUpPaths.has('project.json'), true);
+  assert.equal(backedUpPaths.has('tasks.json'), true);
+  for (const [name] of sensitiveFixtures) {
+    assert.equal(backedUpPaths.has(name), false, `${name} MUST NOT be included in backup manifest`);
+    assert.equal(skippedPaths.has(name), true, `${name} MUST be recorded in skippedSensitive`);
+    assert.equal(existsSync(join(backupDir(root), manifest.id, '.pm', name)), false, `${name} MUST NOT exist in backup dir`);
+  }
+  if (process.platform !== 'win32') {
+    const mode = statSync(join(backupDir(root), manifest.id)).mode & 0o777;
+    assert.equal(mode, 0o700, `backup dir permissions must be 0o700 on POSIX, got 0o${mode.toString(8)}`);
+  }
+
+  // 2. T7-G2 (adapter scan): pmMcpAdapter.scan must exclude ALL 6 sensitive files!
+  const scanned = await pmMcpAdapter.scan(root, DEFAULT_SCAN_LIMITS);
+  const scannedPaths = new Set(scanned.files.map((f) => f.path));
+  const excludedPaths = new Set(scanned.excluded.map((e) => e.path));
+  assert.equal(scannedPaths.has('project.json'), true);
+  for (const [name] of sensitiveFixtures) {
+    assert.equal(scannedPaths.has(name), false, `${name} MUST NOT be included in Connect adapter scan`);
+    assert.equal(excludedPaths.has(name), true, `${name} MUST be recorded in excluded list`);
+  }
+
+  // 3. T7-G2 (exportConnection): exported bundle must contain ZERO sensitive files or secret values!
+  await connectProject(root);
+  const exported = await exportConnection(root, () => '2027-01-02T00:01:00.000Z');
+  const exportJson = JSON.stringify(exported);
+  for (const [name, content] of sensitiveFixtures) {
+    assert.equal(
+      exported.versions.some((v) => v.files.some((f) => f.path === name)),
+      false,
+      `${name} MUST NOT appear in exportConnection files`,
+    );
+    assert.equal(exportJson.includes(Buffer.from(content).toString('base64')), false, `${name} base64 MUST NOT leak in exportConnection`);
+  }
+
+  // 4. T7-G2 defense-in-depth: even if a legacy pre-fix Connect snapshot ALREADY
+  //    stored a sensitive file blob in `.ano/connect/`, exportConnection MUST strip it!
+  const legacyRoot = tempRoot(t, 'ano-t7-legacy-export-');
+  mkdirSync(join(legacyRoot, '.pm'), { recursive: true });
+  writeFileSync(join(legacyRoot, '.pm', 'project.json'), '{"name":"legacy-proj"}\n');
+  await connectProject(legacyRoot);
+  const store = new ConnectStore(legacyRoot);
+  const cur = store.readCurrent()!;
+  const man = store.readManifest(cur.connectionId)!;
+  const ver = man.versions[0]!;
+  const snapFull = join(legacyRoot, ...ver.snapshotPath.split('/'));
+  const snap = JSON.parse(readFileSync(snapFull, 'utf8')) as {
+    files: Array<{ path: string; hash: string; bytes: number; mediaType: string; binary: boolean }>;
+    [k: string]: unknown;
+  };
+  const leakedBuf = Buffer.from('{"token":"LEGACY_STORED_SECRET"}', 'utf8');
+  const leakedHash = sha256(leakedBuf);
+  const blobFile = store.blobPath(leakedHash);
+  mkdirSync(join(blobFile, '..'), { recursive: true });
+  writeFileSync(blobFile, leakedBuf);
+  snap.files.push({ path: 'tokens.json', hash: leakedHash, bytes: leakedBuf.length, mediaType: 'application/json', binary: false });
+  const rewrittenSnap = Buffer.from(`${JSON.stringify(snap, null, 2)}\n`, 'utf8');
+  writeFileSync(snapFull, rewrittenSnap);
+  ver.snapshotHash = sha256(rewrittenSnap);
+  man.current.snapshotHash = ver.snapshotHash;
+  cur.snapshotHash = ver.snapshotHash;
+  store.writeManifest(man);
+  store.writeCurrent(cur);
+
+  const legacyExported = await exportConnection(legacyRoot, () => '2027-01-02T00:02:00.000Z');
+  assert.equal(legacyExported.versions[0]!.files.some((f) => f.path === 'tokens.json'), false, 'legacy stored tokens.json must be stripped on export');
+  assert.equal(legacyExported.excluded.some((e) => e.path === 'tokens.json' && e.reason === 'sensitive-file'), true);
+  assert.equal(JSON.stringify(legacyExported).includes(leakedBuf.toString('base64')), false);
+});

@@ -1,5 +1,6 @@
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { sensitiveReason } from './backup.ts';
 import { canonicalJson, sha256Hex, slugify } from './canonical.ts';
 import { ConnectLimitError, ConnectSourceError } from './errors.ts';
 import { assertRealDirectory, resolveRoot } from './paths.ts';
@@ -137,6 +138,11 @@ function listEntries(
     if (DERIVED_CACHE_PATHS.has(rel)) {
       // Derived cache: inventory only, never read, never hashed, never part of the digest.
       excluded.push({ path: rel, reason: 'derived-cache', bytes: stats.size });
+      continue;
+    }
+    if (sensitiveReason(rel) !== null) {
+      // T7-G1/G2: sensitive credential/token/secret files are never read, hashed, stored, or exported.
+      excluded.push({ path: rel, reason: 'sensitive-file', bytes: stats.size });
       continue;
     }
     if (stats.size > limits.maxFileBytes) {
