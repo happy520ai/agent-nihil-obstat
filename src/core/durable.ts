@@ -89,17 +89,29 @@ export function resolveSyncRoot(directory: string, entryRoot: string | null, cre
 }
 
 /**
+ * Remember newly created ancestor directories right after `mkdirSync` so even a
+ * failure before directory syncing (such as regular-file `fsyncSync` EIO) does
+ * not lose track of them on same-process retries. Cross-process callers must
+ * still pass an explicit repeatable `entryRoot`, because a new process cannot
+ * tell from `mkdirSync` whether an existing directory's parent was synced.
+ */
+export function recordCreatedDirectory(directory: string, created: string | undefined): void {
+  if (created === undefined) return;
+  const resolvedDir = resolve(directory);
+  const createdParent = dirname(resolve(normalizeCreatedPath(created)));
+  const prior = pendingAncestorSync.get(resolvedDir);
+  pendingAncestorSync.set(resolvedDir, prior === undefined ? createdParent : highestAncestor(prior, createdParent));
+}
+
+/**
  * Sync directory entries for `directory`, remembering any parents created by
  * `mkdirSync(..., { recursive: true })` until a sync through them actually
- * succeeds (so a retry after EIO cannot forget newly created ancestors).
+ * succeeds (so a retry after file-fsync or dir-fsync EIO cannot forget newly
+ * created ancestors). Cross-process callers must pass an explicit `entryRoot`.
  */
 export function syncDirectoryEntries(directory: string, entryRoot: string | null, created: string | undefined): void {
   const resolvedDir = resolve(directory);
-  if (created !== undefined) {
-    const createdParent = dirname(resolve(normalizeCreatedPath(created)));
-    const prior = pendingAncestorSync.get(resolvedDir);
-    pendingAncestorSync.set(resolvedDir, prior === undefined ? createdParent : highestAncestor(prior, createdParent));
-  }
+  recordCreatedDirectory(directory, created);
   const pending = pendingAncestorSync.get(resolvedDir);
   let targetRoot = resolveSyncRoot(directory, entryRoot, created);
   if (pending !== undefined) {

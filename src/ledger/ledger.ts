@@ -18,7 +18,7 @@ import { resolveOwnedFiles } from '../core/owned-files.ts';
 import { hashEvent, lastHash, ledgerEventSchema, type LedgerEvent } from './event.ts';
 import { isMemoryEventKind, ledgerPayloadIssues, type MemoryEventKind } from './payloads.ts';
 import { encodeBatch, encodeEvents } from './segment.ts';
-import { appendAtomically, findSessionSegment, sanitizeSessionId, segmentFileName, syncLedgerFiles, truncateSegmentFile } from './append.ts';
+import { appendAtomically, findSessionSegment, listSegmentFiles, sanitizeSessionId, segmentFileName, syncLedgerFiles, truncateSegmentFile } from './append.ts';
 import { replayLedger, replaySnapshotMatches, prepareReplaySnapshot, type ReplayResult, type ReplaySnapshot } from './replay.ts';
 import {
   ARCHIVE_DIR_NAME,
@@ -705,7 +705,7 @@ export class Ledger {
   }> {
     this.#assertOpen();
     return this.#withLocks(() => {
-      const archived = archiveColdSegments(this.ledgerDir, segmentNames, { ownSegment: this.#segmentName });
+      const archived = archiveColdSegments(this.ledgerDir, segmentNames, { ownSegment: this.#segmentName, root: this.root });
       replayCache = undefined;
       const refreshed = prepareReplaySnapshot(this.ledgerDir);
       const preparedViews = prepareViewSync(refreshed.replay.entries);
@@ -902,15 +902,36 @@ export class Ledger {
     return this.#lastObservationCaptureStatus;
   }
 
+  #rotateSegmentUnlocked(liveNames: ReadonlySet<string>, archivedNames: ReadonlySet<string>): void {
+    let candidateNow = this.#now();
+    let candidate = segmentFileName(candidateNow, this.sessionId);
+    while (liveNames.has(candidate) || archivedNames.has(candidate)) {
+      candidateNow += 1;
+      candidate = segmentFileName(candidateNow, this.sessionId);
+    }
+    this.#segmentName = candidate;
+    this.#segmentPath = join(this.ledgerDir, candidate);
+    this.#durableSegmentPath = undefined;
+  }
+
   #installSnapshotUnlocked(snapshot: ReplaySnapshot): void {
+    const archivedNames = new Set(listArchivedSegmentNames(this.ledgerDir));
+    const liveNames = new Set(listSegmentFiles(this.ledgerDir));
     const existing = findSessionSegment(this.ledgerDir, this.sessionId);
-    if (existing) {
+    if (existing && !archivedNames.has(existing)) {
       this.#segmentName = existing;
       this.#segmentPath = join(this.ledgerDir, existing);
+    } else if (archivedNames.has(this.#segmentName)) {
+      // Another instance archived our previous segment. Rotate to a fresh live
+      // segment name with a new header and directory sync instead of recreating
+      // the archived filename.
+      this.#rotateSegmentUnlocked(liveNames, archivedNames);
     }
     this.#replay = snapshot.replay;
     this.#fileHashes = snapshot.fileHashes;
-    const own = this.#replay.segments.find((segment) => segment.name === this.#segmentName);
+    const own = archivedNames.has(this.#segmentName)
+      ? undefined
+      : this.#replay.segments.find((segment) => segment.name === this.#segmentName);
     if (own?.ignoredTail) {
       // Only the owning session can repair its tail, and only after byte validation.
       truncateSegmentFile(this.#segmentPath, own.committedBytes);

@@ -5,10 +5,10 @@ import { join, relative, sep } from 'node:path';
 interface Entry { readonly directory: boolean; readonly id: string }
 type Listing = Map<string, Entry>;
 
-export interface DirectorySyncFaultOptions {
-  /** Match only a specific root-relative POSIX directory path (e.g. '.ano' or '.ano/ledger/archive'). */
+export interface SyncFaultOptions {
+  /** Match only a specific root-relative POSIX path (e.g. '.ano' or '.ano/ledger/archive'). */
   readonly path?: string;
-  /** Match only the Nth directory fsync attempt (1-based) matching `path` (if provided). */
+  /** Match only the Nth matching fsync attempt (1-based). */
   readonly onCall?: number;
 }
 
@@ -20,11 +20,15 @@ export interface PowerLossModel {
    */
   crash(): string[];
   /** Throw from a directory fsync to inject an I/O failure; undefined restores success. */
-  failDirectorySync(error: Error | undefined, options?: DirectorySyncFaultOptions): void;
+  failDirectorySync(error: Error | undefined, options?: SyncFaultOptions): void;
+  /** Throw from a regular-file fsync to inject an I/O failure; undefined restores success. */
+  failFileSync(error: Error | undefined, options?: SyncFaultOptions): void;
   /** Observe renames inside the modeled root (useful for mid-operation crash snapshots). */
   onAfterRename(callback: ((oldPath: string, newPath: string) => void) | undefined): void;
   /** Observe unlinks inside the modeled root (useful for mid-operation crash snapshots). */
   onAfterUnlink(callback: ((targetPath: string) => void) | undefined): void;
+  /** Observe directory fsync completions inside the modeled root. */
+  onAfterDirectorySync(callback: ((relPath: string) => void) | undefined): void;
   /** Directories fsynced so far, relative to the root, in order. */
   directorySyncs(): string[];
   /** Restore the real file functions and platform. */
@@ -55,9 +59,11 @@ export function modelPowerLoss(root: string, scratch: string): PowerLossModel {
   const contents = new Map<string, Buffer>();
   const open = new Map<number, string>();
   const syncs: string[] = [];
-  let failure: { error: Error; options: DirectorySyncFaultOptions; matchedCalls: number } | undefined;
+  let dirFailure: { error: Error; options: SyncFaultOptions; matchedCalls: number } | undefined;
+  let fileFailure: { error: Error; options: SyncFaultOptions; matchedCalls: number } | undefined;
   let afterRename: ((oldPath: string, newPath: string) => void) | undefined;
   let afterUnlink: ((targetPath: string) => void) | undefined;
+  let afterDirSync: ((relPath: string) => void) | undefined;
   let states = 0;
 
   const insideRoot = (target: string): boolean => target === root || target.startsWith(root + sep);
@@ -97,6 +103,18 @@ export function modelPowerLoss(root: string, scratch: string): PowerLossModel {
     return same(current, listings.get(directory) ?? new Map()) ? nested : [directory, ...nested];
   };
 
+  const maybeThrow = (
+    fault: { error: Error; options: SyncFaultOptions; matchedCalls: number } | undefined,
+    rel: string,
+  ): void => {
+    if (fault === undefined) return;
+    if (fault.options.path !== undefined && fault.options.path !== rel) return;
+    fault.matchedCalls += 1;
+    if (fault.options.onCall === undefined || fault.matchedCalls === fault.options.onCall) {
+      throw fault.error;
+    }
+  };
+
   assumeDurable(root);
   Object.assign(fs, {
     openSync: (path: fs.PathLike, ...rest: [fs.OpenMode?, fs.Mode?]) => {
@@ -118,25 +136,24 @@ export function modelPowerLoss(root: string, scratch: string): PowerLossModel {
     fsyncSync: (fd: number) => {
       const path = open.get(fd);
       const stat = fs.fstatSync(fd, { bigint: true });
+      const tracked = path !== undefined && insideRoot(path);
+      const rel = tracked ? relPosix(path) : '';
+      // Check injected faults BEFORE real.fsyncSync so a filesystem that returns
+      // EINVAL/ENOTSUP on directory fsync can never mask an injected EIO.
+      if (tracked) {
+        if (stat.isDirectory()) maybeThrow(dirFailure, rel);
+        else maybeThrow(fileFailure, rel);
+      }
       // A Windows host can flush neither directories nor read-only descriptors.
       if (platform.value !== 'win32') real.fsyncSync(fd);
-      if (path === undefined || !insideRoot(path)) return;
+      if (!tracked) return;
       if (!stat.isDirectory()) {
         contents.set(`${stat.dev}:${stat.ino}`, fs.readFileSync(path));
         return;
       }
-      const rel = relPosix(path);
-      if (failure !== undefined) {
-        const pathMatches = failure.options.path === undefined || failure.options.path === rel;
-        if (pathMatches) {
-          failure.matchedCalls += 1;
-          if (failure.options.onCall === undefined || failure.matchedCalls === failure.options.onCall) {
-            throw failure.error;
-          }
-        }
-      }
       listings.set(path, list(path));
       syncs.push(rel);
+      if (afterDirSync) afterDirSync(rel);
     },
   });
   syncBuiltinESMExports();
@@ -155,10 +172,14 @@ export function modelPowerLoss(root: string, scratch: string): PowerLossModel {
       });
     },
     failDirectorySync(error, options = {}) {
-      failure = error === undefined ? undefined : { error, options, matchedCalls: 0 };
+      dirFailure = error === undefined ? undefined : { error, options, matchedCalls: 0 };
+    },
+    failFileSync(error, options = {}) {
+      fileFailure = error === undefined ? undefined : { error, options, matchedCalls: 0 };
     },
     onAfterRename(callback) { afterRename = callback; },
     onAfterUnlink(callback) { afterUnlink = callback; },
+    onAfterDirectorySync(callback) { afterDirSync = callback; },
     directorySyncs: () => [...syncs],
     stop() {
       Object.assign(fs, real);
