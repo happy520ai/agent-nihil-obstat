@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
@@ -78,26 +78,34 @@ interface ShellStepOutcome {
   readonly error?: string;
 }
 
-function runShellStep(command: string, env: Record<string, string>, timeoutMs: number): ShellStepOutcome {
-  const shell = process.platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : '/bin/sh';
-  const args = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-lc', command];
-  try {
-    const stdout = execFileSync(shell, args, {
-      encoding: 'utf8',
+async function runShellStep(command: string, env: Record<string, string>, timeoutMs: number): Promise<ShellStepOutcome> {
+  return new Promise<ShellStepOutcome>((resolveStep) => {
+    const child = spawn(command, {
+      shell: true,
       env: { ...process.env, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: timeoutMs,
+      windowsHide: true,
     });
-    return { exitCode: 0, stdout, stderr: '' };
-  } catch (error) {
-    const err = error as { status?: number | null; stdout?: Buffer | string; stderr?: Buffer | string; message?: string };
-    return {
-      exitCode: typeof err.status === 'number' ? err.status : 1,
-      stdout: typeof err.stdout === 'string' ? err.stdout : Buffer.isBuffer(err.stdout) ? err.stdout.toString('utf8') : '',
-      stderr: typeof err.stderr === 'string' ? err.stderr : Buffer.isBuffer(err.stderr) ? err.stderr.toString('utf8') : '',
-      error: err.message ?? String(error),
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (outcome: ShellStepOutcome): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveStep(outcome);
     };
-  }
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* best effort */ }
+      finish({ exitCode: 1, stdout, stderr, error: `step timed out after ${timeoutMs}ms` });
+    }, timeoutMs);
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => { if (stdout.length < 65_536) stdout += chunk; });
+    child.stderr.on('data', (chunk: string) => { if (stderr.length < 65_536) stderr += chunk; });
+    child.once('error', (error) => finish({ exitCode: 1, stdout, stderr, error: error.message }));
+    child.once('close', (code) => finish({ exitCode: typeof code === 'number' ? code : 1, stdout, stderr }));
+  });
 }
 
 export async function runHostCoordinator(config: HostConfig): Promise<{ ok: boolean; failures: readonly { round: number; reason: string }[]; confirmedWrites: number; lostConfirmedWrites: number }> {
@@ -147,6 +155,8 @@ export async function runHostCoordinator(config: HostConfig): Promise<{ ok: bool
     server.once('error', rejectListen);
     server.listen(config.listenPort, config.listenHost, () => resolveListen());
   });
+  const boundAddress = server.address();
+  const actualPort = typeof boundAddress === 'object' && boundAddress !== null ? boundAddress.port : config.listenPort;
 
   const failures: Array<{ round: number; reason: string; verifyReport?: PowerCutVerifyReport }> = [];
   const started = Date.now();
@@ -172,11 +182,11 @@ export async function runHostCoordinator(config: HostConfig): Promise<{ ok: bool
 
       const baseEnv: Record<string, string> = {
         ANO_POWERCUT_ROUND: String(round),
-        ANO_POWERCUT_ACK_URL: `http://${config.listenHost}:${config.listenPort}/ack`,
+        ANO_POWERCUT_ACK_URL: `http://${config.listenHost}:${actualPort}/ack`,
         ANO_POWERCUT_ACK_LOG: resolvedAckLog,
         ANO_POWERCUT_VERIFY_OUT: verifyOutPath,
       };
-      const startRes = runShellStep(config.startGuestWriteCmd, baseEnv, config.stepTimeoutMs);
+      const startRes = await runShellStep(config.startGuestWriteCmd, baseEnv, config.stepTimeoutMs);
       if (startRes.exitCode !== 0) {
         failures.push({ round, reason: `start-guest-write-cmd failed (exit=${startRes.exitCode}): ${startRes.stderr || startRes.error || 'unknown'}` });
         break;
@@ -185,13 +195,13 @@ export async function runHostCoordinator(config: HostConfig): Promise<{ ok: bool
       const gotAcks = await reachedTarget;
       if (!gotAcks) {
         // Still attempt power-cut so the VM is not left running unattended.
-        runShellStep(config.powerCutCmd, baseEnv, config.stepTimeoutMs);
+        await runShellStep(config.powerCutCmd, baseEnv, config.stepTimeoutMs);
         failures.push({ round, reason: `Timed out after ${config.waitAckTimeoutMs}ms waiting for ${targetAcks} guest ACK(s) (received ${roundAcks})` });
         break;
       }
 
       if (jitterMs > 0) await new Promise((resolveDelay) => setTimeout(resolveDelay, jitterMs));
-      const cutRes = runShellStep(config.powerCutCmd, baseEnv, config.stepTimeoutMs);
+      const cutRes = await runShellStep(config.powerCutCmd, baseEnv, config.stepTimeoutMs);
       if (cutRes.exitCode !== 0) {
         failures.push({ round, reason: `power-cut-cmd failed (exit=${cutRes.exitCode}): ${cutRes.stderr || cutRes.error || 'unknown'}` });
         break;
@@ -204,7 +214,7 @@ export async function runHostCoordinator(config: HostConfig): Promise<{ ok: bool
         ANO_POWERCUT_EXPECTED_COUNT: String(totalConfirmed),
         ANO_POWERCUT_ACK_SHA256: expectedAckSha256,
       };
-      const verifyStep = runShellStep(config.bootAndVerifyCmd, verifyEnv, config.stepTimeoutMs);
+      const verifyStep = await runShellStep(config.bootAndVerifyCmd, verifyEnv, config.stepTimeoutMs);
 
       // Parse guest verification JSON strictly from the dedicated verifyOutPath file (I3),
       // completely isolated from hypervisor/SSH stdout noise.
@@ -226,24 +236,36 @@ export async function runHostCoordinator(config: HostConfig): Promise<{ ok: bool
         break;
       }
 
-      if (
-        report.round !== round
-        || report.confirmedExpected !== totalConfirmed
-        || (report.ackFileSha256 !== undefined && report.ackFileSha256 !== expectedAckSha256)
-      ) {
-        failures.push({
-          round,
-          reason: `Guest verify report binding mismatch (round=${report.round}/${round}, expectedCount=${report.confirmedExpected}/${totalConfirmed}, sha=${report.ackFileSha256}/${expectedAckSha256})`,
-          verifyReport: report,
-        });
-        break;
+      const missingOrBadFields: string[] = [];
+      if (report.schema !== 'ano.power-cut-verify.v1') missingOrBadFields.push(`schema=${String(report.schema)}`);
+      if (typeof report.ok !== 'boolean') missingOrBadFields.push('ok missing');
+      if (report.round !== round) missingOrBadFields.push(`round=${String(report.round)}/${round}`);
+      if (typeof report.ackFileSha256 !== 'string' || report.ackFileSha256 !== expectedAckSha256) {
+        missingOrBadFields.push(`ackFileSha256=${String(report.ackFileSha256)}/${expectedAckSha256}`);
+      }
+      if (typeof report.confirmedExpected !== 'number' || report.confirmedExpected !== totalConfirmed) {
+        missingOrBadFields.push(`confirmedExpected=${String(report.confirmedExpected)}/${totalConfirmed}`);
+      }
+      if (typeof report.confirmedFound !== 'number' || report.confirmedFound !== totalConfirmed) {
+        missingOrBadFields.push(`confirmedFound=${String(report.confirmedFound)}/${totalConfirmed}`);
+      }
+      if (typeof report.confirmedLost !== 'number' || report.confirmedLost !== 0) {
+        missingOrBadFields.push(`confirmedLost=${String(report.confirmedLost)}/0`);
+      }
+      if (report.continueWriteOk !== true) {
+        missingOrBadFields.push(`continueWriteOk=${String(report.continueWriteOk)}/true`);
       }
 
-      if (!report.ok || report.confirmedLost > 0 || verifyStep.exitCode !== 0) {
+      if (typeof report.confirmedLost === 'number' && report.confirmedLost > 0) {
         totalLost += report.confirmedLost;
+      }
+
+      if (missingOrBadFields.length > 0 || report.ok !== true || verifyStep.exitCode !== 0) {
         failures.push({
           round,
-          reason: report.reason ?? `verify failed (exit=${verifyStep.exitCode}, lost=${report.confirmedLost})`,
+          reason: missingOrBadFields.length > 0
+            ? `Guest verify report failed strict verdict (${missingOrBadFields.join(', ')}; exit=${verifyStep.exitCode})${report.reason ? `: ${report.reason}` : ''}`
+            : (report.reason ?? `verify failed (exit=${verifyStep.exitCode})`),
           verifyReport: report,
         });
         break;

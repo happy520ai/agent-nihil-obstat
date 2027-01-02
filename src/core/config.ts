@@ -407,7 +407,7 @@ export async function writeDefaultConfig(
  * Explicitly assign a `project_id` in `.ano/config.toml` (opt-in; legacy
  * projects are never auto-rewritten unless this is called explicitly).
  *
- * - Shares `.ano/cache/.config.lock`, strict `ENOENT`-only read semantics, and
+ * - Shares `.ano/.config.lock`, strict `ENOENT`-only read semantics, and
  *   `writeFileAtomically` + `syncDirectories` with `writeDefaultConfig` (B1/I1).
  * - Refuses symlinked `.ano` or `.ano/config.toml`.
  * - Rejects configs containing an invalid (`PROJECT_IDENTITY_INVALID`) or

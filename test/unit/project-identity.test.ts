@@ -375,6 +375,76 @@ test('I3/I4: VM power-cut guest verifier binds ACK digest/count and host coordin
     const persisted = JSON.parse(readFileSync(outPath, 'utf8')) as { ok: boolean; failures: unknown[] };
     assert.equal(persisted.ok, false);
     assert.equal(persisted.failures.length, 1);
+
+    // 5. Host-level strict verdict negative tests:
+    //    (a) missing ackFileSha256 even when report.ok=true & exit=0 -> MUST fail!
+    //    (b) confirmedFound < totalConfirmed even when report.ok=true & exit=0 -> MUST fail!
+    //    (c) guest exits with code 1 and confirmedLost=1 -> host catches exit 1, records lost=1, persists report!
+    const sendAcksHelper = join(hostDir, 'send-acks.mjs');
+    writeFileSync(sendAcksHelper, `
+      const url = process.env.ANO_POWERCUT_ACK_URL;
+      const round = Number(process.env.ANO_POWERCUT_ROUND);
+      for (let seq = 1; seq <= 5; seq += 1) {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            round, seq, kind: 'task.created', key: 'PC-' + seq,
+            eventId: '01KF000000000000000000000' + seq, idemKey: 'pc:' + seq, payloadSha256: 'a'.repeat(64),
+          }),
+        });
+        if (!res.ok) break;
+      }
+    `);
+    const writeReportHelper = join(hostDir, 'write-report.mjs');
+    writeFileSync(writeReportHelper, `
+      import { writeFileSync } from 'node:fs';
+      const mode = process.argv[2];
+      const round = Number(process.env.ANO_POWERCUT_ROUND);
+      const expected = Number(process.env.ANO_POWERCUT_EXPECTED_COUNT);
+      const sha = process.env.ANO_POWERCUT_ACK_SHA256;
+      const out = process.env.ANO_POWERCUT_VERIFY_OUT;
+      const base = {
+        schema: 'ano.power-cut-verify.v1', ok: true, platform: process.platform, arch: process.arch,
+        node: process.version, round, root: '/tmp/vm', ackFileSha256: sha,
+        confirmedExpected: expected, confirmedFound: expected, confirmedLost: 0,
+        missingKeys: [], mismatchedKeys: [], continueWriteOk: true,
+      };
+      if (mode === 'missing-sha') delete base.ackFileSha256;
+      else if (mode === 'short-found') base.confirmedFound = Math.max(0, expected - 1);
+      else if (mode === 'exit-1-lost') { base.ok = false; base.confirmedFound = Math.max(0, expected - 1); base.confirmedLost = 1; base.missingKeys = ['PC-1']; }
+      writeFileSync(out, JSON.stringify(base));
+      if (mode === 'exit-1-lost') process.exit(1);
+    `);
+
+    const quoteArg = (val: string): string => `"${val}"`;
+    const nodeBin = quoteArg(process.execPath);
+    for (const [mode, expectedPattern, expectedLost] of [
+      ['missing-sha', /ackFileSha256=undefined/u, 0],
+      ['short-found', /confirmedFound=/u, 0],
+      ['exit-1-lost', /confirmedLost=1\/0/u, 1],
+    ] as const) {
+      const caseOut = join(hostDir, `summary-${mode}.json`);
+      const caseAck = join(hostDir, `acks-${mode}.jsonl`);
+      const res = await runHostCoordinator({
+        rounds: 1,
+        seed: 20270102,
+        listenHost: '127.0.0.1',
+        listenPort: 0,
+        ackLogPath: caseAck,
+        outPath: caseOut,
+        startGuestWriteCmd: `${nodeBin} ${quoteArg(sendAcksHelper)}`,
+        powerCutCmd: noopCmd,
+        bootAndVerifyCmd: `${nodeBin} ${quoteArg(writeReportHelper)} ${mode}`,
+        maxJitterMs: 0,
+        waitAckTimeoutMs: 5_000,
+        stepTimeoutMs: 10_000,
+      });
+      assert.equal(res.ok, false, `host verdict MUST fail for ${mode}`);
+      assert.equal(res.lostConfirmedWrites, expectedLost, `lost count mismatch for ${mode}`);
+      assert.match(res.failures[0]?.reason ?? '', expectedPattern);
+      assert.equal(existsSync(caseOut), true, `failure report MUST persist to --out for ${mode}`);
+    }
   } finally {
     process.exitCode = prevExitCode;
   }
