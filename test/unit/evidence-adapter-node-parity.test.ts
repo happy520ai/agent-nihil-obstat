@@ -233,6 +233,12 @@ test('Node-only argv validation keeps the captured refusal text', async (t) => {
     } catch (error) {
       actual = { error: (error as Error).message };
     }
+    // S6 T1-G2 hardening intentionally superseded these two pre-hardening
+    // parity cases because `--env-file` allows injecting `NODE_OPTIONS=--import=...`.
+    if (item.name === 'env-file-value-flag' || item.name === 'env-file-without-value') {
+      assert.match(actual.error ?? '', /must not preload/u, `${item.name} must be refused under T1-G2`);
+      continue;
+    }
     assert.deepEqual(actual, item.result, item.name);
   }
 

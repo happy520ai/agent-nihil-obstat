@@ -14,17 +14,15 @@
  */
 
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { promisify } from 'node:util';
 import {
   type HookDecision,
   type HookInput,
   type HookMode,
   type HookDegraded,
 } from './contract.ts';
-import { gitTouchedFiles, normalizeTouched } from '../core/git.ts';
+import { execReadOnlyGit, gitTouchedFiles, normalizeTouched } from '../core/git.ts';
 import { Ledger, type LedgerOpenOptions } from '../ledger/ledger.ts';
 import type { MemoryAnchor } from '../memory/anchor.ts';
 import type { MemoryNote, MemoryNoteKind } from '../memory/note.ts';
@@ -46,8 +44,6 @@ import {
   type HotRecoveryPack,
 } from '../memory/session-continuity.ts';
 import { MemoryStagingStore, type StagedProposal } from '../memory/staging-store.ts';
-
-const execFileAsync = promisify(execFile);
 
 /** 脏文件基线指纹条目（ADR-013 §4.2；实施规格 session.started 事件形状）。 */
 export interface DirtyBaselineEntry {
@@ -155,7 +151,7 @@ export interface SessionEngineContext {
 /** 读取 HEAD commit；非 Git 根抛错，由调用方降级为 NOT_GIT_ROOT。 */
 async function headCommit(root: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true });
+    const { stdout } = await execReadOnlyGit(root, ['rev-parse', 'HEAD']);
     const sha = stdout.trim();
     return /^[a-f0-9]{40}$/u.test(sha) ? sha : null;
   } catch {
@@ -165,7 +161,7 @@ async function headCommit(root: string): Promise<string | null> {
 
 /** 判断 root 是否是 Git 工作树（非 Git 根 → NOT_GIT_ROOT 降级）。 */
 export async function isGitWorkTree(root: string): Promise<boolean> {
-  const { status } = await execFileAsync('git', ['-C', root, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8', windowsHide: true })
+  const { status } = await execReadOnlyGit(root, ['rev-parse', '--is-inside-work-tree'])
     .then((result) => ({ status: result.stdout.trim() === 'true' }))
     .catch(() => ({ status: false }));
   return status;
