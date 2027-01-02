@@ -10,18 +10,24 @@ export class HttpTransportConfigError extends Error {
   }
 }
 
-/** Constant-time Bearer token check (hashed to fixed 32-byte digests first). */
+/**
+ * Constant-time Bearer token check (hashed to fixed 32-byte digests first).
+ * Rejects leading/trailing whitespace, missing/empty tokens, and any embedded
+ * whitespace or control characters in linear time without regex backtracking.
+ */
 export function verifyBearerToken(headerValue: string | undefined, expectedToken: string): boolean {
   if (typeof headerValue !== 'string' || !expectedToken) return false;
-  const trimmed = headerValue.trim();
-  if (trimmed.length < 8 || trimmed.slice(0, 6).toLowerCase() !== 'bearer') return false;
+  if (headerValue.length < 8 || headerValue.slice(0, 6).toLowerCase() !== 'bearer') return false;
   let tokenStart = 6;
-  while (tokenStart < trimmed.length && (trimmed[tokenStart] === ' ' || trimmed[tokenStart] === '\t')) {
+  while (tokenStart < headerValue.length && (headerValue[tokenStart] === ' ' || headerValue[tokenStart] === '\t')) {
     tokenStart += 1;
   }
-  if (tokenStart === 6 || tokenStart >= trimmed.length) return false;
-  const supplied = trimmed.slice(tokenStart);
-  if (supplied.includes('\r') || supplied.includes('\n')) return false;
+  if (tokenStart === 6 || tokenStart >= headerValue.length) return false;
+  for (let i = tokenStart; i < headerValue.length; i += 1) {
+    const code = headerValue.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) return false;
+  }
+  const supplied = headerValue.slice(tokenStart);
   const suppliedHash = createHash('sha256').update(supplied).digest();
   const expectedHash = createHash('sha256').update(expectedToken).digest();
   return timingSafeEqual(suppliedHash, expectedHash);
