@@ -42,6 +42,7 @@ export interface CrashRoundFailure {
   readonly sessionId: string;
   readonly outcome: KillOutcome | 'verify_failed';
   readonly reason: string;
+  readonly unkilledPid?: number;
   readonly missingKeys?: readonly string[];
   readonly mismatchedKeys?: readonly string[];
   readonly stderr?: string;
@@ -596,6 +597,21 @@ interface ForceKillOutcome {
 
 const KILL_TEARDOWN_BUDGET_MS = 3_000;
 
+async function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((resolveTimeout) => {
+        timer = setTimeout(() => resolveTimeout(fallback), timeoutMs);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 async function forceKillChild(child: ChildProcess): Promise<ForceKillOutcome> {
   if (child.exitCode !== null || child.signalCode !== null) {
     return { attempted: false, killAccepted: false, usedTaskkill: false, taskkillStatus: null, exited: true };
@@ -609,10 +625,7 @@ async function forceKillChild(child: ChildProcess): Promise<ForceKillOutcome> {
   } catch {
     killAccepted = false;
   }
-  const fast = await Promise.race([
-    exited,
-    new Promise<boolean>((resolveTimeout) => setTimeout(() => resolveTimeout(false), KILL_TEARDOWN_BUDGET_MS)),
-  ]);
+  const fast = await raceWithTimeout(exited, KILL_TEARDOWN_BUDGET_MS, false);
   if (fast) {
     return { attempted: true, killAccepted, usedTaskkill: false, taskkillStatus: null, exited: true };
   }
@@ -627,10 +640,7 @@ async function forceKillChild(child: ChildProcess): Promise<ForceKillOutcome> {
       timeout: KILL_TEARDOWN_BUDGET_MS,
     });
     taskkillStatus = tk.status;
-    finalExited = await Promise.race([
-      exited,
-      new Promise<boolean>((resolveTimeout) => setTimeout(() => resolveTimeout(false), KILL_TEARDOWN_BUDGET_MS)),
-    ]);
+    finalExited = await raceWithTimeout(exited, KILL_TEARDOWN_BUDGET_MS, false);
   }
   return { attempted: true, killAccepted, usedTaskkill, taskkillStatus, exited: finalExited };
 }
@@ -642,6 +652,8 @@ interface WorkerRunResult {
   readonly stderr: string;
   readonly exitCode: number | null;
   readonly signal: NodeJS.Signals | null;
+  readonly writerStopped: boolean;
+  readonly unkilledPid?: number;
   readonly detail: string;
 }
 
@@ -686,6 +698,7 @@ async function runWriterUntilKilled(
   const confirmed: ConfirmedRecord[] = [];
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   let killPromise: Promise<void> | undefined;
+  let notifyKillExhausted: (() => void) | undefined;
 
   child.once('spawn', () => { spawned = true; });
 
@@ -694,6 +707,7 @@ async function runWriterUntilKilled(
     killInitiated = cause;
     killPromise = forceKillChild(child).then((res) => {
       killResult = res;
+      if (!res.exited) notifyKillExhausted?.();
     });
   };
 
@@ -764,10 +778,15 @@ async function runWriterUntilKilled(
 
   const exitInfo = await new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null; timedOutWaitingExit: boolean }>((resolveExit) => {
     let settled = false;
+    let guardTimer: ReturnType<typeof setTimeout> | undefined;
     const finish = (info: { exitCode: number | null; signal: NodeJS.Signals | null; timedOutWaitingExit: boolean }): void => {
       if (settled) return;
       settled = true;
+      if (guardTimer !== undefined) clearTimeout(guardTimer);
       resolveExit(info);
+    };
+    notifyKillExhausted = () => {
+      finish({ exitCode: child.exitCode, signal: child.signalCode, timedOutWaitingExit: true });
     };
     child.once('error', (error) => {
       if (!spawned) spawnError = error;
@@ -778,27 +797,26 @@ async function runWriterUntilKilled(
       finish({ exitCode, signal, timedOutWaitingExit: false });
     });
     // Unified bounded wait guard if child refuses to exit even after safety kill.
-    setTimeout(() => {
+    guardTimer = setTimeout(() => {
       finish({ exitCode: child.exitCode, signal: child.signalCode, timedOutWaitingExit: true });
-    }, safetyTimeoutMs + KILL_TEARDOWN_BUDGET_MS * 2 + 2_000).unref();
+    }, safetyTimeoutMs + KILL_TEARDOWN_BUDGET_MS * 2 + 2_000);
+    guardTimer.unref();
   });
 
   if (killTimer !== undefined) clearTimeout(killTimer);
   clearTimeout(safetyTimer);
   if (killPromise !== undefined) {
-    await Promise.race([
-      killPromise,
-      new Promise<void>((resolveTimeout) => setTimeout(resolveTimeout, KILL_TEARDOWN_BUDGET_MS * 2 + 500)),
-    ]);
+    await raceWithTimeout(killPromise, KILL_TEARDOWN_BUDGET_MS * 2 + 500, undefined);
   }
 
   // Unified bounded wait for stdout/stderr pipe closure so inherited FDs can never hang the runner.
   let pipesTimedOut = false;
   if (!exitInfo.timedOutWaitingExit) {
-    const pipesClosed = await Promise.race([
+    const pipesClosed = await raceWithTimeout(
       Promise.all([stdoutClosed, stderrClosed]).then(() => true),
-      new Promise<boolean>((resolveTimeout) => setTimeout(() => resolveTimeout(false), KILL_TEARDOWN_BUDGET_MS)),
-    ]);
+      KILL_TEARDOWN_BUDGET_MS,
+      false,
+    );
     if (!pipesClosed) {
       pipesTimedOut = true;
       child.stdout.destroy();
@@ -809,6 +827,17 @@ async function runWriterUntilKilled(
     child.stderr.destroy();
   }
 
+  const writerStopped = spawnError !== undefined || child.exitCode !== null || child.signalCode !== null;
+  let unkilledPid: number | undefined;
+  if (!writerStopped) {
+    // Release the libuv ProcessWrap ref so the CLI exits promptly with a non-zero
+    // exit code instead of blocking until an unkillable child finishes naturally.
+    child.stdout.destroy();
+    child.stderr.destroy();
+    child.unref();
+    if (typeof child.pid === 'number') unkilledPid = child.pid;
+  }
+
   if (spawnError !== undefined) {
     return {
       outcome: 'spawn_failed',
@@ -817,6 +846,7 @@ async function runWriterUntilKilled(
       stderr: stderr.trim(),
       exitCode: null,
       signal: null,
+      writerStopped: true,
       detail: `Failed to spawn worker: ${spawnError.message}`,
     };
   }
@@ -828,10 +858,13 @@ async function runWriterUntilKilled(
       stderr: stderr.trim(),
       exitCode: exitInfo.exitCode,
       signal: exitInfo.signal,
-      detail: `Post-spawn child error: ${postSpawnError.message}`,
+      writerStopped,
+      ...(unkilledPid === undefined ? {} : { unkilledPid }),
+      detail: `Post-spawn child error: ${postSpawnError.message}${unkilledPid === undefined ? '' : ` (pid=${unkilledPid})`}`,
     };
   }
-  if (exitInfo.timedOutWaitingExit || pipesTimedOut || (killResult !== undefined && !killResult.exited)) {
+  if (exitInfo.timedOutWaitingExit || pipesTimedOut || !writerStopped || (killResult !== undefined && !killResult.exited)) {
+    const pidSuffix = unkilledPid === undefined ? '' : `, pid=${unkilledPid}`;
     return {
       outcome: 'kill_failed',
       ready,
@@ -839,9 +872,11 @@ async function runWriterUntilKilled(
       stderr: stderr.trim(),
       exitCode: exitInfo.exitCode,
       signal: exitInfo.signal,
+      writerStopped,
+      ...(unkilledPid === undefined ? {} : { unkilledPid }),
       detail: pipesTimedOut
-        ? `Worker stdio pipes did not close within ${KILL_TEARDOWN_BUDGET_MS}ms after kill`
-        : `Worker did not exit after forced kill (code=${exitInfo.exitCode}, signal=${exitInfo.signal})`,
+        ? `Worker stdio pipes did not close within ${KILL_TEARDOWN_BUDGET_MS}ms after kill${pidSuffix}`
+        : `Worker did not exit after forced kill (code=${exitInfo.exitCode}, signal=${exitInfo.signal}${pidSuffix})`,
     };
   }
   if (killInitiated === 'none' || !killResult?.attempted) {
@@ -852,6 +887,7 @@ async function runWriterUntilKilled(
       stderr: stderr.trim(),
       exitCode: exitInfo.exitCode,
       signal: exitInfo.signal,
+      writerStopped,
       detail: !ready
         ? `Worker exited before READY (code=${exitInfo.exitCode}, signal=${exitInfo.signal})`
         : `Worker exited naturally before parent kill (code=${exitInfo.exitCode}, signal=${exitInfo.signal})`,
@@ -865,6 +901,7 @@ async function runWriterUntilKilled(
       stderr: stderr.trim(),
       exitCode: exitInfo.exitCode,
       signal: exitInfo.signal,
+      writerStopped,
       detail: `Safety timeout (${safetyTimeoutMs}ms) triggered before scheduled kill (ready=${ready}, acks=${confirmed.length}/${targetAcks})`,
     };
   }
@@ -880,6 +917,8 @@ async function runWriterUntilKilled(
       stderr: stderr.trim(),
       exitCode: exitInfo.exitCode,
       signal: exitInfo.signal,
+      writerStopped,
+      ...(unkilledPid === undefined ? {} : { unkilledPid }),
       detail: `Forced kill was not confirmed (ready=${ready}, killAccepted=${killResult.killAccepted}, taskkillStatus=${killResult.taskkillStatus}, code=${exitInfo.exitCode}, signal=${exitInfo.signal})`,
     };
   }
@@ -891,6 +930,7 @@ async function runWriterUntilKilled(
     stderr: stderr.trim(),
     exitCode: exitInfo.exitCode,
     signal: exitInfo.signal,
+    writerStopped: true,
     detail: 'ok',
   };
 }
@@ -965,6 +1005,7 @@ async function runBatch(
   let previousSessionId: string | undefined;
   let nextSeq = 1;
   let batchHadFailure = false;
+  let writerStillRunning = false;
 
   try {
     for (let offset = 0; offset < roundCount; offset += 1) {
@@ -1005,6 +1046,8 @@ async function runBatch(
         if (record.seq >= nextSeq) nextSeq = record.seq + 1;
       }
 
+      if (!run.writerStopped) writerStillRunning = true;
+
       if (run.outcome !== 'expected_kill') {
         batchHadFailure = true;
         stats.roundsFailed += 1;
@@ -1015,6 +1058,7 @@ async function runBatch(
           sessionId,
           outcome: run.outcome,
           reason: run.detail,
+          ...(run.unkilledPid === undefined ? {} : { unkilledPid: run.unkilledPid }),
           ...(run.stderr ? { stderr: run.stderr } : {}),
         });
         onRoundComplete?.(round, false);
@@ -1094,7 +1138,9 @@ async function runBatch(
       onRoundComplete?.(round, true);
     }
   } finally {
-    if (!batchHadFailure || !keepOnFailure) {
+    // Preserve the temp ledger root whenever we cannot confirm the worker stopped,
+    // avoiding racing deletion against a live writer and keeping forensic state.
+    if ((!batchHadFailure || !keepOnFailure) && !writerStillRunning) {
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }
   }

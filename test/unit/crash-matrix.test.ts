@@ -4,9 +4,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs, { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FileLockUnsupportedError, withFileLock, withFileLockSync } from '../../src/core/lock.ts';
 import { readProcessIdentity } from '../../src/core/process-identity.ts';
 import { listSegmentFiles } from '../../src/ledger/append.ts';
@@ -521,6 +522,107 @@ test('I1 & M3: natural exit, safety timeout, and spawn failures are explicitly r
   assert.equal(badSpawn.roundsFailed, 1);
   assert.equal(badSpawn.verifiedConfirmedWrites + badSpawn.lostConfirmedWrites + badSpawn.unverifiedConfirmedWrites, badSpawn.confirmedWrites);
   assert.equal(badSpawn.failures[0]?.outcome, 'spawn_failed');
+});
+
+test('I1 residual: CLI exits promptly with non-zero code, records unkilledPid, and preserves temp root when all kill attempts fail', async (t) => {
+  const dir = tempRoot(t, 'ano-kill-failed-cli-');
+  const scriptPath = resolve(fileURLToPath(new URL('../../scripts/crash-matrix.ts', import.meta.url)));
+  const pidFile = join(dir, 'worker-pid.txt');
+
+  // Preload hook injected ONLY into the parent CLI process: forces both
+  // ChildProcess.prototype.kill and spawnSync('taskkill', ...) to fail so the
+  // runner exhausts all termination paths against a living worker.
+  const preloadPath = join(dir, 'block-kill.mjs');
+  writeFileSync(preloadPath, `
+    import childProcess, { ChildProcess } from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const pidFile = ${JSON.stringify(pidFile)};
+    ChildProcess.prototype.kill = function () {
+      if (typeof this.pid === 'number') {
+        try { writeFileSync(pidFile, String(this.pid)); } catch {}
+      }
+      return false;
+    };
+    const origSpawnSync = childProcess.spawnSync;
+    childProcess.spawnSync = function (cmd, ...rest) {
+      if (String(cmd).toLowerCase() === 'taskkill') {
+        return { pid: 0, output: [null, '', 'stubbed taskkill failure'], stdout: '', stderr: 'stubbed taskkill failure', status: 1, signal: null };
+      }
+      return origSpawnSync.call(this, cmd, ...rest);
+    };
+    syncBuiltinESMExports();
+  `);
+
+  let preservedRoot: string | undefined;
+  onCleanup(t, () => {
+    if (existsSync(pidFile)) {
+      const pid = Number(readFileSync(pidFile, 'utf8').trim());
+      if (Number.isSafeInteger(pid) && pid > 0) {
+        try { process.kill(pid, 'SIGKILL'); } catch { /* already dead */ }
+      }
+    }
+    if (preservedRoot !== undefined && existsSync(preservedRoot)) {
+      rmSync(preservedRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+  });
+
+  // Run the actual CLI entrypoint as an independent parent process; must exit
+  // cleanly within 12s (kill teardown budget is 3s on POSIX / 6s on Windows)
+  // rather than hanging forever on the unkilled worker's ProcessWrap.
+  const start = Date.now();
+  const cli = spawn(
+    process.execPath,
+    [
+      '--import',
+      pathToFileURL(preloadPath).href,
+      scriptPath,
+      '--rounds', '1',
+      '--batch-size', '1',
+      '--concurrency', '1',
+      '--max-delay-ms', '0',
+      '--safety-timeout-ms', '800',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
+  );
+
+  let stdout = '';
+  let stderr = '';
+  cli.stdout.setEncoding('utf8');
+  cli.stderr.setEncoding('utf8');
+  cli.stdout.on('data', (chunk: string) => { stdout += chunk; });
+  cli.stderr.on('data', (chunk: string) => { stderr += chunk; });
+
+  const cliOutcome = await new Promise<{ timedOut: boolean; exitCode: number | null; signal: NodeJS.Signals | null }>((resolveExit) => {
+    const timer = setTimeout(() => {
+      try { cli.kill('SIGKILL'); } catch { /* ignore */ }
+      resolveExit({ timedOut: true, exitCode: null, signal: null });
+    }, 12_000);
+    cli.once('close', (exitCode, signal) => {
+      clearTimeout(timer);
+      resolveExit({ timedOut: false, exitCode, signal });
+    });
+  });
+
+  const elapsed = Date.now() - start;
+  assert.equal(cliOutcome.timedOut, false, `parent CLI hung for ${elapsed}ms instead of exiting promptly after kill_failed (stderr=${stderr})`);
+  assert.equal(cliOutcome.exitCode, 1, `parent CLI must exit with code 1, got ${cliOutcome.exitCode} (stderr=${stderr})`);
+
+  const report = JSON.parse(stdout) as {
+    ok: boolean;
+    killFailures: number;
+    failures: Array<{ outcome: string; unkilledPid?: number; root: string; reason: string }>;
+  };
+  assert.equal(report.ok, false);
+  assert.equal(report.killFailures, 1);
+  assert.equal(report.failures.length, 1);
+  const failure = report.failures[0]!;
+  assert.equal(failure.outcome, 'kill_failed');
+  assert.equal(typeof failure.unkilledPid, 'number', `must record unkilledPid, got: ${JSON.stringify(failure)}`);
+  assert.ok(failure.unkilledPid! > 0);
+  assert.match(failure.reason, new RegExp(`pid=${failure.unkilledPid}`, 'u'));
+  preservedRoot = failure.root;
+  assert.equal(existsSync(failure.root), true, 'temp ledger root must be preserved when writer cannot be confirmed stopped');
 });
 
 test('normalizeSeed handles numeric and string seeds deterministically', () => {
