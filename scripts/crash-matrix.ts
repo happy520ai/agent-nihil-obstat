@@ -1065,7 +1065,9 @@ async function runWorkerMain(argv: readonly string[]): Promise<void> {
     return index >= 0 ? argv[index + 1] : undefined;
   };
   if (argv.includes('--hang-before-ready')) {
-    await new Promise(() => {});
+    await new Promise(() => {
+      setInterval(() => {}, 60_000);
+    });
   }
   const root = flag('--root');
   const sessionId = flag('--session');

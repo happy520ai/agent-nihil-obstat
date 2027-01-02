@@ -377,7 +377,7 @@ test('I1 & M3: natural exit, safety timeout, and spawn failures are explicitly r
     concurrency: 1,
     batchSize: 1,
     maxDelayMs: 10,
-    safetyTimeoutMs: 250,
+    safetyTimeoutMs: 600,
     workerExtraArgs: ['--hang-before-ready'],
   });
   assert.equal(timedOut.ok, false);
