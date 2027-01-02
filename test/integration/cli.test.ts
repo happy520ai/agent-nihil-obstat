@@ -611,13 +611,14 @@ test('CLI doctor clients/client reports twenty-four clients, resolves cloudcode 
       assert.notEqual(dsh.layers[layer].verdict, 'validated', `deepseek-harness.${layer} must not be validated without measurement`);
     }
 
-    // `pi` keeps the ADR-008 unknown degradation.
+    // ADR-018 S4: `pi` graduated to declared (built-in MCP + third-party
+    // extensions), stays unavailable/unmeasured when not present in probePaths.
     const pi = report.clients.find((client) => client.clientId === 'pi')!;
-    assert.equal(pi.status, 'unknown');
+    assert.notEqual(pi.status, 'unknown');
+    assert.notEqual(pi.status, 'ready');
     assert.equal(pi.coreVerdict, 'unavailable');
     for (const layer of CAPABILITY_LAYERS) {
-      assert.equal(pi.layers[layer].verdict, 'unavailable', `pi.${layer} must stay unavailable`);
-      assert.equal(pi.layers[layer].evidence, 'absent');
+      assert.notEqual(pi.layers[layer].verdict, 'validated', `pi.${layer} must not be validated without measurement`);
     }
 
     // T-099: doctor clients consumes the unified adapter assembly, so every
@@ -972,9 +973,9 @@ test('CLI clients install rejects unknown/unsupported clients and invalid paths 
       assert.deepEqual(await readFile(sensitivePath), emptyConfig, `sensitive file must be untouched: ${sensitive}`);
     }
 
-    for (const id of ['qoder', 'pi', 'zcode']) {
+    for (const id of ['qoder', 'codegeex', 'tabnine', 'replit-agent', 'zcode']) {
       const refused = await runCli(['clients', 'install', id, ...common, '--config-scope', 'project']);
-      assert.equal(refused.code, 2, `${id} must refuse the write path`);
+      assert.equal(refused.code, 2, `${id} must refuse the project write path`);
       assert.match(refused.output, new RegExp(id, 'iu'));
       assert.deepEqual(await readFile(configPath), emptyConfig, `${id} refusal must not write the config`);
     }

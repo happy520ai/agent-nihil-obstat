@@ -133,8 +133,12 @@ test('four adapters declare the registry identity sources and public MCP mapping
   for (const id of ['github-copilot', 'zed', 'jetbrains-ai', 'tabnine']) {
     const descriptor = defaultRegistry.get(id);
     assert.equal(descriptor.identityStatus, 'declared');
-    assert.equal(descriptor.initialVerdict, 'unverified', `${id} must start unverified`);
+    const expectedInitial = id === 'tabnine' ? 'unavailable' : 'unverified';
+    assert.equal(descriptor.initialVerdict, expectedInitial, `${id} initialVerdict must match support status`);
     assert.notEqual(descriptor.initialVerdict, 'validated');
+    if (id === 'tabnine') {
+      assert.equal(descriptor.support?.status, 'unsupported', 'tabnine support claim removed under ADR-018');
+    }
   }
 });
 
@@ -555,7 +559,7 @@ test('zed config dry-run and apply target the documented context_servers key', a
   assert.equal(typeof servers['ano'], 'object');
 });
 
-test('jetbrains-ai is IDE-plugin-only: detect/config unavailable and never validated', async (t) => {
+test('jetbrains-ai documents AI Assistant + Junie CLI MCP: absent stays unavailable, project .junie/mcp/mcp.json works dry-run/apply and never validates', async (t) => {
   const root = rootFor(t);
   const home = join(root, 'home');
   mkdirSync(home);
@@ -564,7 +568,6 @@ test('jetbrains-ai is IDE-plugin-only: detect/config unavailable and never valid
   const detect = await jetbrainsAiAdapter.detect({ env, cwd: root });
   assert.equal(detect.detected, false);
   assert.deepEqual(detect.sources, []);
-  assert.equal(detect.errors[0]?.code, 'E1_NO_DECLARED_SOURCE');
 
   const report = await jetbrainsAiAdapter.inspect({ root, env, cwd: root });
   assertNineLayers(report);
@@ -583,26 +586,46 @@ test('jetbrains-ai is IDE-plugin-only: detect/config unavailable and never valid
   assert.equal(report.layers.orchestration.details.mode, 'explicit-workflow');
   assert.equal(report.layers.history.verdict, 'unavailable');
   assert.equal(report.layers['output-interception'].verdict, 'unavailable');
-  assert.ok(report.limitations.some((line) => line.includes('IDE-plugin-only')));
+  assert.ok(report.limitations.some((line) => line.includes('.junie/mcp/mcp.json')));
   assert.ok(report.limitations.some((line) => line.includes('completion') && line.includes('not ANO agent takeover')));
 
-  const dry = await jetbrainsAiAdapter.config(configInput({ mode: 'dry-run', root, env }));
-  assert.equal(dry.mode, 'dry-run');
-  assert.deepEqual(dry.changes, []);
-  assert.equal(dry.backupPlan, null);
-  assert.ok(dry.warnings.some((line) => line.includes('zero write')));
+  // Dry-run and unauthorized apply write nothing.
+  const junieConfigPath = join(root, '.junie', 'mcp', 'mcp.json');
+  writeJson(junieConfigPath, { mcpServers: { other: { command: 'other' } }, unknownTop: 1 });
+  const before = readFileSync(junieConfigPath);
 
-  const apply = await jetbrainsAiAdapter.config(configInput({
+  const detectedWithFile = await jetbrainsAiAdapter.detect({ env, cwd: root });
+  assert.equal(detectedWithFile.detected, true);
+
+  const dry = await jetbrainsAiAdapter.config(configInput({ mode: 'dry-run', root, env, target: { scope: 'project' } }));
+  assert.equal(dry.mode, 'dry-run');
+  assert.equal(dry.changes.length, 1);
+  assert.equal(dry.changes[0]?.key, 'mcpServers.ano');
+  assert.deepEqual(readFileSync(junieConfigPath), before);
+  assert.equal(existsSync(join(root, '.ano')), false);
+
+  const unauthorized = await jetbrainsAiAdapter.config(configInput({
     mode: 'apply',
     root,
     env,
+    target: { scope: 'project' },
+  }));
+  assert.equal(unauthorized.mode, 'dry-run');
+  assert.deepEqual(readFileSync(junieConfigPath), before);
+
+  const applied = await jetbrainsAiAdapter.config(configInput({
+    mode: 'apply',
+    root,
+    env,
+    target: { scope: 'project' },
     authorization: authorization(root, 'jetbrains-ai', true),
   }));
-  assert.equal(apply.mode, 'dry-run', 'IDE-plugin-only apply must stay dry-run');
-  assert.deepEqual(apply.changes, []);
-  assert.ok(apply.warnings.some((line) => line.includes('zero write')));
-  assert.equal(existsSync(join(root, '.ano')), false);
-  assert.deepEqual(readdirSync(root).sort(), ['home']);
+  assert.equal(applied.mode, 'apply');
+  const updated = readJson(junieConfigPath);
+  assert.equal(updated['unknownTop'], 1);
+  const servers = updated['mcpServers'] as Record<string, unknown>;
+  assert.deepEqual(servers['other'], { command: 'other' });
+  assert.equal(typeof servers['ano'], 'object');
 
   const verify = await jetbrainsAiAdapter.verify({ transport: 'stdio' });
   assert.equal(verify.verdicts.mcp, 'unavailable');
