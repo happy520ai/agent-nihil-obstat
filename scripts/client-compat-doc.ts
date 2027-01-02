@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { planClientAccess, type ClientAccessRoute } from '../src/clients/capabilities.ts';
 import { defaultRegistry, resolveClientSupportStatus } from '../src/clients/registry.ts';
 import { CLIENT_IDS, type ClientDescriptor, type ClientId } from '../src/clients/types.ts';
-import type { ClientMatrixEntry, ClientRealMatrixReport } from './client-matrix.ts';
+import { EXPECTED_ANO_TOOLS, type ClientMatrixEntry, type ClientRealMatrixReport } from './client-matrix.ts';
 
 export const COMPAT_MATRIX_BEGIN = '<!-- BEGIN GENERATED: client-compatibility-matrix -->';
 export const COMPAT_MATRIX_END = '<!-- END GENERATED: client-compatibility-matrix -->';
@@ -33,6 +33,74 @@ export const DEFAULT_COMPAT_DOC_PATH = join(REPO_ROOT, 'docs', 'client-compatibi
 const ZCODE_M19_EVIDENCE = 'docs/evidence/zcode-mcp.json';
 
 const LEGACY_M11_IDS = new Set<ClientId>(['opencode', 'pi', 'zcode']);
+
+export interface HistoricalTestedRecord {
+  readonly version: string;
+  readonly verifiedAt: string;
+  readonly scope: string;
+  readonly evidence: string;
+}
+
+/**
+ * Strict full-pass predicate shared by matrix generation and `check-docs`.
+ * Never trusts a hand-edited `status === 'passed'` without verifying handshake,
+ * all 7 required ANO tools (`called && ok && calls >= 1`), and Phase 2
+ * interrupt/resume ledger completion.
+ */
+export function isFullRealPass(entry: ClientMatrixEntry | null | undefined): boolean {
+  if (entry === null || entry === undefined) return false;
+  if (entry.status !== 'passed') return false;
+  if (!entry.mcpHandshake.ok || !entry.mcpHandshake.expectedToolsPresent) return false;
+  if (entry.mcpHandshake.toolsListedCount < EXPECTED_ANO_TOOLS.length) return false;
+  for (const tool of EXPECTED_ANO_TOOLS) {
+    const rec = entry.toolsCalled[tool];
+    if (rec === undefined || !rec.called || !rec.ok || rec.calls < 1) return false;
+  }
+  const ir = entry.interruptResume;
+  return (
+    ir.attempted === true &&
+    ir.sessionResumed === true &&
+    ir.phase2BriefOk === true &&
+    ir.phase2TrackOk === true &&
+    ir.ledgerTaskCompleted === true &&
+    ir.ok === true
+  );
+}
+
+/**
+ * Parse and validate the historical ZCode M19 stdio-handshake evidence file.
+ * Never trusts `existsSync` alone and never promotes ZCode to current `tested`
+ * or `validated` when the latest real-session test failed.
+ */
+function loadVerifiedHistoricalZcodeEvidence(repoRoot = REPO_ROOT): HistoricalTestedRecord | null {
+  const fullPath = join(repoRoot, ZCODE_M19_EVIDENCE);
+  if (!existsSync(fullPath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(fullPath, 'utf8')) as {
+      schema?: unknown;
+      generatedAt?: unknown;
+      initialized?: unknown;
+      tools?: unknown;
+      briefPhase?: unknown;
+      verified?: unknown;
+    };
+    if (parsed.schema !== 'ano.zcode-integration.v1') return null;
+    if (parsed.initialized !== true) return null;
+    if (parsed.briefPhase !== 'P7') return null;
+    if (typeof parsed.generatedAt !== 'string' || parsed.generatedAt.trim().length < 10) return null;
+    if (!Array.isArray(parsed.tools)) return null;
+    const toolSet = new Set(parsed.tools.filter((t): t is string => typeof t === 'string'));
+    if (!EXPECTED_ANO_TOOLS.every((t) => toolSet.has(t))) return null;
+    return {
+      version: '0.18.0',
+      verifiedAt: parsed.generatedAt.slice(0, 10),
+      scope: typeof parsed.verified === 'string' ? parsed.verified : 'configured-stdio-command',
+      evidence: ZCODE_M19_EVIDENCE,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function loadRealMatrix(realMatrixPath: string): ClientRealMatrixReport {
   if (!existsSync(realMatrixPath)) {
@@ -75,6 +143,7 @@ function dagVerdictFor(descriptor: ClientDescriptor): 'degraded' | 'unavailable'
 function buildSupportMatrixObject(realMatrix: ClientRealMatrixReport): Record<string, unknown> {
   const realById = new Map<string, ClientMatrixEntry>(realMatrix.clients.map((c) => [c.clientId, c]));
   const descriptors = new Map<ClientId, ClientDescriptor>(defaultRegistry.list().map((d) => [d.id, d]));
+  const historicalZcode = loadVerifiedHistoricalZcodeEvidence();
 
   const clients = CLIENT_IDS.map((id) => {
     const descriptor = descriptors.get(id)!;
@@ -83,9 +152,9 @@ function buildSupportMatrixObject(realMatrix: ClientRealMatrixReport): Record<st
     const route = resolveRouteFor(descriptor, realMatrix.generatedAt);
     const catalog = LEGACY_M11_IDS.has(id) ? 'legacy-m11' : 'adr-008-21';
 
-    const realPassed = real !== null && real.status === 'passed';
-    const hasHistoricalZcode = id === 'zcode' && existsSync(join(REPO_ROOT, ZCODE_M19_EVIDENCE));
-    const mcpValidated = realPassed || hasHistoricalZcode;
+    const realPassed = isFullRealPass(real);
+    const historicalTested: HistoricalTestedRecord | null = id === 'zcode' && !realPassed ? historicalZcode : null;
+    const mcpValidated = realPassed;
 
     const mcp: 'validated' | 'unavailable' = mcpValidated ? 'validated' : 'unavailable';
     const mcpEvidence: 'measured' | 'absent' = mcpValidated ? 'measured' : 'absent';
@@ -100,9 +169,9 @@ function buildSupportMatrixObject(realMatrix: ClientRealMatrixReport): Record<st
       if (realPassed) {
         localTier = 'measured';
         localDetail = `${real.testedAt} 实测通过（${real.version ?? real.command}，${real.model ?? 'default'}，7/7 工具 + 中断恢复完成）`;
-      } else if (hasHistoricalZcode) {
-        localTier = 'measured';
-        localDetail = `M19 0.18.0 已有真实 stdio 握手记录；${real.testedAt} S4.4 ${real.version ?? '0.18.4'} 无界面项目级实测结果：${real.status}（${real.failureReason ?? real.skipReason ?? ''}）`;
+      } else if (historicalTested !== null) {
+        localTier = 'assumed';
+        localDetail = `${real.testedAt} 本机实测未通过（${real.version ?? real.command}，status=${real.status}）；历史 M19 ${historicalTested.version} stdio 握手记录保留在 historicalTested（不计入当前已实测）`;
       } else {
         localTier = 'assumed';
         localDetail = `${real.testedAt} 本机已安装（${real.version ?? real.command}），实测结果：${real.status}（${real.failureReason ?? real.skipReason ?? ''}）`;
@@ -110,9 +179,9 @@ function buildSupportMatrixObject(realMatrix: ClientRealMatrixReport): Record<st
     } else if (descriptor.support?.status === 'unsupported') {
       localTier = 'absent';
       localDetail = `不支持：${descriptor.support.reason}`;
-    } else if (hasHistoricalZcode) {
-      localTier = 'measured';
-      localDetail = 'M19 0.18.0 真实 stdio 握手记录';
+    } else if (historicalTested !== null) {
+      localTier = 'assumed';
+      localDetail = `仅存历史 ${historicalTested.version} stdio 握手记录（${historicalTested.verifiedAt}），无当前完整 7 工具+中断恢复实测`;
     }
 
     const evidenceList: string[] = [];
@@ -147,6 +216,7 @@ function buildSupportMatrixObject(realMatrix: ClientRealMatrixReport): Record<st
       supportLabel: resolvedSupport.label,
       testedAt: resolvedSupport.testedAt,
       clientVersion: resolvedSupport.clientVersion,
+      historicalTested,
       mcp,
       rules,
       dag,
@@ -330,15 +400,22 @@ export function verifyClientCompatibilityDocs(paths: {
     return { ok: false, errors: [error instanceof Error ? error.message : String(error)] };
   }
 
-  // 1. Cross-check registry `tested` claims against real evidence.
+  // 1. Validate that no entry in real evidence claims `status === 'passed'` without satisfying `isFullRealPass`.
+  for (const entry of realMatrix.clients) {
+    if (entry.status === 'passed' && !isFullRealPass(entry)) {
+      errors.push(
+        `real evidence marks '${entry.clientId}' as passed, but fails strict isFullRealPass (handshake + all 7 tools + interrupt/resume ledger completion required)`,
+      );
+    }
+  }
+
+  // 2. Cross-check registry `tested` claims against strict full-pass real evidence (historical files never override a failed/missing current run).
   const realById = new Map(realMatrix.clients.map((c) => [c.clientId, c]));
   for (const descriptor of defaultRegistry.list()) {
     if (descriptor.support?.status === 'tested') {
       const real = realById.get(descriptor.id);
-      const passedInReal = real !== undefined && real.status === 'passed';
-      const hasHistoricalZcode = descriptor.id === 'zcode' && existsSync(join(REPO_ROOT, ZCODE_M19_EVIDENCE));
-      if (!passedInReal && !hasHistoricalZcode) {
-        errors.push(`registry marks '${descriptor.id}' as tested, but real evidence has status=${real?.status ?? 'missing'}`);
+      if (!isFullRealPass(real)) {
+        errors.push(`registry marks '${descriptor.id}' as tested, but real evidence does not satisfy isFullRealPass (status=${real?.status ?? 'missing'})`);
       }
     }
   }

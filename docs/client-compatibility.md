@@ -7,7 +7,7 @@
 
 - 实测数据源：`docs/evidence/client-real-matrix.json`（日期：2027-01-02，环境：`win32/x64` / Node `v24.14.0`，被测服务：`dist/surface/mcp.js`）
 - 机器可读矩阵：`docs/evidence/client-support-matrix.json`（schema `ano.client-support-matrix/1`）
-- 24 客户端汇总：**已实测 3** / 需重测 0 / 待实测 18 / 不支持 3（超过 90 天自动转为需重测）
+- 24 客户端汇总：**已实测 2** / 需重测 0 / 待实测 19 / 不支持 3（超过 90 天自动转为需重测）
 - 10 个本机已安装客户端当轮结果：通过 **2**、部分通过 **1**、失败 **1**、跳过 **6**；仅用户级配置客户端：`hermes-agent`
 - 图形界面客户端人工验收清单见：`docs/client-gui-checklist.md`；免费版核实见：`docs/client-free-tiers.md`。
 
@@ -53,7 +53,7 @@
 | `deepseek-harness` (dsh) | `untested`（待实测） | — | — | `unavailable` | `explicit-workflow` | skipped（0/7 工具，中断恢复 未通过） |
 | `opencode` | `tested`（已实测） | 2027-01-02 | 1.19.6 | `validated` | `mcp` | passed（7/7 工具，中断恢复 通过） |
 | `pi` | `untested`（待实测） | — | — | `unavailable` | `mcp` | skipped（0/7 工具，中断恢复 未通过） |
-| `zcode` | `tested`（已实测） | 2026-11-26 | 0.18.0 | `validated` | `mcp` | failed（0/7 工具，中断恢复 未通过） |
+| `zcode` | `untested`（待实测） | — | — | `unavailable` | `mcp` | failed（0/7 工具，中断恢复 未通过） |
 
 <!-- END GENERATED: client-compatibility-matrix -->
 

@@ -785,17 +785,17 @@ test('client support matrix keeps the stable schema and separates measured from 
     assert.ok(['adr-008-21', 'legacy-m11'].includes(client.catalog));
   }
 
-  // Only clients backed by real measurement (Codex + OpenCode S4.4 real sessions + ZCode M19 stdio) are measured.
+  // Only clients backed by full current real-session pass (Codex + OpenCode) are measured/validated.
   const measured = matrix.clients.filter((client) => client.localMeasurement.tier === 'measured');
-  assert.deepEqual(measured.map((client) => client.clientId).sort(), ['codex', 'opencode', 'zcode']);
-  for (const id of ['codex', 'opencode', 'zcode'] as const) {
+  assert.deepEqual(measured.map((client) => client.clientId).sort(), ['codex', 'opencode']);
+  for (const id of ['codex', 'opencode'] as const) {
     const entry = matrix.clients.find((client) => client.clientId === id)!;
     assert.equal(entry.mcp, 'validated', `${id} must be validated`);
     assert.equal(entry.columnEvidence.mcp, 'measured', `${id} must be measured`);
   }
   for (const client of matrix.clients) {
-    if (client.clientId === 'zcode' || client.clientId === 'opencode' || client.clientId === 'codex') continue;
-    assert.notEqual(client.mcp, 'validated', `${client.clientId} must not claim a validated MCP column without measurement`);
+    if (client.clientId === 'opencode' || client.clientId === 'codex') continue;
+    assert.notEqual(client.mcp, 'validated', `${client.clientId} must not claim a validated MCP column without a full current pass`);
   }
 
   // ADR-008 §8: dsh is the alias of the declared deepseek-harness identity.

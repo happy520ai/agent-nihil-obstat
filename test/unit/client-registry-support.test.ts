@@ -91,9 +91,9 @@ test('S4.2 removes CodeGeeX, Tabnine and Replit support claims and marks them un
     now: () => WITHIN_90_DAYS,
   });
   assert.equal(plan.summary.unsupported, 3);
-  assert.equal(plan.summary.tested, 3);
+  assert.equal(plan.summary.tested, 2);
   assert.equal(plan.summary.needsRetest, 0);
-  assert.equal(plan.summary.untested, 18);
+  assert.equal(plan.summary.untested, 19);
   for (const id of ['codegeex', 'tabnine', 'replit-agent'] as const) {
     const entry = plan.clients.find((client) => client.clientId === id);
     assert.ok(entry);
@@ -330,9 +330,15 @@ test('S4.2 fixes ZCode access plan (not skip) and records verified evidence whil
   const home = await makeTempDir(t, 'ano-s42-zcode-home-');
 
   const zcode = defaultRegistry.get('zcode');
-  assert.equal(zcode.support?.status, 'tested');
-  assert.equal(zcode.support?.testedAt, '2026-11-26');
-  assert.equal(zcode.support?.clientVersion, '0.18.0');
+  assert.equal(zcode.support?.status, 'untested', 'zcode latest S4.4 0.18.4 test failed; must stay untested until re-verified');
+  const opencode = defaultRegistry.get('opencode');
+  assert.equal(opencode.support?.status, 'tested');
+  assert.equal(opencode.support?.testedAt, '2027-01-02');
+  assert.equal(opencode.support?.clientVersion, '1.19.6');
+  const codex = defaultRegistry.get('codex');
+  assert.equal(codex.support?.status, 'tested');
+  assert.equal(codex.support?.testedAt, '2027-01-02');
+  assert.equal(codex.support?.clientVersion, 'codex-cli 0.167.2');
 
   const plan = await clientAccessPlans({
     root,
@@ -343,7 +349,7 @@ test('S4.2 fixes ZCode access plan (not skip) and records verified evidence whil
   });
   const zcodePlan = plan.clients.find((client) => client.clientId === 'zcode');
   assert.ok(zcodePlan);
-  assert.equal(zcodePlan.route, 'mcp', 'zcode has verified records and workspace config; must not be skip');
+  assert.equal(zcodePlan.route, 'mcp', 'zcode declares workspace .zcode/config.json; must not be skip');
   assert.equal(zcodePlan.target?.scope, 'workspace');
   assert.equal(zcodePlan.target?.path, join(root, '.zcode', 'config.json'));
   assert.deepEqual(zcodePlan.target?.serverPath, ['mcp', 'servers']);
@@ -361,14 +367,15 @@ test('S4.2 fixes ZCode access plan (not skip) and records verified evidence whil
   // CLI text renders support status, testedAt and clientVersion.
   const cliPlan = await runCli(['clients', 'plan', '--root', root, '--home', home, '--probe-path', root]);
   assert.equal(cliPlan.code, 0, cliPlan.output);
-  assert.match(cliPlan.output, /zcode route=mcp support=(tested\(已实测\)|needs-retest\(需重测\)) testedAt=2026-11-26 clientVersion=0\.18\.0/);
+  assert.match(cliPlan.output, /opencode route=mcp support=(tested\(已实测\)|needs-retest\(需重测\)) testedAt=2027-01-02 clientVersion=1\.19\.6/);
+  assert.match(cliPlan.output, /zcode route=mcp support=untested\(待实测\)/);
   assert.match(cliPlan.output, /codegeex route=skip support=unsupported\(不支持\)/);
   assert.match(cliPlan.output, /tabnine route=skip support=unsupported\(不支持\)/);
   assert.match(cliPlan.output, /replit-agent route=skip support=unsupported\(不支持\)/);
 
-  const cliSingle = await runCli(['doctor', 'client', 'zcode', '--root', root, '--home', home, '--probe-path', root]);
+  const cliSingle = await runCli(['doctor', 'client', 'opencode', '--root', root, '--home', home, '--probe-path', root]);
   assert.equal(cliSingle.code, 0, cliSingle.output);
-  assert.match(cliSingle.output, /support: (tested \(已实测\)|needs-retest \(需重测\))  testedAt: 2026-11-26  clientVersion: 0\.18\.0/);
+  assert.match(cliSingle.output, /support: (tested \(已实测\)|needs-retest \(需重测\))  testedAt: 2027-01-02  clientVersion: 1\.19\.6/);
 });
 
 test('S4.2 auto-transitions tested clients to needs-retest (需重测) after 90 days', async (t) => {
@@ -411,23 +418,23 @@ test('S4.2 auto-transitions tested clients to needs-retest (需重测) after 90 
 
   // Doctor & access plan propagate 90-day staleness using injected clock.
   const freshDoctor = await doctorClients({
-    clientIds: ['zcode'],
+    clientIds: ['opencode'],
     root,
     home,
     env: { HOME: home, USERPROFILE: home, PATH: '' },
     probePaths: [],
-    now: () => WITHIN_90_DAYS,
+    now: () => '2027-01-15T00:00:00.000Z',
   });
   assert.equal(freshDoctor.clients[0]?.support?.effectiveStatus, 'tested');
   assert.equal(freshDoctor.clients[0]?.support?.label, '已实测');
 
   const staleDoctor = await doctorClients({
-    clientIds: ['zcode'],
+    clientIds: ['opencode'],
     root,
     home,
     env: { HOME: home, USERPROFILE: home, PATH: '' },
     probePaths: [],
-    now: () => AFTER_90_DAYS,
+    now: () => '2027-05-01T00:00:00.000Z',
   });
   const staleReport = staleDoctor.clients[0]!;
   assert.equal(staleReport.support?.effectiveStatus, 'needs-retest');
@@ -435,12 +442,12 @@ test('S4.2 auto-transitions tested clients to needs-retest (需重测) after 90 
   assert.ok(staleReport.limitations.some((line) => line.includes('需重测') && line.includes('needs-retest')));
 
   const stalePlan = await clientAccessPlans({
-    clientIds: ['zcode'],
+    clientIds: ['opencode'],
     root,
     home,
     env: { HOME: home, USERPROFILE: home, PATH: '' },
     probePaths: [],
-    now: () => AFTER_90_DAYS,
+    now: () => '2027-05-01T00:00:00.000Z',
   });
   assert.equal(stalePlan.clients[0]?.support.effectiveStatus, 'needs-retest');
   assert.equal(stalePlan.clients[0]?.support.label, '需重测');

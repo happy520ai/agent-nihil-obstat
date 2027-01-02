@@ -48,6 +48,22 @@ test('S4.5 compatibility matrix is generated from real evidence and check-docs f
   assert.notEqual(claudeCode?.mcp, 'validated', 'partial run must not claim validated');
   assert.equal(claudeCode?.realSession?.status, 'partial');
 
+  // Review B1: ZCode latest real-session test failed -> MUST NOT be current tested/validated,
+  // while validated M19 stdio record may stay in separate `historicalTested`.
+  const zcode = generatedJson.clients.find((c) => c.clientId === 'zcode') as
+    | { mcp: string; supportStatus: string; historicalTested?: { version: string } | null }
+    | undefined;
+  assert.ok(zcode !== undefined);
+  assert.equal(zcode.mcp, 'unavailable', 'ZCode with latest failed test must not be validated');
+  assert.equal(zcode.supportStatus, 'untested', 'ZCode with latest failed test must not be current tested');
+  assert.equal(zcode.historicalTested?.version, '0.18.0', 'verified historical M19 record stays separate');
+
+  // Review I1: isFullRealPass must be exported and reject forged status='passed' when tools/resume are incomplete.
+  const extra = mod as unknown as {
+    isFullRealPass?: (entry: Record<string, unknown>) => boolean;
+  };
+  assert.equal(typeof extra.isFullRealPass, 'function', 'isFullRealPass must be exported');
+
   // Hand-editing either the Markdown matrix or JSON matrix must fail verification!
   const scratch = await mkdtemp(join(tmpdir(), 'ano-s45-drift-'));
   onCleanup(t, () => rm(scratch, { recursive: true, force: true }));
@@ -103,4 +119,33 @@ test('S4.5 compatibility matrix is generated from real evidence and check-docs f
     compatDocPath: compatCopy,
   });
   assert.equal(realDrift.ok, false, 'divergence from client-real-matrix.json must fail verification');
+
+  // Review I1 negative test: forging status='passed' on a partial client without all 7 tools + resume
+  // must fail verifyClientCompatibilityDocs even if docs were regenerated against it!
+  const forgedData = JSON.parse(readFileSync(join(process.cwd(), 'docs', 'evidence', 'client-real-matrix.json'), 'utf8')) as {
+    clients: Array<{
+      clientId: string;
+      status: string;
+      toolsCalled: Record<string, { called: boolean; ok: boolean; calls: number }>;
+      interruptResume: { ledgerTaskCompleted: boolean; ok: boolean };
+    }>;
+  };
+  for (const c of forgedData.clients) {
+    if (c.clientId === 'claude-code') {
+      c.status = 'passed'; // forged! explore..audit are still ok:false and resume is false
+    }
+  }
+  writeFileSync(realCopy, `${JSON.stringify(forgedData, null, 2)}\n`, 'utf8');
+  writeFileSync(supportCopy, mod.renderClientSupportMatrixJson(realCopy), 'utf8');
+  writeFileSync(compatCopy, mod.applyClientCompatibilitySection(origMd, mod.renderClientCompatibilitySection(realCopy)), 'utf8');
+  const forgedCheck = mod.verifyClientCompatibilityDocs({
+    realMatrixPath: realCopy,
+    supportMatrixPath: supportCopy,
+    compatDocPath: compatCopy,
+  });
+  assert.equal(forgedCheck.ok, false, 'forged status=passed with incomplete tools/resume must fail check-docs');
+  assert.ok(
+    forgedCheck.errors.some((e) => e.includes('claude-code') && e.includes('passed')),
+    `expected forged-pass error, got: ${forgedCheck.errors.join('; ')}`,
+  );
 });

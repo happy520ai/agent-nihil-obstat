@@ -778,16 +778,16 @@ const DESCRIPTORS: readonly ClientDescriptor[] = [
       'host capability was proven degraded by T-055',
     ],
     uiSurface: ZCODE_SESSION_PANEL_UI_SURFACE,
-    support: testedSupport(
-      '2026-11-26',
-      '0.18.0',
-      'verified in real ZCode 0.18.0 session (T-168 hooks 2026-11-26) and configured stdio 7-tool check (2026-12-17); user-level ~/.zcode/cli/config.json stays read-only',
-      [
-        'docs/evidence/m19-zcode-hooks-validation.json',
+    support: {
+      status: 'untested',
+      testedAt: null,
+      clientVersion: null,
+      reason: '2027-01-02 S4.4 无界面项目级实测（0.18.4）失败（0/7 工具）；M19 0.18.0 独立 stdio 握手记录保留在 historicalTested（docs/evidence/zcode-mcp.json），当前不标为已实测',
+      evidence: [
+        'docs/evidence/client-real-matrix.json',
         'docs/evidence/zcode-mcp.json',
-        'docs/evidence/host-capability-investigation.md',
       ],
-    ),
+    },
     productForms: ['cli'],
     interfaceCarriers: ['mcp', 'rules'],
     officialSources: [
