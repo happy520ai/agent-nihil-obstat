@@ -57,22 +57,54 @@ function initGitProject(t: AfterHook, name: string): string {
 
 function rawHttpRequest(
   port: number,
-  options: { method: string; path: string; headers?: Record<string, string>; body?: string },
+  options: { method: string; path: string; headers?: Record<string, string>; body?: string; timeoutMs?: number },
 ): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  const timeoutMs = options.timeoutMs ?? 5_000;
   return new Promise((resolvePromise, rejectPromise) => {
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    const finishResolve = (value: { status: number; headers: http.IncomingHttpHeaders; body: string }): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      resolvePromise(value);
+    };
+    const finishReject = (error: unknown): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      rejectPromise(error instanceof Error ? error : new Error(String(error)));
+    };
+
     const req = http.request(
       { host: '127.0.0.1', port, method: options.method, path: options.path, headers: options.headers },
       (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('end', () => resolvePromise({
+        res.on('end', () => finishResolve({
           status: res.statusCode ?? 0,
           headers: res.headers,
           body: Buffer.concat(chunks).toString('utf8'),
         }));
+        res.on('error', finishReject);
+        res.on('aborted', () => finishReject(new Error(`HTTP response aborted for ${options.method} ${options.path}`)));
+        res.on('close', () => {
+          if (!settled) finishReject(new Error(`HTTP response closed before end for ${options.method} ${options.path}`));
+        });
       },
     );
-    req.on('error', rejectPromise);
+
+    timer = setTimeout(() => {
+      const error = new Error(`HTTP request timed out after ${timeoutMs}ms: ${options.method} ${options.path}`);
+      req.destroy(error);
+      finishReject(error);
+    }, timeoutMs);
+    timer.unref();
+
+    req.on('error', finishReject);
+    req.on('close', () => {
+      if (!settled) finishReject(new Error(`HTTP request closed before settlement: ${options.method} ${options.path}`));
+    });
     if (options.body !== undefined) req.write(options.body);
     req.end();
   });
@@ -219,24 +251,19 @@ test('T3-G1 repro: failureExcerpt leaves Basic auth base64, JSON-quoted password
   assert.equal(npmExcerpt.includes(npmToken), true);
 });
 
-test('T3-G2 repro: redactSecrets exhibits quadratic backtracking on long unbroken ASCII strings', () => {
-  const small = 'a'.repeat(2_000);
-  const large = 'a'.repeat(25_000);
-
-  // Warm up JIT/RegExp engine.
-  redactSecrets('a'.repeat(500));
-
-  const t0 = performance.now();
-  redactSecrets(small);
-  const smallMs = performance.now() - t0;
-
-  const t1 = performance.now();
-  redactSecrets(large);
-  const largeMs = performance.now() - t1;
-
-  // For a 12.5x input growth, a linear scanner scales ~12.5x and finishes in < 5ms;
-  // quadratic backtracking here does ~3.1e8 regex steps and takes tens to hundreds of ms.
-  assert.ok(largeMs >= 20, `expected quadratic backtracking delay >= 20ms on 25KB input, got ${largeMs.toFixed(2)}ms (2KB took ${smallMs.toFixed(2)}ms)`);
+test('T3-G2 repro: redactSecrets retains quadratic SECRET_ASSIGNMENT quantifier over 1 MB output buffers', () => {
+  // Deterministic structural + functional check (no wall-clock threshold in CI;
+  // wall-clock scaling is measured separately in scripts/bench/redact-secrets-redos.ts).
+  const evidenceSource = readFileSync(new URL('../../src/gate/evidence.ts', import.meta.url), 'utf8');
+  assert.equal(
+    evidenceSource.includes('[A-Za-z0-9_.-]*(?:${SECRET_WORDS})[A-Za-z0-9_.-]*'),
+    true,
+    'expected overlapping-quantifier SECRET_ASSIGNMENT pattern to remain present until T3-G2 is fixed',
+  );
+  assert.equal(evidenceSource.includes('1_000_000'), true);
+  // Functional sanity check on small inputs.
+  assert.equal(redactSecrets('token=abc12345'), 'token=[redacted]');
+  assert.equal(redactSecrets('a'.repeat(256)), 'a'.repeat(256));
 });
 
 test('T4-G1 repro: http-server lacks Host/Origin/security-header checks, allows cross-root override, and bypasses tool schema validation', async (t) => {
@@ -367,8 +394,11 @@ test('T5-G1/G2/G3 repro: sqlite absolute path ignores roots, docs accepts outsid
   // T5-G1: sqlite:// absolute path outside configured roots succeeds.
   const outsideDb = join(outsideDir, 'external-app.db');
   const db = new DatabaseSync(outsideDb);
-  db.exec("CREATE TABLE secrets(v TEXT); INSERT INTO secrets VALUES ('OUTSIDE_SQLITE_DATA_7788');");
-  db.close();
+  try {
+    db.exec("CREATE TABLE secrets(v TEXT); INSERT INTO secrets VALUES ('OUTSIDE_SQLITE_DATA_7788');");
+  } finally {
+    db.close();
+  }
 
   const sqliteReport = await ingestSqliteSource({
     source: toSqliteUri(outsideDb),
