@@ -439,32 +439,36 @@ test('发现按注入候选顺序返回首个存在且安全的配置', (t) => {
   assert.deepEqual(discovery.missing, [first.path]);
 });
 
-test('TOML 只读 degraded：可解析、apply 拒绝零写', (t) => {
+test('TOML 可安全写入、保留注释与顺序并支持校验备份还原（S4.3）', (t) => {
   const root = rootFor(t);
   const target = targetFor(root, { path: join(root, 'config.toml'), format: 'toml', serverPath: ['mcp_servers'] });
-  const original = '[mcp_servers.other]\ncommand = "x"\nargs = ["y"]\n';
+  const original = '# comment\n[mcp_servers.other]\ncommand = "x"\nargs = ["y"]\n';
   writeFileSync(target.path, original);
 
   const snapshot = readClientConfig(target);
-  assert.equal(snapshot.degraded, true);
+  assert.equal(snapshot.degraded, false);
   assert.equal(snapshot.anoEntry, null);
   assert.equal(snapshot.services.length, 1);
   assert.equal(snapshot.services[0]?.name, 'other');
 
   const plan = planClientConfig(target, DESIRED);
   assert.equal(plan.changed, true);
-  assert.equal(plan.mergedBytes, null);
-  assert.equal(plan.afterHash, null);
-
-  const result = applyClientConfig(target, DESIRED, applyOptions(root));
-  assert.equal(result.applied, false);
-  assert.equal(result.refused, true);
+  assert.ok(plan.mergedBytes !== null);
+  assert.ok(plan.afterHash !== null);
   assert.deepEqual(readConfig(target), Buffer.from(original));
 
-  const installed = installClientConfig(target, DESIRED, applyOptions(root));
-  assert.equal(installed.applied, false);
-  assert.equal(installed.action, 'refused');
+  const result = applyClientConfig(target, DESIRED, { ...applyOptions(root), vendorCli: false });
+  assert.equal(result.applied, true);
+  assert.equal(result.refused, false);
+  assert.ok(readFileSync(target.path, 'utf8').includes('# comment'));
+
+  const restored = restoreClientConfig(target, { ...applyOptions(root), backupId: result.backupId! });
+  assert.equal(restored.applied, true);
   assert.deepEqual(readConfig(target), Buffer.from(original));
+
+  const installed = installClientConfig(target, DESIRED, { ...applyOptions(root), vendorCli: false });
+  assert.equal(installed.applied, true);
+  assert.equal(installed.action, 'installed');
 });
 
 test('卸载只删除 ANO 条目并保留其他服务与未知字段', (t) => {
@@ -640,12 +644,18 @@ test('T-098 统一计划：每个客户端输出路线/目标/备份/动作；�
   assert.equal(codex.target?.format, 'toml');
   assert.ok(codex.reason?.includes('TOML') ?? false);
 
-  for (const id of ['replit-agent', 'tabnine', 'jetbrains-ai', 'codegeex', 'pi', 'zcode'] as const) {
+  for (const id of ['replit-agent', 'tabnine', 'codegeex'] as const) {
     const plan = planFor(id, home, root);
     assert.equal(plan.route, 'skip', `${id} must skip`);
     assert.equal(plan.target, null, `${id} must not receive a config target`);
     assert.equal(plan.backup, null);
+    assert.equal(plan.support.effectiveStatus, 'unsupported');
     assert.ok(plan.reason !== null && plan.reason.length > 0, `${id} must explain the skip`);
+  }
+  for (const id of ['jetbrains-ai', 'pi', 'zcode'] as const) {
+    const plan = planFor(id, home, root);
+    assert.equal(plan.route, 'mcp', `${id} must route to mcp`);
+    assert.ok(plan.target !== null, `${id} must declare a target`);
   }
 
   const qoder = planFor('qoder', home, root);
@@ -781,11 +791,21 @@ test('T-098 批量安装逐客户端隔离失败：一个失败不阻断其他',
   assert.equal(existsSync(join(root, '.mcp.json')), true, 'the healthy client must still be installed');
 });
 
-test('T-098 旧客户端兼容：opencode 走 MCP 批量安装，zcode/pi 跳过', (t) => {
+test('T-098 / S4.2 批量安装：opencode/pi/zcode 走 MCP 路径，unsupported 客户端跳过', (t) => {
   const root = rootFor(t);
   const home = rootFor(t);
-  const plans = [planFor('opencode', home, root), planFor('zcode', home, root), planFor('pi', home, root)];
+  const plans = [
+    planFor('opencode', home, root),
+    planFor('zcode', home, root),
+    planFor('pi', home, root),
+    planFor('codegeex', home, root),
+    planFor('tabnine', home, root),
+  ];
   writeFileSync(join(root, 'opencode.json'), '{}\n');
+  mkdirSync(join(root, '.zcode'), { recursive: true });
+  writeFileSync(join(root, '.zcode', 'config.json'), '{ "mcp": { "servers": {} } }\n');
+  mkdirSync(join(root, '.pi'), { recursive: true });
+  writeFileSync(join(root, '.pi', 'mcp.json'), '{ "mcpServers": {} }\n');
 
   const result = installClientBatch(plans, {
     root,
@@ -793,16 +813,19 @@ test('T-098 旧客户端兼容：opencode 走 MCP 批量安装，zcode/pi 跳过
     confirm: true,
     authorizations: {
       opencode: authorization(root, { clientId: 'opencode' }),
+      zcode: authorization(root, { clientId: 'zcode' }),
+      pi: authorization(root, { clientId: 'pi' }),
     },
   });
 
-  assert.equal(result.summary.installed, 1);
+  assert.equal(result.summary.installed, 3);
   assert.equal(result.summary.skipped, 2);
-  const opencode = result.results.find((entry) => entry.clientId === 'opencode')!;
-  assert.equal(opencode.action, 'installed');
-  assert.equal(existsSync(join(root, 'opencode.json')), true);
+  for (const id of ['opencode', 'zcode', 'pi'] as const) {
+    const item = result.results.find((entry) => entry.clientId === id)!;
+    assert.equal(item.action, 'installed', `${id} must install cleanly`);
+  }
   const skippedIds = result.skipped.map((entry) => entry.clientId).sort();
-  assert.deepEqual(skippedIds, ['pi', 'zcode']);
+  assert.deepEqual(skippedIds, ['codegeex', 'tabnine']);
   for (const entry of result.skipped) {
     assert.ok(entry.reason.length > 0);
   }
@@ -974,8 +997,8 @@ test('T-153 非法 JSON、未知格式与合并容器冲突拒绝', (t) => {
   expectConfigError(() => readClientConfig(target), 'CLIENT_CONFIG_FORMAT', /JSON object at the top level/u);
 
   writeFileSync(target.path, '{}');
-  const yaml = targetFor(root, { format: 'yaml' as ClientConfigFormat });
-  expectConfigError(() => readClientConfig(yaml), 'CLIENT_CONFIG_FORMAT', /Unsupported config format/u);
+  const unknownFmt = targetFor(root, { format: 'ini' as ClientConfigFormat });
+  expectConfigError(() => readClientConfig(unknownFmt), 'CLIENT_CONFIG_FORMAT', /Unsupported config format/u);
 
   writeConfig(target, { mcpServers: ['not-an-object'] });
   expectConfigError(() => planClientConfig(target, DESIRED), 'CLIENT_CONFIG_FORMAT', /not an object/u);

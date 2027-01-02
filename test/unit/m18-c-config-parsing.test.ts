@@ -124,10 +124,10 @@ test('codex: apply without an auditable statement refuses and writes nothing', a
   assert.equal(readFileSync(configPath, 'utf8').includes('mcp_servers.ano'), false);
 });
 
-test('codex: valid authorization reaches the writer and reports the TOML refusal reason', async (t) => {
+test('codex: valid authorization writes TOML preserving comments and sibling services (S4.3)', async (t) => {
   const { root, home, configPath } = codexFixture(t);
-  m18cWriteText(configPath, ['[mcp_servers.other]', 'command = "other"', ''].join('\n'));
-  const adapter = createCodexAdapter({ home, root });
+  m18cWriteText(configPath, ['# keep me', '[mcp_servers.other]', 'command = "other"', ''].join('\n'));
+  const adapter = createCodexAdapter({ home, root, probePaths: [] });
 
   const applied = await adapter.config(
     m18cConfig({
@@ -137,9 +137,12 @@ test('codex: valid authorization reaches the writer and reports the TOML refusal
       authorization: m18cAuthz(root, 'codex', { statement: 'Authorize ANO codex configuration' }),
     }),
   );
-  assert.equal(applied.mode, 'dry-run');
+  assert.equal(applied.mode, 'apply');
   assert.equal(applied.changes.length > 0, true);
-  assert.ok(m18cWarnings(applied).some((line) => /read-only|refused|toml/i.test(line)));
+  const text = readFileSync(configPath, 'utf8');
+  assert.ok(text.includes('# keep me'));
+  assert.ok(text.includes('[mcp_servers.other]'));
+  assert.ok(text.includes('[mcp_servers.ano]'));
 });
 
 interface ClaudeFixture {

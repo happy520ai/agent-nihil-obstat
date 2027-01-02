@@ -1,23 +1,23 @@
 /**
- * Replit Agent client adapter (ADR-008 §3/§5, M12/T-094).
+ * Replit Agent client adapter (ADR-008 §3/§5, updated by ADR-018 S4).
  *
- * Replit Agent is a cloud-only service. The official documentation
- * (`https://docs.replit.com/replitai/agent`, fetched 2026-11-23) describes a
- * Web/Project-Editor chat workflow and does not publish a local MCP server
- * configuration, a local CLI, or a public HTTP API for the agent.
+ * Official documentation (verified 2027-01-02):
+ * - Replit now documents MCP integrations (`https://docs.replit.com/features/mcp/overview`
+ *   and `https://docs.replit.com/build/connect-via-mcp`), including custom MCP
+ *   servers added by remote Base URL in Web settings.
+ * - It does NOT launch a local stdio MCP server process (which ANO uses) and
+ *   has no local configuration file.
+ * - As of November 2026, Replit's free Starter plan is closed to new builders
+ *   (`https://docs.replit.com/billing/plans/starter-plan`; only a 3-day free
+ *   trial of Core is offered, and third-party connectors require Core).
  *
- * Therefore this adapter:
+ * Under ADR-018 S4, Replit Agent is marked `unsupported`:
  * - declares no local identity source and never guesses one;
- * - never generates a local MCP/config file (doing so would be an invalid
- *   config for a cloud-only product);
+ * - never generates a local MCP/config file;
  * - keeps configured/mcp/tools/brief/instructions/history/output-interception
  *   unavailable and never reports a cloud capability as validated local control;
  * - offers an explicit Web workflow fallback in `orchestration`
  *   (`mode:'explicit-workflow'`).
- *
- * `verify` still delegates to the shared injectable stdio verifier so the
- * mechanism can be tested synthetically; a synthetic pass is never a Replit
- * compatibility claim.
  */
 
 import { resolve } from 'node:path';
@@ -54,7 +54,7 @@ import { verifyStdioMcp } from './types.ts';
 export const REPLIT_AGENT_IDENTITY_SOURCES = [] as const;
 
 export const REPLIT_AGENT_CLOUD_ONLY_NOTE =
-  'Replit Agent is cloud-only: no local MCP server configuration, local CLI, or public agent HTTP API is publicly documented';
+  'Replit Agent is cloud-only and unsupported under ADR-018: official custom MCP is remote URL-only (no local stdio server) and the free Starter plan closed to new builders in 2026-11';
 
 export const REPLIT_AGENT_WORKFLOW_NOTE =
   'explicit workflow only: drive the Replit Web agent manually; this adapter does not claim local or automated takeover';

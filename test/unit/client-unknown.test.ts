@@ -257,21 +257,21 @@ function allVerdictsUnavailable(verdicts: Record<CapabilityLayer, ClientVerdict>
 // DSH / Pi: unknown degradation, no fabrication
 // ---------------------------------------------------------------------------
 
-test('registry resolves dsh to deepseek-harness declared and keeps pi unknown', () => {
-  // ADR-008 §8: `dsh` is an alias of the canonical `deepseek-harness`; it is no
-  // longer a permanent unknown id.
+test('registry resolves dsh to deepseek-harness declared and pi to declared (S4.2)', () => {
+  // ADR-008 §8 & ADR-018 S4: both `dsh` (`deepseek-harness`) and `pi` now
+  // have verified identities and MCP interfaces; neither is permanently unknown.
   assert.equal(resolveClientId('dsh'), 'deepseek-harness');
   assert.equal(getDescriptor('dsh').id, 'deepseek-harness');
   assert.equal(getDescriptor('dsh').alias, 'dsh');
   assert.equal(getDescriptor('dsh').identityStatus, 'declared');
-  assert.equal(getDescriptor('pi').identityStatus, 'unknown');
+  assert.equal(getDescriptor('pi').identityStatus, 'declared');
   const unknownIds = UNKNOWN_CLIENT_IDS as readonly string[];
-  assert.equal(unknownIds.includes('pi'), true);
+  assert.equal(unknownIds.includes('pi'), false);
   assert.equal(unknownIds.includes('deepseek-harness'), false);
 });
 
 test('unknown adapters never crash, never guess paths and never validate', async () => {
-  for (const id of UNKNOWN_CLIENT_IDS) {
+  for (const id of ['unidentified-host'] as const) {
     const adapter = createUnknownAdapter(id, { now: () => AT });
     assert.deepEqual(adapter.identitySources, []);
 
@@ -301,7 +301,7 @@ test('unknown adapters never crash, never guess paths and never validate', async
 });
 
 test('enforceUnknownReport caps a lying report to unknown degradation', () => {
-  const lying = buildUnknownClientReport('pi', AT);
+  const lying = buildUnknownClientReport('unidentified-host', AT);
   const fake = {
     ...lying,
     status: 'ready' as const,
@@ -318,9 +318,9 @@ test('enforceUnknownReport caps a lying report to unknown degradation', () => {
   assert.ok(allLayersUnavailable(enforced));
 });
 
-test('doctor keeps pi unknown against a lying adapter and resolves dsh to the declared deepseek-harness identity', async () => {
+test('doctor enforces unknown guard on identity-unknown descriptors and keeps declared dsh/pi unmeasured', async () => {
   const lyingReport = (id: ClientId): ClientReport => {
-    const base = buildUnknownClientReport('pi', AT);
+    const base = buildUnknownClientReport(id, AT);
     return {
       ...base,
       clientId: id,
@@ -349,18 +349,14 @@ test('doctor keeps pi unknown against a lying adapter and resolves dsh to the de
     verify: async () => ({ handshake: null, tools: null, brief: null, verdicts: emptyVerdicts(), errors: [] }),
   });
 
-  // Pi: identity unknown, so even a lying injected adapter is forced back to
-  // the unknown degradation.
-  for (const id of ['pi'] as const) {
-    const report = await doctorClient(getDescriptor(id), { adapters: { [id]: lying(id) }, now: () => AT });
-    assert.equal(report.status, 'unknown');
-    assert.equal(report.coreVerdict, 'unavailable');
-    assert.ok(allLayersUnavailable(report));
-  }
+  // An identity-unknown descriptor is forced back to the unknown degradation even with a lying adapter.
+  const unknownDescriptor = { ...getDescriptor('pi'), identityStatus: 'unknown' as const };
+  const unknownReport = await doctorClient(unknownDescriptor, { adapters: { pi: lying('pi') }, now: () => AT });
+  assert.equal(unknownReport.status, 'unknown');
+  assert.equal(unknownReport.coreVerdict, 'unavailable');
+  assert.ok(allLayersUnavailable(unknownReport));
 
-  // dsh: alias of deepseek-harness (ADR-008 §8), identityStatus declared. The
-  // unknown gate no longer applies, but with no local measurement the report is
-  // still not upgraded to ready/validated.
+  // dsh and pi: declared identities; with no local measurement neither is upgraded to ready/validated.
   const dshDescriptor = getDescriptor('dsh');
   assert.equal(dshDescriptor.id, 'deepseek-harness');
   assert.equal(dshDescriptor.identityStatus, 'declared');
@@ -372,20 +368,14 @@ test('doctor keeps pi unknown against a lying adapter and resolves dsh to the de
 
   const run = await doctorClients({
     clientIds: ['deepseek-harness', 'pi'],
-    adapters: { pi: lying('pi') },
     probePaths: [],
     env: { PATH: '' },
     now: () => AT,
   });
   assert.equal(run.clients.length, 2);
   for (const report of run.clients) {
-    if (report.clientId === 'pi') {
-      assert.equal(report.status, 'unknown');
-    } else {
-      assert.equal(report.clientId, 'deepseek-harness');
-      assert.notEqual(report.status, 'unknown');
-      assert.notEqual(report.status, 'ready');
-    }
+    assert.notEqual(report.status, 'unknown');
+    assert.notEqual(report.status, 'ready');
     assert.ok(allLayersUnavailable(report));
   }
 });
@@ -476,8 +466,17 @@ test('external adapter rejects unknown, legacy-alias and identity-unknown ids', 
   assert.equal(legacyAlias.ok, false);
   assert.ok(legacyAlias.issues.some((issue) => issue.code === 'ID_UNKNOWN'));
 
-  // `pi` has no verified identity and stays ID_IDENTITY_UNKNOWN.
-  const identityUnknown = validateExternalAdapter(declaration({ id: 'pi' }), validValidation);
+  // `pi` graduated to declared and accepts third-party extensions; an
+  // identity-unknown registry entry is still rejected with ID_IDENTITY_UNKNOWN.
+  const piValid = validateExternalAdapter(declaration({ id: 'pi' }), validValidation);
+  assert.equal(piValid.ok, true);
+  const unknownRegistry = {
+    descriptors: [{ ...getDescriptor('pi'), identityStatus: 'unknown' as const }],
+    list: () => [{ ...getDescriptor('pi'), identityStatus: 'unknown' as const }],
+    has: (id: string) => id === 'pi',
+    get: () => ({ ...getDescriptor('pi'), identityStatus: 'unknown' as const }),
+  };
+  const identityUnknown = validateExternalAdapter(declaration({ id: 'pi' }), validValidation, unknownRegistry);
   assert.equal(identityUnknown.ok, false);
   assert.ok(identityUnknown.issues.some((issue) => issue.code === 'ID_IDENTITY_UNKNOWN'));
 });

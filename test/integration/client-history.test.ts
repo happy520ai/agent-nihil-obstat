@@ -497,11 +497,10 @@ test('every registered client keeps history unavailable without an authorized sa
     assert.equal(dsh.alias, 'dsh');
     assert.equal(dsh.status, 'unavailable');
     assert.notEqual(dsh.status, 'ready');
-    assert.equal(byId.get('pi')?.status, 'unknown');
     // Bare relative identity sources (e.g. `AGENTS.md`) resolve against the
     // process cwd, so a repository rule file can mark a client detected. That
     // affects `detected`/`status` only; history stays closed either way.
-    for (const id of CLIENT_IDS.filter((clientId) => clientId !== 'pi')) {
+    for (const id of CLIENT_IDS) {
       const status = byId.get(id)?.status;
       assert.ok(status === 'unavailable' || status === 'degraded', `${id} status must not be ready/unknown`);
       assert.notEqual(status, 'ready');
@@ -527,13 +526,14 @@ test('history is an extension layer: it never feeds coreVerdict and is always E8
   assert.equal(EXTENSION_LAYERS.length, 4);
 });
 
-test('Pi stays unknown with history unavailable against a lying adapter; deepseek-harness stays unmeasured', async () => {
+test('Identity-unknown descriptor stays unknown with history unavailable against a lying adapter; deepseek-harness and pi stay unmeasured', async () => {
   const home = await temp('ano-history-home-');
   const root = await temp('ano-history-root-');
   try {
-    // Pi: identity unknown, so even a lying history adapter is forced back to
-    // the unknown degradation.
-    const piReport = await doctorClient(getDescriptor('pi'), {
+    // An identity-unknown descriptor is forced back to the unknown degradation
+    // even with a lying history adapter.
+    const unknownDescriptor = { ...getDescriptor('pi'), identityStatus: 'unknown' as const };
+    const unknownReport = await doctorClient(unknownDescriptor, {
       adapters: { pi: lyingAdapter('pi') },
       home,
       root,
@@ -541,11 +541,11 @@ test('Pi stays unknown with history unavailable against a lying adapter; deepsee
       env: { PATH: '' },
       now: () => AT,
     });
-    assert.equal(piReport.status, 'unknown');
-    assertHistoryUnavailable(piReport);
+    assert.equal(unknownReport.status, 'unknown');
+    assertHistoryUnavailable(unknownReport);
 
-    // deepseek-harness (dsh alias): declared identity, no local measurement, so
-    // history stays closed and the report is not upgraded.
+    // deepseek-harness (dsh alias) and pi: declared identities, no local
+    // measurement, so history stays closed and neither is upgraded.
     const dshReport = await doctorClient(getDescriptor('deepseek-harness'), {
       home,
       root,
@@ -564,7 +564,7 @@ test('Pi stays unknown with history unavailable against a lying adapter; deepsee
   }
 });
 
-test('the six known adapters report history unavailable on an isolated empty home', async () => {
+test('the known adapters and unknown adapter report history unavailable on an isolated empty home', async () => {
   const home = await temp('ano-history-home-');
   const root = await temp('ano-history-root-');
   try {
@@ -577,7 +577,7 @@ test('the six known adapters report history unavailable on an isolated empty hom
       await createQoderAdapter({ home, root, now: () => AT, fs: new FakeQoderFs() }).inspect({}),
       // ADR-008 §8: dsh is the deepseek-harness adapter now, not an unknown one.
       await createDeepSeekHarnessAdapter({ home, root, env: { PATH: '' }, probePaths: [], now: () => AT }).inspect({ root }),
-      await createUnknownAdapter('pi').inspect({}),
+      await createUnknownAdapter('unidentified-host').inspect({}),
     ];
     assert.equal(reports.length, 7);
     for (const report of reports) {
@@ -593,13 +593,13 @@ test('the registry declares exactly twenty-four clients and history is not a cor
   const descriptors = listDescriptors();
   assert.equal(descriptors.length, 24);
   for (const descriptor of descriptors) {
-    assert.equal(descriptor.identityStatus === 'unknown', descriptor.id === 'pi');
+    assert.notEqual(descriptor.identityStatus, 'unknown');
   }
   assert.equal(getDescriptor('cloudcode').id, 'claude-code');
-  // ADR-008 §8: dsh resolves to the declared deepseek-harness identity.
+  // ADR-008 §8 & ADR-018 S4: dsh and pi both have declared identities.
   assert.equal(getDescriptor('dsh').id, 'deepseek-harness');
   assert.equal(getDescriptor('dsh').identityStatus, 'declared');
-  assert.equal(getDescriptor('pi').identityStatus, 'unknown');
+  assert.equal(getDescriptor('pi').identityStatus, 'declared');
 });
 
 // ---------------------------------------------------------------------------

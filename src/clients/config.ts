@@ -3,6 +3,31 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalJson, sha256Hex } from '../connect/canonical.ts';
 import { anchoredPath } from '../core/paths.ts';
+import {
+  extractConfigComments,
+  parseJsoncDocument,
+  parseYamlDocument,
+  patchJsoncServerEntry,
+  patchTomlServerEntry,
+  patchYamlServerEntry,
+} from './config-formats.ts';
+import {
+  findVendorExecutable,
+  resolveVendorCliAction,
+  runVendorCli,
+  type VendorCliRunner,
+} from './vendor-cli.ts';
+
+export { parseJsoncDocument, parseYamlDocument, patchJsoncServerEntry, patchTomlServerEntry, patchYamlServerEntry } from './config-formats.ts';
+export {
+  findVendorExecutable,
+  resolveVendorCliAction,
+  runVendorCli,
+  type VendorCliInvocation,
+  type VendorCliResolution,
+  type VendorCliRunResult,
+  type VendorCliRunner,
+} from './vendor-cli.ts';
 
 /**
  * Client configuration read/write adapter (ADR-007 §5.4 `config`, M11/T-081).
@@ -36,7 +61,7 @@ export const CLIENT_CONFIG_INSTALL_SCHEMA = 'ano.client-install/1' as const;
 export const CLIENT_CONFIG_SCOPES = ['detect', 'inspect', 'config', 'install', 'restore'] as const;
 export type ClientConfigScopeName = (typeof CLIENT_CONFIG_SCOPES)[number];
 
-export type ClientConfigFormat = 'json' | 'toml';
+export type ClientConfigFormat = 'json' | 'jsonc' | 'toml' | 'yaml';
 export type ClientConfigScope = 'user' | 'project' | 'workspace';
 
 /**
@@ -83,9 +108,11 @@ export interface ClientConfigSnapshot {
   readonly bytes: number;
   readonly beforeHash: string | null;
   readonly format: ClientConfigFormat;
-  /** TOML (and any non-JSON format) is read-only in v1; flagged degraded. */
+  /** True only when a format cannot be written safely; json/jsonc/toml/yaml are all writable in S4.3. */
   readonly degraded: boolean;
   readonly document: unknown;
+  /** Original UTF-8 text of an existing file so comment-preserving patchers operate on exact bytes. */
+  readonly rawText?: string | null;
   readonly containerFound: boolean;
   readonly services: readonly ClientConfigServiceEntry[];
   readonly anoEntry: unknown;
@@ -129,6 +156,8 @@ export interface ClientConfigResult {
   readonly backupPath: string | null;
   readonly restoredOnFailure: boolean;
   readonly error: string | null;
+  /** Which write mechanism applied the change when `applied` is true. */
+  readonly writer?: 'file' | 'vendor-cli' | null;
 }
 
 export interface ClientConfigBackup {
@@ -182,6 +211,12 @@ export interface ClientConfigApplyOptions {
   readonly now?: string;
   readonly io?: ClientConfigIo;
   readonly hooks?: ClientConfigHooks;
+  /** Prefer a verified non-interactive vendor CLI (`codex mcp add`, `pi mcp add -l`) when available; defaults to true. */
+  readonly vendorCli?: boolean;
+  /** Injectable vendor CLI seam for deterministic testing. */
+  readonly vendorCliRunner?: VendorCliRunner;
+  /** Executable probe paths used to locate vendor CLIs; empty array keeps calls hermetic (file writer). */
+  readonly probePaths?: readonly string[];
 }
 
 export type ClientConfigErrorCode =
@@ -371,9 +406,18 @@ export function assertSafeServerPath(serverPath: readonly string[]): void {
   }
 }
 
+function assertSafeServerName(serverName: string): void {
+  if (typeof serverName !== 'string' || serverName.length === 0 || serverName.includes('\0')) {
+    throw new ClientConfigError('CLIENT_CONFIG_PATH', 'serverName must be a non-empty string');
+  }
+  if (RESERVED_SERVER_PATH_KEYS.has(serverName)) {
+    throw new ClientConfigError('CLIENT_CONFIG_PATH', `Refusing reserved serverName: ${serverName}`);
+  }
+}
+
 /**
  * Resolve and validate a target path. Refuses escape from the declared scope,
- * symlinked files/directories, non-regular files, and reserved serverPath keys.
+ * symlinked files/directories, non-regular files, and reserved serverPath/serverName keys.
  */
 export function assertSafeTargetPath(target: ClientConfigTarget): string {
   if (typeof target.path !== 'string' || target.path.trim().length === 0) {
@@ -383,9 +427,7 @@ export function assertSafeTargetPath(target: ClientConfigTarget): string {
     throw new ClientConfigError('CLIENT_CONFIG_PATH', 'allowedRoot must be a non-empty string');
   }
   assertSafeServerPath(target.serverPath);
-  if (typeof target.serverName !== 'string' || target.serverName.length === 0) {
-    throw new ClientConfigError('CLIENT_CONFIG_PATH', 'serverName must be a non-empty string');
-  }
+  assertSafeServerName(target.serverName);
   assertSafeClientId(target.clientId);
 
   const allowedRoot = resolve(target.allowedRoot);
@@ -725,19 +767,44 @@ function servicesOf(container: Record<string, unknown> | null): ClientConfigServ
   return Object.entries(container).map(([name, value]) => ({ name, value }));
 }
 
+function formatError(message: string): ClientConfigError {
+  return new ClientConfigError('CLIENT_CONFIG_FORMAT', message);
+}
+
+function isSupportedFormat(format: unknown): format is ClientConfigFormat {
+  return format === 'json' || format === 'jsonc' || format === 'toml' || format === 'yaml';
+}
+
+function backupExtension(format: unknown): string {
+  switch (format) {
+    case 'toml':
+      return 'toml';
+    case 'yaml':
+      return 'yaml';
+    case 'jsonc':
+      return 'jsonc';
+    default:
+      return 'json';
+  }
+}
+
 function emptySnapshot(target: ClientConfigTarget): ClientConfigSnapshot {
+  if (!isSupportedFormat(target.format)) {
+    throw new ClientConfigError('CLIENT_CONFIG_FORMAT', `Unsupported config format: ${String(target.format)}`);
+  }
   return {
     target,
     exists: false,
     bytes: 0,
     beforeHash: null,
     format: target.format,
-    degraded: target.format !== 'json',
+    degraded: false,
     document: null,
+    rawText: null,
     containerFound: false,
     services: [],
     anoEntry: null,
-    warnings: target.format === 'toml' ? ['TOML configs are read-only in v1; apply is refused'] : [],
+    warnings: [],
   };
 }
 
@@ -751,25 +818,29 @@ export function readClientConfig(target: ClientConfigTarget): ClientConfigSnapsh
     throw new ClientConfigError('CLIENT_CONFIG_FORMAT', `Unable to read ${file}: ${errorMessage(error)}`);
   }
   const beforeHash = sha256Hex(bytes);
+  const rawText = bytes.toString('utf8');
   const warnings: string[] = [];
   let document: unknown;
   if (target.format === 'json') {
     try {
-      document = JSON.parse(bytes.toString('utf8')) as unknown;
+      document = JSON.parse(rawText) as unknown;
     } catch (error) {
       throw new ClientConfigError('CLIENT_CONFIG_FORMAT', `${file} is not valid JSON: ${errorMessage(error)}`);
     }
     if (!isPlainObject(document)) {
       throw new ClientConfigError('CLIENT_CONFIG_FORMAT', `${file} must contain a JSON object at the top level`);
     }
+  } else if (target.format === 'jsonc') {
+    document = parseJsoncDocument(rawText, formatError);
   } else if (target.format === 'toml') {
     try {
-      document = parseTomlDocument(bytes.toString('utf8'));
+      document = parseTomlDocument(rawText);
     } catch (error) {
       if (error instanceof ClientConfigError) throw error;
       throw new ClientConfigError('CLIENT_CONFIG_FORMAT', `${file} is not valid TOML: ${errorMessage(error)}`);
     }
-    warnings.push('TOML configs are read-only in v1; apply is refused');
+  } else if (target.format === 'yaml') {
+    document = parseYamlDocument(rawText, formatError);
   } else {
     throw new ClientConfigError('CLIENT_CONFIG_FORMAT', `Unsupported config format: ${String(target.format)}`);
   }
@@ -780,8 +851,9 @@ export function readClientConfig(target: ClientConfigTarget): ClientConfigSnapsh
     bytes: bytes.length,
     beforeHash,
     format: target.format,
-    degraded: target.format !== 'json',
+    degraded: false,
     document,
+    rawText,
     containerFound: found,
     services: servicesOf(container),
     anoEntry: container !== null && Object.hasOwn(container, target.serverName) ? container[target.serverName] : null,
@@ -821,6 +893,16 @@ interface MergeOutcome {
   readonly kind: ClientConfigChange['kind'];
 }
 
+function mergePlainEntry(before: unknown, entry: Record<string, unknown>): Record<string, unknown> {
+  if (!isPlainObject(before)) return structuredClone(entry);
+  const merged = structuredClone(before);
+  for (const [k, v] of Object.entries(entry)) {
+    if (v === undefined) continue;
+    merged[k] = isPlainObject(v) && isPlainObject(merged[k]) ? mergePlainEntry(merged[k], v) : structuredClone(v);
+  }
+  return merged;
+}
+
 function mergeServerEntry(
   document: Record<string, unknown>,
   target: ClientConfigTarget,
@@ -829,6 +911,7 @@ function mergeServerEntry(
   // Defense in depth: the target validator already rejects reserved keys, but
   // the merge must stay safe even when called directly with an untrusted path.
   assertSafeServerPath(target.serverPath);
+  assertSafeServerName(target.serverName);
   const clone = structuredClone(document);
   let current: Record<string, unknown> = clone;
   for (const segment of target.serverPath) {
@@ -851,18 +934,52 @@ function mergeServerEntry(
     delete current[target.serverName];
     return { document: clone, container: current, before, after: null, changed: true, kind: 'remove-server' };
   }
-  if (has && deepEqual(current[target.serverName], entry)) {
-    return { document: clone, container: current, before, after: entry, changed: false, kind: 'unchanged' };
+  // Field-level merge preserves pre-existing vendor-private unknown keys inside `target.serverName`.
+  const mergedEntry = has ? mergePlainEntry(before, entry) : structuredClone(entry);
+  if (has && deepEqual(before, mergedEntry)) {
+    return { document: clone, container: current, before, after: mergedEntry, changed: false, kind: 'unchanged' };
   }
-  current[target.serverName] = entry;
+  current[target.serverName] = mergedEntry;
   return {
     document: clone,
     container: current,
     before,
-    after: entry,
+    after: mergedEntry,
     changed: true,
     kind: has ? 'update-server' : 'add-server',
   };
+}
+
+function serializePlannedBytes(
+  target: ClientConfigTarget,
+  snapshot: ClientConfigSnapshot,
+  outcomeDocument: Record<string, unknown>,
+  entry: Record<string, unknown> | null,
+): Buffer {
+  const originalText = snapshot.rawText ?? '';
+  switch (target.format) {
+    case 'json':
+      return Buffer.from(stringifyJson(outcomeDocument), 'utf8');
+    case 'jsonc':
+      if (!snapshot.exists || originalText.trim().length === 0) {
+        return Buffer.from(stringifyJson(outcomeDocument), 'utf8');
+      }
+      return Buffer.from(
+        patchJsoncServerEntry(originalText, target.serverPath, target.serverName, entry, formatError),
+        'utf8',
+      );
+    case 'toml': {
+      const patched = patchTomlServerEntry(originalText, target.serverPath, target.serverName, entry, formatError);
+      // Validate our patched TOML parses cleanly before planning succeeds.
+      parseTomlDocument(patched);
+      return Buffer.from(patched, 'utf8');
+    }
+    case 'yaml':
+      return Buffer.from(
+        patchYamlServerEntry(originalText, target.serverPath, target.serverName, entry, formatError),
+        'utf8',
+      );
+  }
 }
 
 function planFromSnapshot(target: ClientConfigTarget, snapshot: ClientConfigSnapshot, entry: Record<string, unknown> | null): ClientConfigPlan {
@@ -882,7 +999,7 @@ function planFromSnapshot(target: ClientConfigTarget, snapshot: ClientConfigSnap
       };
     }
     const outcome = mergeServerEntry({}, target, entry);
-    const mergedBytes = target.format === 'json' ? Buffer.from(stringifyJson(outcome.document), 'utf8') : null;
+    const mergedBytes = serializePlannedBytes(target, snapshot, outcome.document, entry);
     return {
       target,
       snapshot,
@@ -897,7 +1014,7 @@ function planFromSnapshot(target: ClientConfigTarget, snapshot: ClientConfigSnap
       before: null,
       after: entry,
       mergedBytes,
-      afterHash: mergedBytes === null ? null : sha256Hex(mergedBytes),
+      afterHash: sha256Hex(mergedBytes),
       warnings: baseWarnings,
     };
   }
@@ -918,7 +1035,7 @@ function planFromSnapshot(target: ClientConfigTarget, snapshot: ClientConfigSnap
       warnings: baseWarnings,
     };
   }
-  const mergedBytes = target.format === 'json' ? Buffer.from(stringifyJson(outcome.document), 'utf8') : null;
+  const mergedBytes = serializePlannedBytes(target, snapshot, outcome.document, entry);
   const change: ClientConfigChange = {
     kind: outcome.kind,
     serverName: target.serverName,
@@ -934,7 +1051,7 @@ function planFromSnapshot(target: ClientConfigTarget, snapshot: ClientConfigSnap
     before: outcome.before,
     after: outcome.after,
     mergedBytes,
-    afterHash: mergedBytes === null ? null : sha256Hex(mergedBytes),
+    afterHash: sha256Hex(mergedBytes),
     warnings: baseWarnings,
   };
 }
@@ -968,7 +1085,7 @@ export function backupClientConfig(
   if (existsSync(dir)) {
     throw new ClientConfigError('CLIENT_CONFIG_BACKUP', `Backup already exists: ${id}`);
   }
-  const extension = target.format === 'toml' ? 'toml' : 'json';
+  const extension = backupExtension(target.format);
   const file = join(dir, `config.${extension}`);
   const manifestPath = join(dir, 'manifest.json');
   const beforeHash = sha256Hex(original);
@@ -1043,7 +1160,7 @@ export function verifyClientConfigBackup(root: string, clientId: string, id: str
   if (manifest.root !== projectRoot) errors.push('manifest root mismatch');
   beforeHash = typeof manifest.beforeHash === 'string' ? manifest.beforeHash : null;
   bytes = typeof manifest.bytes === 'number' ? manifest.bytes : 0;
-  const artifact = join(dir, `config.${manifest.format === 'toml' ? 'toml' : 'json'}`);
+  const artifact = join(dir, `config.${backupExtension(manifest.format)}`);
   path = artifact;
   let content: Buffer;
   try {
@@ -1139,11 +1256,11 @@ function restoreBytes(file: string, original: Buffer, io?: ClientConfigIo): void
   }
 }
 
-function assertPreserved(before: unknown, after: unknown, target: ClientConfigTarget): void {
+function assertPreserved(before: unknown, after: unknown, target: ClientConfigTarget, entry: Record<string, unknown> | null): void {
   // Every value present before the write must still be present and equal after
-  // it, except the ANO entry itself. This subset check allows creating a
-  // missing servers container while any dropped or mutated unknown field, other
-  // MCP service, or nested value fails verification.
+  // it, except keys explicitly overwritten in the ANO entry (or the whole ANO
+  // entry when removing it). Unknown vendor-private keys inside an updated ANO
+  // entry are also checked and must be preserved.
   const containerTrail = target.serverPath.join('.');
   const walk = (expected: unknown, actual: unknown, trail: string): void => {
     if (isPlainObject(expected)) {
@@ -1151,7 +1268,18 @@ function assertPreserved(before: unknown, after: unknown, target: ClientConfigTa
         throw new ClientConfigError('CLIENT_CONFIG_WRITE', `Written config dropped or changed the object at ${trail || '/'}`);
       }
       for (const [key, value] of Object.entries(expected)) {
-        if (trail === containerTrail && key === target.serverName) continue;
+        if (trail === containerTrail && key === target.serverName) {
+          if (entry !== null && isPlainObject(value) && isPlainObject(actual[key])) {
+            const actualAno = actual[key] as Record<string, unknown>;
+            for (const [anoKey, anoVal] of Object.entries(value)) {
+              if (Object.hasOwn(entry, anoKey)) continue;
+              if (!Object.hasOwn(actualAno, anoKey) || !deepEqual(anoVal, actualAno[anoKey])) {
+                throw new ClientConfigError('CLIENT_CONFIG_WRITE', `Written config dropped or changed unknown key ${containerTrail}.${target.serverName}.${anoKey}`);
+              }
+            }
+          }
+          continue;
+        }
         if (!Object.hasOwn(actual, key)) {
           throw new ClientConfigError('CLIENT_CONFIG_WRITE', `Written config dropped the existing key ${trail === '' ? key : `${trail}.${key}`}`);
         }
@@ -1175,19 +1303,42 @@ function assertPreserved(before: unknown, after: unknown, target: ClientConfigTa
   walk(before, after, '');
 }
 
-function verifyWrittenConfig(target: ClientConfigTarget, entry: Record<string, unknown> | null, before: unknown, expectedHash: string): ClientConfigSnapshot {
+function vendorPreservedComments(beforeText: string, afterText: string, format: ClientConfigFormat): boolean {
+  const beforeComments = extractConfigComments(beforeText, format);
+  if (beforeComments.length === 0) return true;
+  const afterCounts = new Map<string, number>();
+  for (const comment of extractConfigComments(afterText, format)) {
+    afterCounts.set(comment, (afterCounts.get(comment) ?? 0) + 1);
+  }
+  const beforeCounts = new Map<string, number>();
+  for (const comment of beforeComments) {
+    beforeCounts.set(comment, (beforeCounts.get(comment) ?? 0) + 1);
+  }
+  for (const [comment, needed] of beforeCounts.entries()) {
+    if ((afterCounts.get(comment) ?? 0) < needed) return false;
+  }
+  return true;
+}
+
+function verifyWrittenConfig(
+  target: ClientConfigTarget,
+  entry: Record<string, unknown> | null,
+  expectedAno: unknown,
+  before: unknown,
+  expectedHash: string | null,
+): ClientConfigSnapshot {
   const snapshot = readClientConfig(target);
-  if (snapshot.beforeHash !== expectedHash) {
+  if (expectedHash !== null && snapshot.beforeHash !== expectedHash) {
     throw new ClientConfigError('CLIENT_CONFIG_WRITE', 'Written config hash does not match the planned bytes');
   }
   if (entry === null) {
     if (snapshot.anoEntry !== null) {
       throw new ClientConfigError('CLIENT_CONFIG_WRITE', 'Written config still contains the ANO entry');
     }
-  } else if (!deepEqual(snapshot.anoEntry, entry)) {
+  } else if (!deepEqual(snapshot.anoEntry, expectedAno)) {
     throw new ClientConfigError('CLIENT_CONFIG_WRITE', 'Written config does not contain the intended ANO entry');
   }
-  assertPreserved(before, snapshot.document, target);
+  assertPreserved(before, snapshot.document, target, entry);
   return snapshot;
 }
 
@@ -1244,10 +1395,10 @@ export function applyClientConfig(
       warnings: [...plan.warnings, `apply refused (${reason}); dry-run only`],
     });
   }
-  if (target.format !== 'json') {
+  if (!isSupportedFormat(target.format)) {
     return resultFor(target, plan, {
       refused: true,
-      warnings: [...plan.warnings, 'apply refused: TOML configs are read-only in v1; dry-run only'],
+      warnings: [...plan.warnings, `apply refused: unsupported config format ${String(target.format)}; dry-run only`],
     });
   }
 
@@ -1281,11 +1432,66 @@ export function applyClientConfig(
 
   const mergedBytes = plan.mergedBytes;
   if (mergedBytes === null) {
-      throw new ClientConfigError('CLIENT_CONFIG_FORMAT', 'Refusing to write a config format that is read-only in v1');
+    throw new ClientConfigError('CLIENT_CONFIG_FORMAT', `Refusing to write config format without planned bytes: ${target.format}`);
   }
+
+  let writer: 'file' | 'vendor-cli' = 'file';
+  let finalHash = sha256Hex(mergedBytes);
+
   try {
-    atomicWriteFile(file, mergedBytes, io);
-    verifyWrittenConfig(target, entry, plan.snapshot.document, sha256Hex(mergedBytes));
+    let usedVendorCli = false;
+    if (options.vendorCli !== false && io === undefined) {
+      const cliResolution = resolveVendorCliAction(target, entry, {
+        root,
+        existingEntry: plan.snapshot.anoEntry,
+      });
+      if (cliResolution.supported) {
+        const hasRunnerOrBinary =
+          options.vendorCliRunner !== undefined ||
+          findVendorExecutable(cliResolution.invocation.command, options.probePaths) !== null;
+        if (hasRunnerOrBinary) {
+          const cliOutcome = runVendorCli(cliResolution.invocation, {
+            ...(options.vendorCliRunner === undefined ? {} : { runner: options.vendorCliRunner }),
+            ...(options.probePaths === undefined ? {} : { probePaths: options.probePaths }),
+          });
+          if (!cliOutcome.ok) {
+            // ONLY fall back to surgical file writer when the vendor binary was
+            // explicitly absent (`notFound === true` / ENOENT before starting).
+            // Any timeout, signal, non-zero exit, or runner failure must roll back!
+            if (options.vendorCliRunner !== undefined || cliOutcome.notFound !== true) {
+              throw new ClientConfigError(
+                'CLIENT_CONFIG_WRITE',
+                `Vendor CLI ${cliResolution.invocation.description} failed: ${cliOutcome.error ?? cliOutcome.stderr}`,
+              );
+            }
+          } else {
+            const verified = verifyWrittenConfig(target, entry, plan.after, plan.snapshot.document, null);
+            const afterText = readFileSync(file, 'utf8');
+            if (!vendorPreservedComments(original.toString('utf8'), afterText, target.format)) {
+              if (options.vendorCliRunner !== undefined) {
+                throw new ClientConfigError(
+                  'CLIENT_CONFIG_WRITE',
+                  `Vendor CLI ${cliResolution.invocation.description} stripped existing comments`,
+                );
+              }
+              // Restore exact original bytes before falling back to the comment-preserving file writer.
+              restoreBytes(file, original, io);
+            } else {
+              finalHash = verified.beforeHash ?? sha256Hex(readFileSync(file));
+              writer = 'vendor-cli';
+              usedVendorCli = true;
+            }
+          }
+        }
+      }
+    }
+    if (!usedVendorCli) {
+      if (sha256Hex(readFileSync(file)) !== beforeHash) {
+        throw new ClientConfigError('CLIENT_CONFIG_DRIFT', 'Config changed before file write fallback');
+      }
+      atomicWriteFile(file, mergedBytes, io);
+      verifyWrittenConfig(target, entry, plan.after, plan.snapshot.document, finalHash);
+    }
   } catch (error) {
     try {
       restoreBytes(file, original, io);
@@ -1305,6 +1511,7 @@ export function applyClientConfig(
       backupPath: backup?.file ?? null,
       restoredOnFailure: true,
       error: errorMessage(error),
+      writer: null,
     });
   }
 
@@ -1312,10 +1519,11 @@ export function applyClientConfig(
     mode: 'apply',
     applied: true,
     beforeHash,
-    afterHash: sha256Hex(mergedBytes),
+    afterHash: finalHash,
     backupId: backup?.id ?? null,
     backupHash: backup?.backupHash ?? null,
     backupPath: backup?.file ?? null,
+    writer,
   });
 }
 

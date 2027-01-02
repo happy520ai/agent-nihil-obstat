@@ -829,9 +829,13 @@ function configWith(options: CodexAdapterOptions, input: ConfigInput): Promise<C
   }
   const changes = toProposedChanges(target, plan.changes);
   const warnings = [...plan.warnings];
+  const backupPlan =
+    plan.changed && plan.afterHash !== null
+      ? { backupId: `planned:${plan.afterHash.slice(0, 16)}`, path: target.path, hashAlgorithm: 'sha256' as const }
+      : null;
 
   if (input.mode !== 'apply') {
-    return Promise.resolve({ mode: 'dry-run', changes, backupPlan: null, warnings });
+    return Promise.resolve({ mode: 'dry-run', changes, backupPlan, warnings });
   }
   const authorization = toConfigAuthorization(input.authorization);
   if (authorization === null) {
@@ -849,6 +853,7 @@ function configWith(options: CodexAdapterOptions, input: ConfigInput): Promise<C
       authorization,
       ...(input.backup === undefined ? {} : { backup: input.backup }),
       root,
+      probePaths: ctx.probePaths,
     });
     if (!applied.applied) {
       return Promise.resolve(
