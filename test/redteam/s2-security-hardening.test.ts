@@ -16,11 +16,12 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { mergeFindings, readFindingStore } from '../../src/audit/findings.ts';
 import { pmMcpAdapter, DEFAULT_SCAN_LIMITS } from '../../src/connect/adapter.ts';
-import { backupDir, backupProject, restoreProject, sensitiveReason, verifyBackup } from '../../src/connect/backup.ts';
+import { backupDir, backupProject, restoreProject, sensitiveReason, setPrivateModeIfPosix, verifyBackup } from '../../src/connect/backup.ts';
 import { connectProject } from '../../src/connect/engine.ts';
 import { exportConnection } from '../../src/connect/export.ts';
 import { ConnectStore } from '../../src/connect/store.ts';
 import { withFileLock, withFileLockSync } from '../../src/core/lock.ts';
+import { assertNoSymlinkBelow, ensureSafeDirectoryBelow } from '../../src/core/paths.ts';
 import { Ledger } from '../../src/ledger/ledger.ts';
 import { GraphStore } from '../../src/structure/store.ts';
 import { onCleanup } from '../helpers/cleanup.ts';
@@ -100,6 +101,23 @@ test('T6-G1: connect backupProject, verifyBackup, and restoreProject reject ID t
     await assert.rejects(restoreProject(restoreSymRoot, restoreGood.id), /symlink|link|junction/iu);
     assert.deepEqual(readdirSync(outsideRestoreTarget), [], 'restoreProject MUST NOT write through symlinked target subdir');
   }
+
+  // 5. B1: Verify-and-restore consistency (single-pass loadAndVerifyBackup writes exact verified bytes).
+  const consistentRoot = join(container, 'consistent-restore');
+  mkdirSync(join(consistentRoot, '.pm'), { recursive: true });
+  writeFileSync(join(consistentRoot, '.pm', 'project.json'), '{"name":"original-v1"}\n');
+  const bConsistent = await backupProject(consistentRoot, 'consistent-1');
+  writeFileSync(join(consistentRoot, '.pm', 'project.json'), '{"name":"mutated-v2"}\n');
+  const restoredManifest = await restoreProject(consistentRoot, bConsistent.id);
+  assert.equal(restoredManifest.id, bConsistent.id);
+  assert.equal(readFileSync(join(consistentRoot, '.pm', 'project.json'), 'utf8'), '{"name":"original-v1"}\n');
+
+  // Corrupting a backed-up file after creation makes BOTH verifyBackup and restoreProject refuse without modifying target.
+  writeFileSync(join(consistentRoot, '.pm', 'project.json'), '{"name":"current-live"}\n');
+  writeFileSync(join(backupDir(consistentRoot), bConsistent.id, '.pm', 'project.json'), '{"name":"tampered"}\n');
+  assert.equal((await verifyBackup(consistentRoot, bConsistent.id)).ok, false);
+  await assert.rejects(restoreProject(consistentRoot, bConsistent.id), /hash mismatch/iu);
+  assert.equal(readFileSync(join(consistentRoot, '.pm', 'project.json'), 'utf8'), '{"name":"current-live"}\n');
 });
 
 test('T6-G2: Ledger, lock, GraphStore, and audit findings refuse .ano and subpath symlinks/junctions before writing outside project', async (t) => {
@@ -168,17 +186,22 @@ test('T7-G1 & T7-G2: sensitive files with extensions (tokens.json, secrets.yaml,
     ['api-token.txt', 'SUPER_SECRET_API_TOKEN_3\n'],
     ['.npmrc', '//registry.npmjs.org/:_authToken=SUPER_SECRET_NPM_4\n'],
     ['.netrc', 'machine api.example.com login u password SUPER_SECRET_NETRC_5\n'],
-    ['.env.local', 'API_KEY=SUPER_SECRET_ENV_6\n'],
+    ['.pypirc', '[pypi]\npassword = SUPER_SECRET_PYPI_6\n'],
+    ['.pgpass', 'localhost:5432:*:postgres:SUPER_SECRET_PG_7\n'],
+    ['.htpasswd', 'admin:$apr1$SUPER_SECRET_HTPASSWD_8\n'],
+    ['.env.local', 'API_KEY=SUPER_SECRET_ENV_9\n'],
   ];
   for (const [name, content] of sensitiveFixtures) {
     assert.notEqual(sensitiveReason(name), null, `sensitiveReason must classify ${name} as sensitive`);
     writeFileSync(join(pmDir, name), content);
   }
+  // Also include a derived cache file so we verify warnings separate derived-cache from sensitive-file (M1).
+  writeFileSync(join(pmDir, 'index.db'), 'sqlite-cache-placeholder');
   assert.equal(sensitiveReason('project.json'), null);
   assert.equal(sensitiveReason('tasks.json'), null);
   assert.equal(sensitiveReason('tokenizer.md'), null, 'word-boundary matching must not false-positive on tokenizer.md');
 
-  // 1. T7-G1: backupProject must exclude ALL 6 sensitive files, record them in skippedSensitive, and use 0o700 on POSIX!
+  // 1. T7-G1: backupProject must exclude ALL sensitive files, record them in skippedSensitive, and enforce 0o700/0o600 on POSIX!
   const manifest = await backupProject(root, 't7-backup');
   const backedUpPaths = new Set(manifest.pm.map((entry) => entry.path));
   const skippedPaths = new Set(manifest.skippedSensitive.map((entry) => entry.path));
@@ -190,23 +213,51 @@ test('T7-G1 & T7-G2: sensitive files with extensions (tokens.json, secrets.yaml,
     assert.equal(existsSync(join(backupDir(root), manifest.id, '.pm', name)), false, `${name} MUST NOT exist in backup dir`);
   }
   if (process.platform !== 'win32') {
-    const mode = statSync(join(backupDir(root), manifest.id)).mode & 0o777;
-    assert.equal(mode, 0o700, `backup dir permissions must be 0o700 on POSIX, got 0o${mode.toString(8)}`);
+    assert.equal(statSync(backupDir(root)).mode & 0o777, 0o700, 'backup root dir permissions must be 0o700');
+    assert.equal(statSync(join(backupDir(root), manifest.id)).mode & 0o777, 0o700, 'backup subdir permissions must be 0o700');
+    assert.equal(statSync(join(backupDir(root), manifest.id, 'manifest.json')).mode & 0o777, 0o600, 'manifest.json permissions must be 0o600');
+    assert.equal(statSync(join(backupDir(root), manifest.id, '.pm', 'project.json')).mode & 0o777, 0o600, 'copied backup file permissions must be 0o600');
   }
 
-  // 2. T7-G2 (adapter scan): pmMcpAdapter.scan must exclude ALL 6 sensitive files!
+  // I1: setPrivateModeIfPosix ignores explicit unsupported-FS codes (ENOTSUP) but propagates real permission/I/O errors (EACCES, EIO)!
+  await setPrivateModeIfPosix('/fake/path', 0o700, 'linux', async () => {
+    const err = Object.assign(new Error('not supported'), { code: 'ENOTSUP' });
+    throw err;
+  });
+  await assert.rejects(
+    setPrivateModeIfPosix('/fake/path', 0o700, 'linux', async () => {
+      const err = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      throw err;
+    }),
+    /permission denied/u,
+  );
+  await assert.rejects(
+    setPrivateModeIfPosix('/fake/path', 0o700, 'linux', async () => {
+      const err = Object.assign(new Error('io error'), { code: 'EIO' });
+      throw err;
+    }),
+    /io error/u,
+  );
+
+  // 2. T7-G2 (adapter scan): pmMcpAdapter.scan must exclude ALL sensitive files and report separate warnings (M1)!
   const scanned = await pmMcpAdapter.scan(root, DEFAULT_SCAN_LIMITS);
   const scannedPaths = new Set(scanned.files.map((f) => f.path));
-  const excludedPaths = new Set(scanned.excluded.map((e) => e.path));
+  const excludedByPath = new Map(scanned.excluded.map((e) => [e.path, e.reason]));
   assert.equal(scannedPaths.has('project.json'), true);
+  assert.equal(excludedByPath.get('index.db'), 'derived-cache');
   for (const [name] of sensitiveFixtures) {
     assert.equal(scannedPaths.has(name), false, `${name} MUST NOT be included in Connect adapter scan`);
-    assert.equal(excludedPaths.has(name), true, `${name} MUST be recorded in excluded list`);
+    assert.equal(excludedByPath.get(name), 'sensitive-file', `${name} MUST be recorded as sensitive-file`);
   }
+  const cacheWarning = scanned.warnings.find((w) => w.includes('rebuildable derived search cache'));
+  const sensitiveWarning = scanned.warnings.find((w) => w.includes('sensitive credential/secret file'));
+  assert.ok(cacheWarning && cacheWarning.includes('index.db') && !cacheWarning.includes('tokens.json'), `cache warning must not include sensitive files: ${cacheWarning}`);
+  assert.ok(sensitiveWarning && sensitiveWarning.includes('tokens.json') && !sensitiveWarning.includes('index.db'), `sensitive warning must report sensitive files separately: ${sensitiveWarning}`);
 
   // 3. T7-G2 (exportConnection): exported bundle must contain ZERO sensitive files or secret values!
   await connectProject(root);
   const exported = await exportConnection(root, () => '2027-01-02T00:01:00.000Z');
+  assert.ok(exported.limitations.some((line) => /sensitive credential/iu.test(line)), 'export limitations must state sensitive-file exclusion');
   const exportJson = JSON.stringify(exported);
   for (const [name, content] of sensitiveFixtures) {
     assert.equal(
@@ -250,4 +301,56 @@ test('T7-G1 & T7-G2: sensitive files with extensions (tokens.json, secrets.yaml,
   assert.equal(legacyExported.versions[0]!.files.some((f) => f.path === 'tokens.json'), false, 'legacy stored tokens.json must be stripped on export');
   assert.equal(legacyExported.excluded.some((e) => e.path === 'tokens.json' && e.reason === 'sensitive-file'), true);
   assert.equal(JSON.stringify(legacyExported).includes(leakedBuf.toString('base64')), false);
+});
+
+test('I3: core/paths supports normal .ano paths, concurrent directory creation, and ancestor symlinks above workspace root', async (t) => {
+  const container = tempRoot(t, 'ano-paths-i3-');
+
+  // 1. Concurrent creation of fresh `.ano/cache/nested` tree must not fail on EEXIST race.
+  const raceRoot = join(container, 'race-proj');
+  mkdirSync(raceRoot, { recursive: true });
+  const targetDir = join(raceRoot, '.ano', 'cache', 'nested', 'deep');
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      ensureSafeDirectoryBelow(raceRoot, targetDir);
+      assertNoSymlinkBelow(raceRoot, join(targetDir, 'file.db'));
+    }),
+  );
+  assert.equal(existsSync(targetDir), true);
+
+  // 2. Normal (non-symlink) workspace works cleanly across Ledger, GraphStore, lock, and findings.
+  const normalRoot = join(container, 'normal-proj');
+  mkdirSync(normalRoot, { recursive: true });
+  const normalLedger = await Ledger.open(normalRoot, { sessionId: 'normal' });
+  try { await normalLedger.createTask('T-NORM', ['src/a.ts']); } finally { normalLedger.close(); }
+  const normalGraph = await GraphStore.open(normalRoot);
+  normalGraph.close();
+  mergeFindings(normalRoot, [], { scope: 'security', now: '2027-01-02T00:00:00.000Z', autoResolve: false, persist: true });
+  assert.equal(readFindingStore(normalRoot).corrupt, false);
+
+  // 3. Ancestor symlink above workspace root (simulating macOS `/var` -> `/private/var`) works cleanly,
+  //    while a symlink planted at `.ano` inside that aliased workspace is STILL rejected!
+  const realBase = join(container, 'private-var');
+  const realWorkspace = join(realBase, 'workspace');
+  mkdirSync(realWorkspace, { recursive: true });
+  const aliasBase = join(container, 'var-alias');
+  if (makeDirLink(realBase, aliasBase)) {
+    const aliasedWorkspace = join(aliasBase, 'workspace');
+    const aliasLedger = await Ledger.open(aliasedWorkspace, { sessionId: 'alias-ok' });
+    try { await aliasLedger.createTask('T-ALIAS', ['src/a.ts']); } finally { aliasLedger.close(); }
+    const aliasGraph = await GraphStore.open(aliasedWorkspace);
+    aliasGraph.close();
+    await withFileLock(join(aliasedWorkspace, '.ano', 'cache', '.alias.lock'), async () => 'ok');
+    mergeFindings(aliasedWorkspace, [], { scope: 'security', now: '2027-01-02T00:00:00.000Z', autoResolve: false, persist: true });
+
+    // Now plant a symlink inside a sibling aliased workspace at `.ano` -> MUST STILL REJECT!
+    const evilRealWs = join(realBase, 'evil-ws');
+    const outsideTarget = join(container, 'outside-evil');
+    mkdirSync(evilRealWs, { recursive: true });
+    mkdirSync(outsideTarget, { recursive: true });
+    assert.equal(makeDirLink(outsideTarget, join(evilRealWs, '.ano')), true);
+    const evilAliasedWs = join(aliasBase, 'evil-ws');
+    await assert.rejects(Ledger.open(evilAliasedWs, { sessionId: 'alias-evil' }), /symlink|link|junction/iu);
+    assert.deepEqual(readdirSync(outsideTarget), []);
+  }
 });

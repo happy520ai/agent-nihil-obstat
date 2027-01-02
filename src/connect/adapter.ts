@@ -274,10 +274,18 @@ export const pmMcpAdapter: SourceAdapter = {
     if (binaryFiles > 0) {
       warnings.push(`Archived ${binaryFiles} binary file(s); binary blobs are exported but not text-searched.`);
     }
-    if (firstExcluded.length > 0) {
+    const derivedExcluded = firstExcluded.filter((entry) => entry.reason === 'derived-cache');
+    const sensitiveExcluded = firstExcluded.filter((entry) => entry.reason === 'sensitive-file');
+    if (derivedExcluded.length > 0) {
       warnings.push(
-        `Excluded ${firstExcluded.length} rebuildable derived search cache file(s) (${firstExcluded.map((entry) => entry.path).join(', ')}); ` +
+        `Excluded ${derivedExcluded.length} rebuildable derived search cache file(s) (${derivedExcluded.map((entry) => entry.path).join(', ')}); ` +
           'cache is not part of the digest and is not a byte-for-byte backup. Authoritative JSON and history files are fully retained.',
+      );
+    }
+    if (sensitiveExcluded.length > 0) {
+      warnings.push(
+        `Excluded ${sensitiveExcluded.length} sensitive credential/secret file(s) (${sensitiveExcluded.map((entry) => entry.path).join(', ')}); ` +
+          'sensitive files are never read, hashed, stored in blobs, or exported.',
       );
     }
     return {

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { chmod, copyFile, lstat, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import fsPromises, { copyFile, lstat, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { assertNoSymlinkBelow, ensureSafeDirectoryBelow } from '../core/paths.ts';
@@ -12,6 +12,7 @@ const BACKUP_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
+const CHMOD_UNSUPPORTED_CODES = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL']);
 
 export interface BackupSkippedEntry {
   path: string;
@@ -71,9 +72,27 @@ function validateManifestEntryPath(entryPath: unknown): string {
   }
 }
 
-async function setPrivateModeIfPosix(path: string, mode: number): Promise<void> {
-  if (process.platform === 'win32') return;
-  try { await chmod(path, mode); } catch { /* ignore on filesystems without POSIX chmod */ }
+function errorCode(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : undefined;
+}
+
+export async function setPrivateModeIfPosix(
+  path: string,
+  mode: number,
+  platform: NodeJS.Platform = process.platform,
+  chmodImpl: (target: string, m: number) => Promise<void> = fsPromises.chmod,
+): Promise<void> {
+  if (platform === 'win32') return;
+  try {
+    await chmodImpl(path, mode);
+  } catch (error) {
+    // Only ignore explicit unsupported-filesystem errors; propagate real permission/I/O failures.
+    const code = errorCode(error);
+    if (code !== undefined && CHMOD_UNSUPPORTED_CODES.has(code)) return;
+    throw error;
+  }
 }
 
 function sha256(value: Buffer | string): string {
@@ -203,9 +222,22 @@ export interface BackupVerification {
   ledger: number;
 }
 
-/** Verify every backed-up file against the manifest hashes before any restore. */
-export async function verifyBackup(root: string, id: string): Promise<BackupVerification> {
-  const projectRoot = resolve(root);
+interface VerifiedBackupLoad {
+  verification: BackupVerification;
+  manifest?: BackupManifest;
+  /** Immutable verified file payloads keyed by `${section}/${safeRel}` (eliminates verify->restore TOCTOU). */
+  payloads?: Map<string, Buffer>;
+}
+
+/**
+ * Single-pass loader & verifier shared by `verifyBackup` and `restoreProject`
+ * (B1). Reads `manifest.json` and every referenced backup file ONCE, checks
+ * ID/path containment, symlinks, regular-file types, duplicate entries, and
+ * exact SHA-256 hashes, and returns the immutable verified manifest + buffered
+ * file bytes so `restoreProject` never re-reads untrusted disk state after
+ * verification succeeds.
+ */
+async function loadAndVerifyBackup(projectRoot: string, id: string): Promise<VerifiedBackupLoad> {
   let safeId: string;
   let dir: string;
   try {
@@ -215,22 +247,42 @@ export async function verifyBackup(root: string, id: string): Promise<BackupVeri
     dir = safeChild(rootBackupDir, safeId);
     assertNoSymlinkBelow(projectRoot, dir);
   } catch (error) {
-    return { ok: false, id, errors: [error instanceof Error ? error.message : String(error)], pm: 0, ledger: 0 };
+    return {
+      verification: { ok: false, id, errors: [error instanceof Error ? error.message : String(error)], pm: 0, ledger: 0 },
+    };
   }
   const errors: string[] = [];
-  let manifest: BackupManifest;
+  let rawManifest: BackupManifest;
   try {
     const manifestPath = safeChild(dir, 'manifest.json');
     assertNoSymlinkBelow(projectRoot, manifestPath);
-    manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as BackupManifest;
+    const manifestStats = await lstat(manifestPath);
+    if (manifestStats.isSymbolicLink() || !manifestStats.isFile()) {
+      return {
+        verification: { ok: false, id: safeId, errors: ['manifest.json is not a regular file'], pm: 0, ledger: 0 },
+      };
+    }
+    rawManifest = JSON.parse(await readFile(manifestPath, 'utf8')) as BackupManifest;
   } catch (error) {
-    return { ok: false, id: safeId, errors: [`manifest unreadable: ${error instanceof Error ? error.message : String(error)}`], pm: 0, ledger: 0 };
+    return {
+      verification: { ok: false, id: safeId, errors: [`manifest unreadable: ${error instanceof Error ? error.message : String(error)}`], pm: 0, ledger: 0 },
+    };
   }
-  if (manifest.schema !== BACKUP_SCHEMA || manifest.id !== safeId) errors.push('manifest schema/id mismatch');
-  if (!Array.isArray(manifest.pm) || !Array.isArray(manifest.ledger)) {
-    return { ok: false, id: safeId, errors: [...errors, 'manifest pm/ledger entries must be arrays'], pm: 0, ledger: 0 };
+  if (rawManifest.schema !== BACKUP_SCHEMA || rawManifest.id !== safeId) errors.push('manifest schema/id mismatch');
+  if (!Array.isArray(rawManifest.pm) || !Array.isArray(rawManifest.ledger)) {
+    return {
+      verification: { ok: false, id: safeId, errors: [...errors, 'manifest pm/ledger entries must be arrays'], pm: 0, ledger: 0 },
+    };
   }
-  for (const [relative, entries] of [['.pm', manifest.pm], ['.ano/ledger', manifest.ledger]] as const) {
+
+  const payloads = new Map<string, Buffer>();
+  const validatedPm: Array<{ path: string; sha256: string; bytes: number }> = [];
+  const validatedLedger: Array<{ path: string; sha256: string; bytes: number }> = [];
+
+  for (const [relative, entries, targetList] of [
+    ['.pm', rawManifest.pm, validatedPm],
+    ['.ano/ledger', rawManifest.ledger, validatedLedger],
+  ] as const) {
     const sectionBackupBase = safeChild(dir, ...relative.split('/'));
     const sectionProjectBase = safeChild(projectRoot, ...relative.split('/'));
     const seen = new Set<string>();
@@ -259,40 +311,71 @@ export async function verifyBackup(root: string, id: string): Promise<BackupVeri
           continue;
         }
         const bytes = await readFile(backupFile);
-        if (sha256(bytes) !== entry.sha256) errors.push(`${relative}/${safeRel} hash mismatch`);
+        if (sha256(bytes) !== entry.sha256) {
+          errors.push(`${relative}/${safeRel} hash mismatch`);
+          continue;
+        }
+        payloads.set(`${relative}/${safeRel}`, bytes);
+        targetList.push({ path: safeRel, sha256: entry.sha256, bytes: bytes.length });
       } catch {
         errors.push(`${relative}/${safeRel} missing`);
       }
     }
   }
-  return { ok: errors.length === 0, id: safeId, errors, pm: manifest.pm.length, ledger: manifest.ledger.length };
+
+  const verification: BackupVerification = {
+    ok: errors.length === 0,
+    id: safeId,
+    errors,
+    pm: rawManifest.pm.length,
+    ledger: rawManifest.ledger.length,
+  };
+  if (!verification.ok) return { verification };
+
+  const manifest: BackupManifest = {
+    schema: BACKUP_SCHEMA,
+    id: safeId,
+    root: rawManifest.root,
+    createdAt: rawManifest.createdAt,
+    pm: validatedPm,
+    ledger: validatedLedger,
+    skippedSensitive: Array.isArray(rawManifest.skippedSensitive) ? rawManifest.skippedSensitive.map((e) => ({ ...e })) : [],
+  };
+  return { verification, manifest, payloads };
+}
+
+/** Verify every backed-up file against the manifest hashes before any restore. */
+export async function verifyBackup(root: string, id: string): Promise<BackupVerification> {
+  const loaded = await loadAndVerifyBackup(resolve(root), id);
+  return loaded.verification;
 }
 
 /**
  * Restore a verified backup. Refuses when the backup manifest or any file fails
- * verification; never follows symlinks or writes outside `.pm` / `.ano/ledger`,
- * and never deletes ledger history to fake a rollback.
+ * verification; consumes the single verified manifest and in-memory verified
+ * file payloads from `loadAndVerifyBackup` (zero TOCTOU re-read), never follows
+ * symlinks or writes outside `.pm` / `.ano/ledger`, and never deletes ledger
+ * history to fake a rollback.
  */
 export async function restoreProject(root: string, id: string): Promise<BackupManifest> {
   const projectRoot = resolve(root);
   const safeId = assertValidBackupId(id);
-  const verification = await verifyBackup(projectRoot, safeId);
-  if (!verification.ok) throw new MigrationError(`Refusing to restore backup ${safeId}: ${verification.errors.join(', ')}`);
-  const dir = safeChild(backupDir(projectRoot), safeId);
-  const manifestPath = safeChild(dir, 'manifest.json');
-  assertNoSymlinkBelow(projectRoot, manifestPath);
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as BackupManifest;
+  const loaded = await loadAndVerifyBackup(projectRoot, safeId);
+  if (!loaded.verification.ok || !loaded.manifest || !loaded.payloads) {
+    throw new MigrationError(`Refusing to restore backup ${safeId}: ${loaded.verification.errors.join(', ')}`);
+  }
+  const { manifest, payloads } = loaded;
   for (const [relative, entries] of [['.pm', manifest.pm], ['.ano/ledger', manifest.ledger]] as const) {
-    const sourceBase = safeChild(dir, ...relative.split('/'));
     const targetBase = safeChild(projectRoot, ...relative.split('/'));
     for (const entry of entries) {
-      const safeRel = validateManifestEntryPath(entry.path);
-      const source = safeChild(sourceBase, ...safeRel.split('/'));
-      const target = safeChild(targetBase, ...safeRel.split('/'));
-      assertNoSymlinkBelow(projectRoot, source);
+      const verifiedBytes = payloads.get(`${relative}/${entry.path}`);
+      if (verifiedBytes === undefined) {
+        throw new MigrationError(`Missing verified payload for ${relative}/${entry.path}`);
+      }
+      const target = safeChild(targetBase, ...entry.path.split('/'));
       ensureSafeDirectoryBelow(projectRoot, dirname(target));
       assertNoSymlinkBelow(projectRoot, target);
-      await copyFile(source, target);
+      await writeFile(target, verifiedBytes);
     }
   }
   return manifest;
