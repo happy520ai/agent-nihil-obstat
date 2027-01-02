@@ -847,7 +847,7 @@ function buildTarget(input: ConfigInput, ctx: AdapterContext): ClientConfigTarge
     clientId: 'kilo-code',
     scope,
     path,
-    format: 'json',
+    format: input.target.format === 'json' ? 'json' : 'jsonc',
     serverPath: [...KILO_SERVER_PATH],
     serverName: KILO_SERVER_NAME,
     allowedRoot: allowedRootForPath(scope, ctx),
@@ -857,7 +857,7 @@ function buildTarget(input: ConfigInput, ctx: AdapterContext): ClientConfigTarge
 function configWith(options: KiloCodeAdapterOptions, input: ConfigInput): ConfigResult {
   const ctx = resolveContext(options, { root: input.root });
   const warnings: string[] = [];
-  if (input.target.format !== undefined && input.target.format !== 'json') {
+  if (input.target.format !== undefined && input.target.format !== 'json' && input.target.format !== 'jsonc') {
     return { mode: 'dry-run', changes: [], backupPlan: null, warnings: [`Kilo Code configuration format is json/jsonc; refusing format ${input.target.format}`] };
   }
   if (input.target.scope === 'workspace' && input.target.path === undefined) {

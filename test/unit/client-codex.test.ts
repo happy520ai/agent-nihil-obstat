@@ -245,7 +245,8 @@ test('config dry-run maps [mcp_servers.ano] and writes nothing', async (t) => {
 
   const result = await adapter.config({ target: { scope: 'user' }, mode: 'dry-run', root });
   assert.equal(result.mode, 'dry-run');
-  assert.equal(result.backupPlan, null);
+  assert.ok(result.backupPlan !== null);
+  assert.equal(result.backupPlan.hashAlgorithm, 'sha256');
   assert.equal(result.changes.length, 1);
   const change = result.changes[0]!;
   assert.equal(change.path, resolve(configPath));
@@ -259,20 +260,28 @@ test('config dry-run maps [mcp_servers.ano] and writes nothing', async (t) => {
   assert.equal(readFileSync(configPath, 'utf8'), original, 'dry-run must be zero-write');
 });
 
-test('config apply is refused for TOML and never writes, even with authorization', async (t) => {
+test('config apply writes TOML with authorization, preserves comments/services, and refuses without authorization', async (t) => {
   const { root, home, adapter } = fixture(t);
   const configPath = join(home, '.codex', 'config.toml');
   mkdirSync(join(home, '.codex'), { recursive: true });
-  const original = ['[mcp_servers.other]', 'command = "other-bin"', ''].join('\n');
+  const original = ['# top comment', '[mcp_servers.other]', 'command = "other-bin"', ''].join('\n');
   writeFileSync(configPath, original);
+
+  // Without authorization, apply is refused with zero write.
+  const unauth = await adapter.config({ target: { scope: 'user' }, mode: 'apply', root });
+  assert.equal(unauth.mode, 'dry-run');
+  assert.equal(readFileSync(configPath, 'utf8'), original);
+  assert.equal(existsSync(join(root, '.ano', 'clients', 'backups', 'codex')), false);
 
   const grant = authorizationFor(root);
   const result = await adapter.config({ target: { scope: 'user' }, mode: 'apply', authorization: grant, root });
-  assert.equal(result.mode, 'dry-run', 'TOML apply degrades to a dry-run report');
-  assert.equal(result.changes.length, 1, 'the proposed change is still reported');
-  assert.equal(readFileSync(configPath, 'utf8'), original, 'TOML apply must be zero-write');
-  assert.ok(result.mode === 'dry-run' && result.warnings.some((line) => /read-only|refused/i.test(line)));
-  assert.equal(existsSync(join(root, '.ano', 'clients', 'backups', 'codex')), false);
+  assert.equal(result.mode, 'apply', 'authorized TOML apply succeeds in S4.3');
+  assert.equal(result.changes.length, 1);
+  const written = readFileSync(configPath, 'utf8');
+  assert.ok(written.includes('# top comment'), 'comments preserved');
+  assert.ok(written.includes('[mcp_servers.other]'), 'other servers preserved');
+  assert.ok(written.includes('[mcp_servers.ano]'), 'ano entry added');
+  assert.equal(existsSync(join(root, '.ano', 'clients', 'backups', 'codex')), true);
 });
 
 test('config refuses to guess a non-user path and refuses a non-toml format', async (t) => {

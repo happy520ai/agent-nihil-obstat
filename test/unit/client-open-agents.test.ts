@@ -406,7 +406,7 @@ test('kilo inspect resolves the documented mcp entry and .kilo/rules instruction
   assert.equal(report.layers.orchestration.details.mode, 'explicit-workflow');
 });
 
-test('kilo inspect reads commented JSONC tolerantly but never rewrites it', async (t) => {
+test('kilo inspect reads commented JSONC and authorized apply preserves comments (S4.3)', async (t) => {
   const { root, bin, adapter } = kiloFixture(t);
   installExecutable(bin, 'kilo');
   const configPath = join(root, 'kilo.jsonc');
@@ -419,9 +419,8 @@ test('kilo inspect reads commented JSONC tolerantly but never rewrites it', asyn
   assert.ok(report.layers.configured.limitations.some((line) => line.includes('JSONC')));
 
   const result = await adapter.config({ target: { scope: 'project' }, mode: 'apply', authorization: grantFor(root, 'kilo-code'), root });
-  assert.equal(result.mode, 'dry-run');
-  assert.equal(readFileSync(configPath, 'utf8').includes('// project config with comments'), true, 'commented JSONC is never rewritten');
-  assert.ok(result.warnings.some((line) => /plan failed|JSON|json/i.test(line)));
+  assert.equal(result.mode, 'apply');
+  assert.equal(readFileSync(configPath, 'utf8').includes('// project config with comments'), true, 'JSONC comments are preserved across write');
 });
 
 test('kilo config generates the documented local entry and applies it to a strict JSON project file', async (t) => {
@@ -451,7 +450,7 @@ test('kilo config generates the documented local entry and applies it to a stric
 test('kiloCodeConfigTarget exposes the documented mapping', () => {
   const target = kiloCodeConfigTarget('project', { home: resolve('/tmp/ano-home'), root: resolve('/tmp/ano-root') });
   assert.equal(target.clientId, 'kilo-code');
-  assert.equal(target.format, 'json');
+  assert.equal(target.format, 'jsonc');
   assert.deepEqual(target.serverPath, ['mcp']);
   assert.equal(target.serverName, 'ano');
   assert.equal(target.path, resolve(join('/tmp/ano-root', 'kilo.jsonc')));
@@ -601,8 +600,8 @@ test('hermes inspect degrades the YAML config carrier and never claims local tak
   assert.equal(configured.verdict, 'degraded');
   assert.equal(configured.evidence, 'absent');
   assert.equal(configured.details.exists, false);
-  assert.ok(configured.limitations.some((line) => line.includes('YAML')));
-  assert.ok(configured.limitations.some((line) => line.includes('待核实')));
+  assert.ok(configured.limitations.some((line) => line.includes('config.yaml') || line.includes('mcp_servers')));
+  assert.ok(report.limitations.some((line) => line.includes('YAML')));
 
   const instructions = report.layers.instructions;
   assert.equal(instructions.verdict, 'degraded');
@@ -617,21 +616,24 @@ test('hermes inspect degrades the YAML config carrier and never claims local tak
   assert.ok(report.limitations.some((line) => /cloud-portal/i.test(line)));
 });
 
-test('hermes config refuses YAML, declares no candidate, and writes nothing', async (t) => {
+test('hermes config writes YAML with authorization, preserves comments, and refuses without authorization (S4.3)', async (t) => {
   const { root, home, adapter } = hermesFixture(t);
   mkdirSync(join(home, '.hermes'), { recursive: true });
   const configPath = join(home, '.hermes', 'config.yaml');
-  const original = 'mcp_servers: {}\n';
+  const original = '# hermes header\nmcp_servers: {}\n';
   writeFileSync(configPath, original);
 
+  const unauth = await adapter.config({ target: { scope: 'user' }, mode: 'apply', root });
+  assert.equal(unauth.mode, 'dry-run');
+  assert.equal(readFileSync(configPath, 'utf8'), original);
+
   const result = await adapter.config({ target: { scope: 'user' }, mode: 'apply', authorization: grantFor(root, 'hermes-agent'), root });
-  assert.equal(result.mode, 'dry-run');
-  assert.deepEqual(result.changes, []);
-  assert.equal(result.backupPlan, null);
-  assert.equal(readFileSync(configPath, 'utf8'), original, 'YAML config is never written');
-  assert.ok(result.warnings.some((line) => line.includes('YAML')));
-  assert.ok(result.warnings.some((line) => line.includes('零 write') || line.includes('zero write')));
-  assert.equal(defaultRegistry.get('hermes-agent').configCandidates.length, 0, 'no YAML candidate may be declared');
+  assert.equal(result.mode, 'apply');
+  const written = readFileSync(configPath, 'utf8');
+  assert.ok(written.includes('# hermes header'), 'YAML comment preserved');
+  assert.ok(written.includes('ano:'), 'YAML ano entry written');
+  assert.equal(defaultRegistry.get('hermes-agent').configCandidates.length, 1);
+  assert.equal(defaultRegistry.get('hermes-agent').configCandidates[0]?.format, 'yaml');
 
   const entry = hermesDesiredEntry() as { command: string; args: string[]; env: Record<string, unknown> };
   assert.equal(entry.command, process.execPath);
