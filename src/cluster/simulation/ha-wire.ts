@@ -23,7 +23,7 @@ import {
   TCP_REPLICA_MAX_FRAME_BYTES,
   type TcpReplicaWireMessage,
 } from './tcp-transport.ts';
-import { ledgerEventSchema } from '../ledger/event.ts';
+import { ledgerEventSchema } from '../../ledger/event.ts';
 
 export const HA_CLUSTER_VERIFICATION_SCOPE = MWHA_VERIFICATION_SCOPE;
 export const HA_CLUSTER_UNVERIFIED_CAPABILITIES = MWHA_UNVERIFIED_CAPABILITIES;

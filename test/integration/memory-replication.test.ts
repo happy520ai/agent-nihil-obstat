@@ -17,8 +17,8 @@ import {
   ReplicationError,
   resumeFrom,
   type CommittedEventEnvelope,
-} from '../../src/memory/replication.ts';
-import { ReplicaStore } from '../../src/memory/replica.ts';
+} from '../../src/cluster/simulation/replication.ts';
+import { ReplicaStore } from '../../src/cluster/simulation/replica.ts';
 
 /**
  * T-125 (DC-03) integration: a real ledger in a tmpdir is exported as committed

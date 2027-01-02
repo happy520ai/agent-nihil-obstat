@@ -57,7 +57,7 @@ import {
   type MwhaMember,
   type MwhaProjectionState,
   type MwhaTopology,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 
 /**
  * T-133 unit tests: freeze the multi-writer HA contract invariants (quorum,

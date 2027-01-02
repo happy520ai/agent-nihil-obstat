@@ -5,8 +5,8 @@ import {
   assertTenantScopeMatch,
   tenantShardKey,
   validateTenantBinding,
-} from '../../src/memory/cluster-policy.ts';
-import { MultiTenantShardRouter } from '../../src/memory/ha-cluster.ts';
+} from '../../src/cluster/simulation/cluster-policy.ts';
+import { MultiTenantShardRouter } from '../../src/cluster/simulation/ha-cluster.ts';
 
 describe('S4-01 multi-tenant shard isolation (fail-closed)', () => {
   it('routes valid tenant/project shards deterministically and rejects cross-tenant requests', () => {

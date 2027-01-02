@@ -16,13 +16,13 @@ import {
   ChildProcessReplicaTransport,
   ReplicaTransportError,
   type ReplicaHandle,
-} from '../../src/memory/replica-transport.ts';
+} from '../../src/cluster/simulation/replica-transport.ts';
 import {
   TcpReplicaClient,
   TcpReplicaServer,
   type TcpReplicaService,
   type TcpReplicaServiceContext,
-} from '../../src/memory/tcp-transport.ts';
+} from '../../src/cluster/simulation/tcp-transport.ts';
 
 /**
  * T-158 / MNT-02: requestId cancellation across the IPC worker and real TCP.

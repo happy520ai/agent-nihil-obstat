@@ -9,8 +9,8 @@ import {
   assertNoWallClockKey,
   HaProtocolError,
   type MwhaClockObservation,
-} from '../../src/memory/ha-protocol.ts';
-import { LogicalClockService, assertLogicalOnlyOrdering } from '../../src/memory/logical-clock.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
+import { LogicalClockService, assertLogicalOnlyOrdering } from '../../src/cluster/simulation/logical-clock.ts';
 import {
   HA_CLOCK_CROSS_HOST_UNVERIFIED,
   HA_CLOCK_DIAGNOSTIC_SCOPE_NOTE,
@@ -148,6 +148,6 @@ test('the boundary vocabulary stays explicit and unchanged', () => {
     `unverified capabilities must name the clock boundary: ${MWHA_UNVERIFIED_CAPABILITIES.join('; ')}`,
   );
   // No OS clock API is referenced by the logical clock module source.
-  const source = readFileSync(new URL('../../src/memory/logical-clock.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../../src/cluster/simulation/logical-clock.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /utimes|setSystemTime|systemclock/iu, 'the module must never touch the OS clock');
 });

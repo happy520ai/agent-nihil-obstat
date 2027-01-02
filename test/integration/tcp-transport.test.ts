@@ -20,7 +20,7 @@ import {
   type AnchorProbeClusterMetadata,
   type AnchorProbeSnapshot,
 } from '../../src/memory/probe-contract.ts';
-import { MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/memory/ha-protocol.ts';
+import { MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   distributedProbe,
   type DistributedReplicaNode,
@@ -33,7 +33,7 @@ import {
   type ProbeStatusView,
   type ProbeStore,
 } from '../../src/memory/probe-store.ts';
-import type { CommittedEventEnvelope, ReplicationReport } from '../../src/memory/replication.ts';
+import type { CommittedEventEnvelope, ReplicationReport } from '../../src/cluster/simulation/replication.ts';
 import {
   createTcpDistributedReplicaNode,
   createTcpNodeQuery,
@@ -43,7 +43,7 @@ import {
   TCP_TRANSPORT_UNVERIFIED_BOUNDARIES,
   TCP_TRANSPORT_VERIFICATION_NOTE,
   type TcpReplicaService,
-} from '../../src/memory/tcp-transport.ts';
+} from '../../src/cluster/simulation/tcp-transport.ts';
 
 // Runtime-only test credential: never persisted, logged or printed.
 const SECRET = randomBytes(32).toString('hex');

@@ -11,9 +11,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
-import { withFileLockSync } from '../core/lock.ts';
-import { isSecretPath } from '../core/project-scan.ts';
-import { canonicalJson } from '../core/canonical.ts';
+import { withFileLockSync } from '../../core/lock.ts';
+import { isSecretPath } from '../../core/project-scan.ts';
+import { canonicalJson } from '../../core/canonical.ts';
 import { ReplicationError, screenSensitiveText, sensitivePathReason, type SensitiveFinding } from './replication.ts';
 
 /**

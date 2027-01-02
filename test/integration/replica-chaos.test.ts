@@ -23,7 +23,7 @@ import {
   verifyRevoked,
   authorizeReplica,
   containsExecutableMarker,
-} from '../../src/memory/cluster-policy.ts';
+} from '../../src/cluster/simulation/cluster-policy.ts';
 import { judgeConsistency } from '../../src/memory/cluster-consistency.ts';
 import { ProbeStoreCacheError } from '../../src/memory/probe-store.ts';
 import { distributedProbe, type DistributedReplicaNode } from '../../src/memory/distributed-probe.ts';
@@ -32,18 +32,18 @@ import {
   exportCommittedEvents,
   ReplicationError,
   type CommittedEventEnvelope,
-} from '../../src/memory/replication.ts';
+} from '../../src/cluster/simulation/replication.ts';
 import {
   REPLICA_CURSOR_FILE,
   REPLICA_EVENTS_FILE,
   ReplicaStore,
-} from '../../src/memory/replica.ts';
+} from '../../src/cluster/simulation/replica.ts';
 import {
   ChildProcessReplicaTransport,
   RemoteReplicaStore,
   ReplicaTransportError,
   type ReplicaHandle,
-} from '../../src/memory/replica-transport.ts';
+} from '../../src/cluster/simulation/replica-transport.ts';
 
 /**
  * T-130 integration red team: real OS child-process replicas plus real files in

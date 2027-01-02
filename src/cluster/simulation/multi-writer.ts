@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { canonicalJson, ledgerEventSchema, type LedgerEvent } from '../ledger/event.ts';
+import { canonicalJson, ledgerEventSchema, type LedgerEvent } from '../../ledger/event.ts';
 import {
   HaProtocolError,
   MWHA_CLUSTER_LOG_ENTRY_SCHEMA_VERSION,

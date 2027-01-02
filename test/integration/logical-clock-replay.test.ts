@@ -12,15 +12,15 @@ import {
   type MwhaEventIdentity,
   type MwhaLeaderLease,
   type MwhaWriterEvent,
-} from '../../src/memory/ha-protocol.ts';
-import { MultiWriterLog, type MultiWriterSlotState } from '../../src/memory/multi-writer.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
+import { MultiWriterLog, type MultiWriterSlotState } from '../../src/cluster/simulation/multi-writer.ts';
 import {
   LogicalClockService,
   assertLogicalOnlyOrdering,
   compareLogicalEntries,
   replayOrder,
   versionOf,
-} from '../../src/memory/logical-clock.ts';
+} from '../../src/cluster/simulation/logical-clock.ts';
 
 /**
  * T-137 integration tests: real Ledger events committed through MultiWriterLog

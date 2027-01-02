@@ -15,7 +15,7 @@ import {
   parseWorkerResponse,
   runReplicaWorker,
   type ReplicaWorkerRunner,
-} from '../../src/memory/replica-worker.ts';
+} from '../../src/cluster/simulation/replica-worker.ts';
 
 /**
  * T-144 / CV-02: worker protocol boundary coverage.
@@ -31,7 +31,7 @@ import {
  * tick is clamped to >=250ms by design, so that one child process waits ~250ms.
  */
 
-const WORKER_SOURCE = pathToFileURL(join(process.cwd(), 'src', 'memory', 'replica-worker.ts')).href;
+const WORKER_SOURCE = pathToFileURL(join(process.cwd(), 'src', 'cluster', 'simulation', 'replica-worker.ts')).href;
 
 class WorkerExit extends Error {
   readonly code: string;

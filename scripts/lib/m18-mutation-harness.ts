@@ -31,7 +31,7 @@ export const MUTATIONS: readonly MutationSpec[] = [
   {
     id: 'M1-comparison-term-order',
     category: 'comparison-operator',
-    file: 'src/memory/leader-state.ts',
+    file: 'src/cluster/simulation/leader-state.ts',
     detector: 'test/unit/leader-state-complete.test.ts',
     description: 'Declaration ordering drops the term tie-break so only epoch and leader id order remain.',
     from: [
@@ -44,7 +44,7 @@ export const MUTATIONS: readonly MutationSpec[] = [
   {
     id: 'M2-epoch-rollback-boundary',
     category: 'epoch-check',
-    file: 'src/memory/leader-lease.ts',
+    file: 'src/cluster/simulation/leader-lease.ts',
     detector: 'test/unit/leader-lease.test.ts',
     description: 'Inbound vote epoch fencing changes `<` to `<=`, so an equal epoch is misreported as a rollback.',
     from: [
@@ -80,7 +80,7 @@ export const MUTATIONS: readonly MutationSpec[] = [
   {
     id: 'M4-frame-too-large-code',
     category: 'error-code',
-    file: 'src/memory/tcp-frame-codec.ts',
+    file: 'src/cluster/simulation/tcp-frame-codec.ts',
     detector: 'test/unit/tcp-frame-codec.test.ts',
     description: 'Oversized-frame rejection reports TCP_FRAME_INVALID instead of TCP_FRAME_TOO_LARGE.',
     from: [
@@ -95,7 +95,7 @@ export const MUTATIONS: readonly MutationSpec[] = [
   {
     id: 'M5-challenge-table-eviction',
     category: 'cleanup-eviction',
-    file: 'src/memory/tcp-transport.ts',
+    file: 'src/cluster/simulation/tcp-transport.ts',
     detector: 'test/integration/tcp-transport.test.ts',
     description: 'Bounded challenge table never evicts its oldest entry, so a stale challenge stays usable.',
     from: [
@@ -113,7 +113,7 @@ export const MUTATIONS: readonly MutationSpec[] = [
   {
     id: 'M6-authorization-scope-check',
     category: 'authorization',
-    file: 'src/memory/cluster-policy.ts',
+    file: 'src/cluster/simulation/cluster-policy.ts',
     detector: 'test/unit/cluster-policy.test.ts',
     description: 'Local scope authorization inverts, denying the allowed scope and admitting a cross-scope request.',
     from: [

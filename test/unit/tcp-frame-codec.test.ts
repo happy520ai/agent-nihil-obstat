@@ -1,5 +1,5 @@
 /**
- * T-134 / M17 CV-03 pure-function frame-codec tests for `src/memory/tcp-transport.ts`.
+ * T-134 / M17 CV-03 pure-function frame-codec tests for `src/cluster/simulation/tcp-transport.ts`.
  *
  * These exercise the deterministic seam only: payload schema parsers, frame
  * encoder/decoder bounds and the frozen HA payload validators. No socket is
@@ -12,7 +12,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MWHA_ADJUDICATION_SCHEMA_VERSION, MWHA_CLUSTER_LOG_ENTRY_SCHEMA_VERSION, MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/memory/ha-protocol.ts';
+import { MWHA_ADJUDICATION_SCHEMA_VERSION, MWHA_CLUSTER_LOG_ENTRY_SCHEMA_VERSION, MWHA_PROTOCOL_SCHEMA_VERSION } from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   assertMwhaAdjudication,
   assertMwhaClockObservation,
@@ -30,7 +30,7 @@ import {
   TcpReplicaServer,
   TcpTransportError,
   type TcpReplicaServerOptions,
-} from '../../src/memory/tcp-transport.ts';
+} from '../../src/cluster/simulation/tcp-transport.ts';
 
 const HASH = 'a'.repeat(64);
 

@@ -8,7 +8,7 @@ import {
   resourceSourceOf,
   type ProcessCleanupTarget,
   type ResourceSnapshot,
-} from '../../src/memory/resource-lifecycle.ts';
+} from '../../src/cluster/simulation/resource-lifecycle.ts';
 
 function watermarks(partial: Partial<ResourceSnapshot>): { resourceWatermarks(): Partial<ResourceSnapshot> } {
   return { resourceWatermarks: () => partial };

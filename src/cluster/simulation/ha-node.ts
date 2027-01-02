@@ -26,9 +26,9 @@ import {
   type MultiWriterAdjudicationRecord,
   type MultiWriterProjection,
 } from './multi-writer.ts';
-import type { AnchorProbeSnapshot } from './probe-contract.ts';
+import type { AnchorProbeSnapshot } from '../../memory/probe-contract.ts';
 import { TcpReplicaServer, type TcpReplicaService } from './tcp-transport.ts';
-import type { LedgerEvent } from '../ledger/event.ts';
+import type { LedgerEvent } from '../../ledger/event.ts';
 import {
   HaTcpClient,
   HaTcpServer,

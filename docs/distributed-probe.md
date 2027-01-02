@@ -268,12 +268,12 @@ assert.ok(outbound.every(e => e.content === undefined || e.content_redacted === 
 |---|---|---|
 | `ClusterSnapshot` / `ReplicaCursor` / `evidence_digest()` | `src/memory/probe-contract.ts`、`probe-store.ts`（T-124） | T-124 |
 | 旧快照 adapter、严格校验 | `src/memory/probe-contract.ts`（T-124） | T-124 |
-| `listCommittedEvents()`、`pullEvents()` | `src/memory/replication.ts`（T-125） | T-124 |
-| `class ReplicaStore`（apply/cursor/rebuild） | `src/memory/replica.ts`（T-125） | T-124 |
+| `listCommittedEvents()`、`pullEvents()` | `src/cluster/simulation/replication.ts`（T-125） | T-124 |
+| `class ReplicaStore`（apply/cursor/rebuild） | `src/cluster/simulation/replica.ts`（T-125） | T-124 |
 | `distributedProbe()` / gather / partial | `src/memory/distributed-probe.ts`（T-126） | T-124/T-125 |
-| `ReplicaTransport` 实现（child/in-process） | `src/memory/replica-transport.ts`、`replica-worker.ts`（T-127） | T-126 接口 |
+| `ReplicaTransport` 实现（child/in-process） | `src/cluster/simulation/replica-transport.ts`、`replica-worker.ts`（T-127） | T-126 接口 |
 | `judgeConsistency()` / `current_snapshot` 复核 | `src/memory/cluster-consistency.ts`、`context-verify.ts`、`consumer.ts`（T-128） | T-124/T-126 |
-| `authorize()` / `screenSecrets()` / `revoke()` | `src/memory/cluster-policy.ts`（T-129） | T-123/T-126 |
+| `authorize()` / `screenSecrets()` / `revoke()` | `src/cluster/simulation/cluster-policy.ts`（T-129） | T-123/T-126 |
 | 基准脚本 | `scripts/benchmark-distributed-probe.ts`（T-131） | T-127/T-130 |
 
 核心类型草图：
@@ -362,8 +362,8 @@ interface DistributedProbeAnswer {
 
 ```ts
 import { Ledger } from 'src/ledger/ledger.ts';
-import { exportCommittedEvents, type CommittedEventEnvelope } from 'src/memory/replication.ts';
-import { ChildProcessReplicaTransport } from 'src/memory/replica-transport.ts';
+import { exportCommittedEvents, type CommittedEventEnvelope } from 'src/cluster/simulation/replication.ts';
+import { ChildProcessReplicaTransport } from 'src/cluster/simulation/replica-transport.ts';
 import { distributedProbe } from 'src/memory/distributed-probe.ts';
 
 const transport = new ChildProcessReplicaTransport();

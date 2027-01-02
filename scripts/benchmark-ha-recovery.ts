@@ -19,7 +19,7 @@ import {
   type HaProposeResult,
   type HaRejoinResult,
   type HaResourceStats,
-} from '../src/memory/ha-cluster.ts';
+} from '../src/cluster/simulation/ha-cluster.ts';
 
 /**
  * T-141 / HA-09: local high availability, RTO/RPO and recovery stress

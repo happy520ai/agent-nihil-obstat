@@ -33,7 +33,7 @@ import {
   type MwhaLeaderLease,
   type MwhaProjectionState,
   type MwhaWriterEvent,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   HA_CLUSTER_FAULT_INJECTION_SCOPE_NOTE,
   HA_CLUSTER_VERIFICATION_NOTE,
@@ -41,9 +41,9 @@ import {
   verifyProposalAcks,
   type HaClusterOptions,
   type HaNode,
-} from '../../src/memory/ha-cluster.ts';
-import { MWHA_EVENT_SCHEMA_VERSION } from '../../src/memory/ha-protocol.ts';
-import { MWHA_HEARTBEAT_REQUEST_SCHEMA_VERSION } from '../../src/memory/leader-lease.ts';
+} from '../../src/cluster/simulation/ha-cluster.ts';
+import { MWHA_EVENT_SCHEMA_VERSION } from '../../src/cluster/simulation/ha-protocol.ts';
+import { MWHA_HEARTBEAT_REQUEST_SCHEMA_VERSION } from '../../src/cluster/simulation/leader-lease.ts';
 
 const WRITER_ID = 'writer-1';
 const ID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';

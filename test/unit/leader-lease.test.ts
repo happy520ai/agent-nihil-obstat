@@ -6,7 +6,7 @@ import {
   type MwhaEventIdentity,
   type MwhaLeaderLease,
   type MwhaMember,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   MWHA_HEARTBEAT_REQUEST_SCHEMA_VERSION,
   MWHA_HEARTBEAT_RESPONSE_SCHEMA_VERSION,
@@ -26,7 +26,7 @@ import {
   type VoteRequest,
   type VoteResponse,
   type VoterRpc,
-} from '../../src/memory/leader-lease.ts';
+} from '../../src/cluster/simulation/leader-lease.ts';
 
 /**
  * T-136 unit tests: majority election, lease expiry, term/epoch fencing,

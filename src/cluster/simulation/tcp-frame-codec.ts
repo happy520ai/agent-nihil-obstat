@@ -8,8 +8,8 @@ import {
   anchorProbeRequestSchema,
   type AnchorProbeRequest,
   type AnchorProbeSnapshot,
-} from './probe-contract.ts';
-import { distributedReplicaStates, type DistributedReplicaState } from './distributed-probe.ts';
+} from '../../memory/probe-contract.ts';
+import { distributedReplicaStates, type DistributedReplicaState } from '../../memory/distributed-probe.ts';
 
 /**
  * T-147 / CV-05 extraction: wire frame codec, strict schemas and payload

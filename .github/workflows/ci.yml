@@ -31,6 +31,14 @@ jobs:
       - run: npm run typecheck
       - run: node scripts/check-schema.ts
       - run: npm run check-docs
+      - name: check layer boundaries and exception monotonicity
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ github.base_ref }}" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+            node scripts/check-layers.ts --base "origin/${{ github.base_ref }}"
+          else
+            npm run check-layers
+          fi
       - run: npm run build:all
       - run: npm pack --dry-run
 

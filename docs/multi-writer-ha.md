@@ -5,9 +5,9 @@
 范围：quorum、事件身份、fencing、分叉/裁决、逻辑时间、时钟诊断、故障注入语义、Gate 边界与验证边界。
 读者：T-134~T-141 实现者。
 
-> 本文是 ADR-012 的实现者参考，只给术语、载荷/状态机、时序、判定表、接口与验收矩阵；决策论证以 ADR-012 为准。冲突处一律以 ADR-012 与 `src/memory/ha-protocol.ts` 的实际导出为准。
+> 本文是 ADR-012 的实现者参考，只给术语、载荷/状态机、时序、判定表、接口与验收矩阵；决策论证以 ADR-012 为准。冲突处一律以 ADR-012 与 `src/cluster/simulation/ha-protocol.ts` 的实际导出为准。
 >
-> **契约现状**：T-133 只交付 `src/memory/ha-protocol.ts`（strict schema + 纯函数 + 单测）。本文提到的 TCP 帧、选举、时钟补偿均为**规划**，不是已实现能力；`ha-protocol.ts` 中不存在的名字不得被当作可调用 API。T-134 若需为消息类型字符串建立版本常量，必须先改契约层并同步单测与本文。
+> **契约现状**：T-133 只交付 `src/cluster/simulation/ha-protocol.ts`（strict schema + 纯函数 + 单测）。本文提到的 TCP 帧、选举、时钟补偿均为**规划**，不是已实现能力；`ha-protocol.ts` 中不存在的名字不得被当作可调用 API。T-134 若需为消息类型字符串建立版本常量，必须先改契约层并同步单测与本文。
 
 ## 1. 术语表
 
@@ -198,7 +198,7 @@ writer(W) 本地序号 7 ──┬─ hash A ─► 节点 X
 
 - 未启用 `mwha.protocol.v1`：行为完全按 ADR-011，`primary → replica` 单向 pull、`exportCommittedEvents`/`applyEventBatch`、四模式判定、授权/撤销均不变。
 - 启用后：`observer` 对应 ADR-011 只读副本语义；`voting-member/writer` 是新角色。已验收的 `child-process` 传输仍是默认本地承载，替换它是独立后续决策。
-- 本契约不修改 `src/memory/replication.ts` 的 `seq` 语义：单主规范序继续存在；多主提交点是独立 `(epoch, commit_index)` 空间。
+- 本契约不修改 `src/cluster/simulation/replication.ts` 的 `seq` 语义：单主规范序继续存在；多主提交点是独立 `(epoch, commit_index)` 空间。
 
 ## 交付状态与运维（M16 收口）
 
@@ -210,7 +210,7 @@ writer(W) 本地序号 7 ──┬─ hash A ─► 节点 X
 
 ```ts
 import { hashEvent, ledgerEventSchema } from '../src/ledger/event.ts';
-import { HaCluster } from '../src/memory/ha-cluster.ts';
+import { HaCluster } from '../src/cluster/simulation/ha-cluster.ts';
 
 const cluster = await HaCluster.start({ memberIds: ['n1', 'n2', 'n3'] }); // 只绑 127.0.0.1:0
 await cluster.elect('n1');                                              // 多数派确认后持租约

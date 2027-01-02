@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
-import { viewDigest, type ViewReplayEntry } from '../ledger/views.ts';
-import type { LedgerEvent } from '../ledger/event.ts';
+import { viewDigest, type ViewReplayEntry } from '../../ledger/views.ts';
+import type { LedgerEvent } from '../../ledger/event.ts';
 import {
   ANCHOR_PROBE_CLUSTER_SCHEMA_VERSION,
   computeEvidenceDigestDetailed,
   PROBE_EVIDENCE_DIGEST_MAX_RECORDS,
   type AnchorProbeClusterMetadata,
   type AnchorProbeSnapshot,
-} from './probe-contract.ts';
+} from '../../memory/probe-contract.ts';
 import {
   probeSnapshotIdentity,
   ProbeStoreCacheError,
@@ -18,8 +18,8 @@ import {
   type ProbeSnapshotIdentity,
   type ProbeStatusView,
   type ProbeStore,
-} from './probe-store.ts';
-import type { ProbeCandidate, ProbeEdge, ProbeEntryQuery } from './probe.ts';
+} from '../../memory/probe-store.ts';
+import type { ProbeCandidate, ProbeEdge, ProbeEntryQuery } from '../../memory/probe.ts';
 import {
   applyEventBatch,
   assertCursorMatchesState,

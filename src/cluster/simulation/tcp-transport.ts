@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import * as net from 'node:net';
 import * as tls from 'node:tls';
 import { z } from 'zod';
@@ -31,7 +31,7 @@ import { RemoteReplicaStore } from './replica-transport.ts';
 import {
   type AnchorProbeRequest,
   type AnchorProbeSnapshot,
-} from './probe-contract.ts';
+} from '../../memory/probe-contract.ts';
 import {
   authorizeReplica,
   assertClusterPolicy,
@@ -43,7 +43,7 @@ import {
   type DistributedNodeResponse,
   type DistributedReplicaNode,
   type DistributedReplicaState,
-} from './distributed-probe.ts';
+} from '../../memory/distributed-probe.ts';
 import type { CommittedEventEnvelope, ReplicationReport } from './replication.ts';
 import {
   TCP_REPLICA_MAX_FRAME_BYTES,
@@ -1579,34 +1579,4 @@ export async function createTcpDistributedReplicaNode(
     ...(overrides.state === undefined ? {} : { state: overrides.state }),
     query: createTcpNodeQuery(client),
   };
-}
-
-/** Constant-time Bearer token check (hashed to fixed 32-byte digests first). */
-export function verifyBearerToken(headerValue: string | undefined, expectedToken: string): boolean {
-  if (typeof headerValue !== 'string' || !expectedToken) return false;
-  const match = /^Bearer\s+(.+)$/iu.exec(headerValue.trim());
-  if (!match) return false;
-  const suppliedHash = createHash('sha256').update(match[1]!).digest();
-  const expectedHash = createHash('sha256').update(expectedToken).digest();
-  return timingSafeEqual(suppliedHash, expectedHash);
-}
-
-export interface TlsTransportPolicyInput {
-  readonly requireTls?: boolean;
-  readonly tls?: {
-    readonly key?: string | Buffer;
-    readonly cert?: string | Buffer;
-    readonly ca?: string | Buffer;
-  };
-}
-
-/** Fail-closed validation for TLS server/client transport configuration. */
-export function assertTlsTransportConfig(options: TlsTransportPolicyInput): void {
-  if (options.requireTls === true) {
-    const key = options.tls?.key;
-    const cert = options.tls?.cert;
-    if (!key || !cert || key.length === 0 || cert.length === 0) {
-      throw new TcpTransportError('TLS_CONFIG_INVALID', 'requireTls=true requires non-empty tls.key and tls.cert');
-    }
-  }
 }

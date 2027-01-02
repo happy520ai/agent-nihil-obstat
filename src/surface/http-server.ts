@@ -4,7 +4,7 @@ import * as https from 'node:https';
 import packageManifest from '../../package.json' with { type: 'json' };
 import { resolve } from 'node:path';
 import { readConfig } from '../core/config.ts';
-import { assertTlsTransportConfig, verifyBearerToken } from '../memory/tcp-transport.ts';
+import { assertTlsTransportConfig, verifyBearerToken } from './http-auth.ts';
 import { auditSurface, brief, defaultRoot, explore, note, recall, releaseVerification, trackTask, trackTaskUpdate, verifyContext, verifySurface } from './service.ts';
 import { toolCatalogForProfile } from './tool-catalog.ts';
 import { z } from 'zod';

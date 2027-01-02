@@ -4,12 +4,12 @@ import {
   HaProtocolError,
   type MwhaEventIdentity,
   type MwhaMember,
-} from '../../src/memory/ha-protocol.ts';
+} from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   createLeaderLeaseCluster,
   InMemoryFaultController,
   type LeaderLeaseManager,
-} from '../../src/memory/leader-lease.ts';
+} from '../../src/cluster/simulation/leader-lease.ts';
 
 /**
  * T-136 integration tests: three/four-node in-memory VoterRpc meshes with an

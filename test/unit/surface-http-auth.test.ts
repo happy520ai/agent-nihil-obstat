@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import packageManifest from '../../package.json' with { type: 'json' };
-import { assertTlsTransportConfig, TcpTransportError, verifyBearerToken } from '../../src/memory/tcp-transport.ts';
+import { assertTlsTransportConfig, HttpTransportConfigError, verifyBearerToken } from '../../src/surface/http-auth.ts';
 import { startAnoHttpServer, type HttpMcpServerHandle } from '../../src/surface/http-server.ts';
 
 const tempDirs: string[] = [];
@@ -32,6 +32,18 @@ describe('S4-02 TLS/Token auth & optional MCP-over-HTTP/SSE server', () => {
   it('validates bearer tokens in constant time and enforces requireTls config fail-closed', () => {
     assert.equal(verifyBearerToken('Bearer secret-token-123456', 'secret-token-123456'), true);
     assert.equal(verifyBearerToken('Bearer wrong-token-1234567', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('bearer   secret-token-123456', 'secret-token-123456'), true);
+    assert.equal(verifyBearerToken('Bearer\tsecret-token-123456', 'secret-token-123456'), true);
+    assert.equal(verifyBearerToken(' Bearer secret-token-123456', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer secret-token-123456 ', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer secret-token-123456\r\n', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('\u00a0Bearer secret-token-123456', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer secret-token-123456\u00a0', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer secret token', 'secret token'), false);
+    assert.equal(verifyBearerToken('Bearer', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('Bearer   ', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken('BearerX secret-token-123456', 'secret-token-123456'), false);
+    assert.equal(verifyBearerToken(`Bearer${' '.repeat(50_000)}\n`, 'secret-token-123456'), false);
     assert.equal(verifyBearerToken('Basic abc', 'secret-token-123456'), false);
     assert.equal(verifyBearerToken(undefined, 'secret-token-123456'), false);
 
@@ -39,7 +51,7 @@ describe('S4-02 TLS/Token auth & optional MCP-over-HTTP/SSE server', () => {
     assert.doesNotThrow(() => assertTlsTransportConfig({ requireTls: true, tls: { key: 'k', cert: 'c' } }));
     assert.throws(
       () => assertTlsTransportConfig({ requireTls: true }),
-      (err: unknown) => err instanceof TcpTransportError && err.code === 'TLS_CONFIG_INVALID',
+      (err: unknown) => err instanceof HttpTransportConfigError && err.code === 'TLS_CONFIG_INVALID',
     );
   });
 

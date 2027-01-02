@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { canonicalJson, genesisHash, ledgerEventSchema, type LedgerEvent } from '../../src/ledger/event.ts';
-import { applyEventBatch, committedEnvelopeFromEvent, committedEnvelopeIssue, emptyReplicaApplyState, ReplicationError, type CommittedEventEnvelope } from '../../src/memory/replication.ts';
+import { applyEventBatch, committedEnvelopeFromEvent, committedEnvelopeIssue, emptyReplicaApplyState, ReplicationError, type CommittedEventEnvelope } from '../../src/cluster/simulation/replication.ts';
 import {
   appendClusterAudit,
   assertClusterPolicy,
@@ -42,7 +42,7 @@ import {
   type ClusterPolicy,
   type ClusterReplicaPolicy,
   type ClusterReplicaEventInput,
-} from '../../src/memory/cluster-policy.ts';
+} from '../../src/cluster/simulation/cluster-policy.ts';
 
 // ---------------------------------------------------------------------------
 // Helpers

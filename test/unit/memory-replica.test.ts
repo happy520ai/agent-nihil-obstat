@@ -26,8 +26,8 @@ import {
   sensitivePathReason,
   type CommittedEventEnvelope,
   type ReplicaApplyState,
-} from '../../src/memory/replication.ts';
-import { ReplicaStore } from '../../src/memory/replica.ts';
+} from '../../src/cluster/simulation/replication.ts';
+import { ReplicaStore } from '../../src/cluster/simulation/replica.ts';
 
 /**
  * T-125 (DC-03): committed-event replication and read-only replica rebuild.

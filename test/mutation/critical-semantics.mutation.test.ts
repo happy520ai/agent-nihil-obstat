@@ -16,13 +16,13 @@ import {
   seededRng,
   validateMutationSpecs,
 } from '../helpers/m18-mutation-harness.ts';
-import { MWHA_PROTOCOL_SCHEMA_VERSION, type MwhaLeaderLease } from '../../src/memory/ha-protocol.ts';
+import { MWHA_PROTOCOL_SCHEMA_VERSION, type MwhaLeaderLease } from '../../src/cluster/simulation/ha-protocol.ts';
 import {
   TcpReplicaFrameDecoder,
   encodeTcpReplicaFrame,
   type TcpReplicaWireMessage,
-} from '../../src/memory/tcp-frame-codec.ts';
-import { compareDeclarations } from '../../src/memory/leader-state.ts';
+} from '../../src/cluster/simulation/tcp-frame-codec.ts';
+import { compareDeclarations } from '../../src/cluster/simulation/leader-state.ts';
 import { Hlc, compareHlc } from '../../src/core/hlc.ts';
 
 /**
