@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { closeSync, fsyncSync, mkdirSync, openSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PowerCutAckRecord, PowerCutVerifyReport } from './power-cut-guest.ts';
 
@@ -14,12 +14,18 @@ import type { PowerCutAckRecord, PowerCutVerifyReport } from './power-cut-guest.
  * `VBoxManage controlvm <vm> poweroff`, or Hyper-V `Stop-VM -TurnOff`),
  * boot, guest writer launch, and post-boot verification.
  *
- * ACKs received from the guest over the host-only network are fsynced to
- * `--ack-log` on the HOST before returning HTTP 200 to the guest, keeping the
- * durability oracle strictly independent of the guest's virtual disk.
+ * Key guarantees (I3/I4):
+ * - Host ACKs are fsynced to `--ack-log` BEFORE returning HTTP 200 to the guest.
+ * - Verification JSON is exchanged via a dedicated file (`ANO_POWERCUT_VERIFY_OUT`)
+ *   separate from VM hypervisor/SSH stdout noise, and non-zero guest verify exit
+ *   codes (e.g. exit 1 on data loss) are caught cleanly so failure details and
+ *   `--out` reports are ALWAYS persisted.
+ * - Every round passes `ANO_POWERCUT_ROUND`, `ANO_POWERCUT_EXPECTED_COUNT`, and
+ *   `ANO_POWERCUT_ACK_SHA256` to bind the guest verifier to the host's exact
+ *   cumulative ACK log, and bounds ACK waiting with `--wait-ack-timeout-ms`.
  */
 
-interface HostConfig {
+export interface HostConfig {
   readonly rounds: number;
   readonly seed: number;
   readonly listenHost: string;
@@ -30,6 +36,8 @@ interface HostConfig {
   readonly powerCutCmd: string;
   readonly bootAndVerifyCmd: string;
   readonly maxJitterMs: number;
+  readonly waitAckTimeoutMs: number;
+  readonly stepTimeoutMs: number;
 }
 
 function mulberry32(seed: number): () => number {
@@ -40,6 +48,10 @@ function mulberry32(seed: number): () => number {
     value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
     return ((value ^ (value >>> 14)) >>> 0) / 0x100000000;
   };
+}
+
+function sha256File(filePath: string): string {
+  return createHash('sha256').update(existsSync(filePath) ? readFileSync(filePath) : Buffer.alloc(0)).digest('hex');
 }
 
 function appendDurableAckLine(ackLogPath: string, record: PowerCutAckRecord): void {
@@ -59,18 +71,40 @@ function appendDurableAckLine(ackLogPath: string, record: PowerCutAckRecord): vo
   }
 }
 
-function runShellStep(command: string, env: Record<string, string>): string {
-  const shell = process.platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : '/bin/sh';
-  const args = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-lc', command];
-  return execFileSync(shell, args, {
-    encoding: 'utf8',
-    env: { ...process.env, ...env },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+interface ShellStepOutcome {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly error?: string;
 }
 
-async function runHostCoordinator(config: HostConfig): Promise<void> {
+function runShellStep(command: string, env: Record<string, string>, timeoutMs: number): ShellStepOutcome {
+  const shell = process.platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : '/bin/sh';
+  const args = process.platform === 'win32' ? ['/d', '/s', '/c', command] : ['-lc', command];
+  try {
+    const stdout = execFileSync(shell, args, {
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: timeoutMs,
+    });
+    return { exitCode: 0, stdout, stderr: '' };
+  } catch (error) {
+    const err = error as { status?: number | null; stdout?: Buffer | string; stderr?: Buffer | string; message?: string };
+    return {
+      exitCode: typeof err.status === 'number' ? err.status : 1,
+      stdout: typeof err.stdout === 'string' ? err.stdout : Buffer.isBuffer(err.stdout) ? err.stdout.toString('utf8') : '',
+      stderr: typeof err.stderr === 'string' ? err.stderr : Buffer.isBuffer(err.stderr) ? err.stderr.toString('utf8') : '',
+      error: err.message ?? String(error),
+    };
+  }
+}
+
+export async function runHostCoordinator(config: HostConfig): Promise<{ ok: boolean; failures: readonly { round: number; reason: string }[]; confirmedWrites: number; lostConfirmedWrites: number }> {
   const rng = mulberry32(config.seed);
+  const resolvedAckLog = resolve(config.ackLogPath);
+  const verifyOutDir = dirname(resolvedAckLog);
+  mkdirSync(verifyOutDir, { recursive: true });
   let totalConfirmed = 0;
   let totalLost = 0;
   let roundsPassed = 0;
@@ -90,7 +124,11 @@ async function runHostCoordinator(config: HostConfig): Promise<void> {
     req.on('end', () => {
       try {
         const ack = JSON.parse(body) as PowerCutAckRecord;
-        appendDurableAckLine(config.ackLogPath, ack);
+        if (ack.round !== currentRound) {
+          res.writeHead(409, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `round mismatch: got ${ack.round}, expected ${currentRound}` }));
+          return;
+        }
+        appendDurableAckLine(resolvedAckLog, ack);
         totalConfirmed += 1;
         roundAcks += 1;
         res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}\n');
@@ -110,7 +148,7 @@ async function runHostCoordinator(config: HostConfig): Promise<void> {
     server.listen(config.listenPort, config.listenHost, () => resolveListen());
   });
 
-  const failures: Array<{ round: number; reason: string }> = [];
+  const failures: Array<{ round: number; reason: string; verifyReport?: PowerCutVerifyReport }> = [];
   const started = Date.now();
   try {
     for (let round = 1; round <= config.rounds; round += 1) {
@@ -118,25 +156,99 @@ async function runHostCoordinator(config: HostConfig): Promise<void> {
       roundAcks = 0;
       targetAcks = 1 + Math.floor(rng() * 5);
       const jitterMs = Math.floor(rng() * (config.maxJitterMs + 1));
-      const reachedTarget = new Promise<void>((resolveReached) => { resolveTrigger = resolveReached; });
+      const verifyOutPath = join(verifyOutDir, `.verify-round-${round}.json`);
+      if (existsSync(verifyOutPath)) rmSync(verifyOutPath, { force: true });
 
-      const env = {
+      const reachedTarget = new Promise<boolean>((resolveReached) => {
+        const timer = setTimeout(() => {
+          resolveTrigger = undefined;
+          resolveReached(false);
+        }, config.waitAckTimeoutMs);
+        resolveTrigger = () => {
+          clearTimeout(timer);
+          resolveReached(true);
+        };
+      });
+
+      const baseEnv: Record<string, string> = {
         ANO_POWERCUT_ROUND: String(round),
         ANO_POWERCUT_ACK_URL: `http://${config.listenHost}:${config.listenPort}/ack`,
-        ANO_POWERCUT_ACK_LOG: resolve(config.ackLogPath),
+        ANO_POWERCUT_ACK_LOG: resolvedAckLog,
+        ANO_POWERCUT_VERIFY_OUT: verifyOutPath,
       };
-      runShellStep(config.startGuestWriteCmd, env);
-      await reachedTarget;
-      if (jitterMs > 0) await new Promise((resolveDelay) => setTimeout(resolveDelay, jitterMs));
-      runShellStep(config.powerCutCmd, env);
-
-      const verifyStdout = runShellStep(config.bootAndVerifyCmd, env);
-      const report = JSON.parse(verifyStdout.trim()) as PowerCutVerifyReport;
-      if (!report.ok || report.confirmedLost > 0) {
-        totalLost += report.confirmedLost;
-        failures.push({ round, reason: report.reason ?? `lost=${report.confirmedLost}` });
+      const startRes = runShellStep(config.startGuestWriteCmd, baseEnv, config.stepTimeoutMs);
+      if (startRes.exitCode !== 0) {
+        failures.push({ round, reason: `start-guest-write-cmd failed (exit=${startRes.exitCode}): ${startRes.stderr || startRes.error || 'unknown'}` });
         break;
       }
+
+      const gotAcks = await reachedTarget;
+      if (!gotAcks) {
+        // Still attempt power-cut so the VM is not left running unattended.
+        runShellStep(config.powerCutCmd, baseEnv, config.stepTimeoutMs);
+        failures.push({ round, reason: `Timed out after ${config.waitAckTimeoutMs}ms waiting for ${targetAcks} guest ACK(s) (received ${roundAcks})` });
+        break;
+      }
+
+      if (jitterMs > 0) await new Promise((resolveDelay) => setTimeout(resolveDelay, jitterMs));
+      const cutRes = runShellStep(config.powerCutCmd, baseEnv, config.stepTimeoutMs);
+      if (cutRes.exitCode !== 0) {
+        failures.push({ round, reason: `power-cut-cmd failed (exit=${cutRes.exitCode}): ${cutRes.stderr || cutRes.error || 'unknown'}` });
+        break;
+      }
+
+      // Bind exact cumulative ACK count and SHA-256 digest for post-boot verification (I4).
+      const expectedAckSha256 = sha256File(resolvedAckLog);
+      const verifyEnv: Record<string, string> = {
+        ...baseEnv,
+        ANO_POWERCUT_EXPECTED_COUNT: String(totalConfirmed),
+        ANO_POWERCUT_ACK_SHA256: expectedAckSha256,
+      };
+      const verifyStep = runShellStep(config.bootAndVerifyCmd, verifyEnv, config.stepTimeoutMs);
+
+      // Parse guest verification JSON strictly from the dedicated verifyOutPath file (I3),
+      // completely isolated from hypervisor/SSH stdout noise.
+      let report: PowerCutVerifyReport | undefined;
+      if (existsSync(verifyOutPath)) {
+        try {
+          report = JSON.parse(readFileSync(verifyOutPath, 'utf8')) as PowerCutVerifyReport;
+        } catch (parseErr) {
+          failures.push({ round, reason: `Malformed JSON in ${verifyOutPath}: ${String(parseErr)}` });
+          break;
+        }
+      }
+
+      if (report === undefined) {
+        failures.push({
+          round,
+          reason: `boot-and-verify-cmd did not write verify report to ${verifyOutPath} (exit=${verifyStep.exitCode}): ${verifyStep.stderr || verifyStep.error || verifyStep.stdout.slice(0, 300)}`,
+        });
+        break;
+      }
+
+      if (
+        report.round !== round
+        || report.confirmedExpected !== totalConfirmed
+        || (report.ackFileSha256 !== undefined && report.ackFileSha256 !== expectedAckSha256)
+      ) {
+        failures.push({
+          round,
+          reason: `Guest verify report binding mismatch (round=${report.round}/${round}, expectedCount=${report.confirmedExpected}/${totalConfirmed}, sha=${report.ackFileSha256}/${expectedAckSha256})`,
+          verifyReport: report,
+        });
+        break;
+      }
+
+      if (!report.ok || report.confirmedLost > 0 || verifyStep.exitCode !== 0) {
+        totalLost += report.confirmedLost;
+        failures.push({
+          round,
+          reason: report.reason ?? `verify failed (exit=${verifyStep.exitCode}, lost=${report.confirmedLost})`,
+          verifyReport: report,
+        });
+        break;
+      }
+
       roundsPassed += 1;
       process.stderr.write(`[power-cut] round ${round}/${config.rounds} passed (totalConfirmed=${totalConfirmed}, lost=${totalLost})\n`);
     }
@@ -163,6 +275,7 @@ async function runHostCoordinator(config: HostConfig): Promise<void> {
   }
   process.stdout.write(output);
   if (!summary.ok) process.exitCode = 1;
+  return summary;
 }
 
 function flag(argv: readonly string[], name: string): string | undefined {
@@ -183,8 +296,8 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
       '  --ack-log <host-acks.jsonl> \\',
       '  --start-guest-write-cmd "<cmd>" \\',
       '  --power-cut-cmd "<hard-power-off-cmd>" \\',
-      '  --boot-and-verify-cmd "<boot-and-run-guest-verify-cmd>" \\',
-      '  [--rounds 100] [--seed 20270102] [--max-jitter-ms 50] [--out summary.json]',
+      '  --boot-and-verify-cmd "<boot-verify-and-scp-report-to-$ANO_POWERCUT_VERIFY_OUT>" \\',
+      '  [--rounds 100] [--seed 20270102] [--max-jitter-ms 50] [--wait-ack-timeout-ms 60000] [--step-timeout-ms 180000] [--out summary.json]',
     ].join('\n') + '\n');
     process.exitCode = 2;
   } else {
@@ -202,6 +315,8 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
       powerCutCmd,
       bootAndVerifyCmd,
       maxJitterMs: Number(flag(args, '--max-jitter-ms') ?? '50'),
+      waitAckTimeoutMs: Number(flag(args, '--wait-ack-timeout-ms') ?? '60000'),
+      stepTimeoutMs: Number(flag(args, '--step-timeout-ms') ?? '180000'),
     });
   }
 }

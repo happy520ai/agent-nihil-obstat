@@ -24,6 +24,7 @@ export interface PowerCutVerifyReport {
   readonly node: string;
   readonly round: number;
   readonly root: string;
+  readonly ackFileSha256?: string;
   readonly confirmedExpected: number;
   readonly confirmedFound: number;
   readonly confirmedLost: number;
@@ -33,7 +34,7 @@ export interface PowerCutVerifyReport {
   readonly reason?: string;
 }
 
-function sha256(value: string): string {
+function sha256(value: string | Buffer): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
@@ -64,20 +65,67 @@ export function parseAckLog(text: string): PowerCutAckRecord[] {
   return records;
 }
 
+export interface VerifyPowerCutOptions {
+  readonly ackFileSha256?: string;
+  readonly expectedAckSha256?: string;
+  readonly expectedCount?: number;
+}
+
 /**
  * Post-reboot guest verifier for real VM hard power-cut testing.
- * Reopens the guest ledger after hard power-off, verifies every segment hash
- * chain, checks every host-recorded ACK against BOTH raw segments and SQLite
- * views (including canonical payload digest), and confirms continued writes
- * persist across reopen.
+ * Optionally binds the guest's copy of the host ACK log against the host's
+ * expected SHA-256 and cumulative count (I4), then reopens the ledger, checks
+ * every segment hash chain, verifies every host-recorded ACK against BOTH raw
+ * segments and SQLite views, and confirms continued writes persist across reopen.
  */
 export async function verifyPowerCutLedger(
   root: string,
   expectedAcks: readonly PowerCutAckRecord[],
   round: number,
+  options: VerifyPowerCutOptions = {},
 ): Promise<PowerCutVerifyReport> {
   const resolvedRoot = resolve(root);
   const ledgerDir = join(resolvedRoot, '.ano', 'ledger');
+
+  if (options.expectedAckSha256 !== undefined && options.ackFileSha256 !== options.expectedAckSha256) {
+    return {
+      schema: 'ano.power-cut-verify.v1',
+      ok: false,
+      platform: process.platform,
+      arch: process.arch,
+      node: process.version,
+      round,
+      root: resolvedRoot,
+      ...(options.ackFileSha256 === undefined ? {} : { ackFileSha256: options.ackFileSha256 }),
+      confirmedExpected: options.expectedCount ?? expectedAcks.length,
+      confirmedFound: 0,
+      confirmedLost: 0,
+      missingKeys: [],
+      mismatchedKeys: [],
+      continueWriteOk: false,
+      reason: `ACK log digest mismatch: expected ${options.expectedAckSha256}, guest received ${options.ackFileSha256 ?? 'none'}`,
+    };
+  }
+  if (options.expectedCount !== undefined && expectedAcks.length !== options.expectedCount) {
+    return {
+      schema: 'ano.power-cut-verify.v1',
+      ok: false,
+      platform: process.platform,
+      arch: process.arch,
+      node: process.version,
+      round,
+      root: resolvedRoot,
+      ...(options.ackFileSha256 === undefined ? {} : { ackFileSha256: options.ackFileSha256 }),
+      confirmedExpected: options.expectedCount,
+      confirmedFound: 0,
+      confirmedLost: 0,
+      missingKeys: [],
+      mismatchedKeys: [],
+      continueWriteOk: false,
+      reason: `ACK log count mismatch: expected ${options.expectedCount}, parsed ${expectedAcks.length}`,
+    };
+  }
+
   let ledger: Ledger | undefined;
   let reopen: Ledger | undefined;
   try {
@@ -96,6 +144,7 @@ export async function verifyPowerCutLedger(
           node: process.version,
           round,
           root: resolvedRoot,
+          ...(options.ackFileSha256 === undefined ? {} : { ackFileSha256: options.ackFileSha256 }),
           confirmedExpected: expectedAcks.length,
           confirmedFound: 0,
           confirmedLost: expectedAcks.length,
@@ -144,6 +193,7 @@ export async function verifyPowerCutLedger(
         node: process.version,
         round,
         root: resolvedRoot,
+        ...(options.ackFileSha256 === undefined ? {} : { ackFileSha256: options.ackFileSha256 }),
         confirmedExpected: expectedAcks.length,
         confirmedFound,
         confirmedLost: missingKeys.length,
@@ -173,6 +223,7 @@ export async function verifyPowerCutLedger(
       node: process.version,
       round,
       root: resolvedRoot,
+      ...(options.ackFileSha256 === undefined ? {} : { ackFileSha256: options.ackFileSha256 }),
       confirmedExpected: expectedAcks.length,
       confirmedFound,
       confirmedLost: 0,
@@ -190,6 +241,7 @@ export async function verifyPowerCutLedger(
       node: process.version,
       round,
       root: resolvedRoot,
+      ...(options.ackFileSha256 === undefined ? {} : { ackFileSha256: options.ackFileSha256 }),
       confirmedExpected: expectedAcks.length,
       confirmedFound: 0,
       confirmedLost: 0,
@@ -246,7 +298,6 @@ async function runWriteLoop(root: string, hostAckUrl: string, round: number, ses
         payloadSha256: payloadSha256(res.event.payload),
       };
     }
-    // Only send the ACK to the host controller AFTER Ledger resolved durably.
     const response = await fetch(hostAckUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -280,12 +331,20 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   } else if (mode === 'verify') {
     const ackFile = flag(args, '--ack-file');
     const outPath = flag(args, '--out');
+    const expectedAckSha256 = flag(args, '--expected-ack-sha256');
+    const expectedCountRaw = flag(args, '--expected-count');
+    const expectedCount = expectedCountRaw === undefined ? undefined : Number(expectedCountRaw);
     if (!root || !ackFile) {
-      process.stderr.write('Usage: node scripts/power-cut-guest.ts --mode verify --root <dir> --ack-file <acks.jsonl> [--round N] [--out report.json]\n');
+      process.stderr.write('Usage: node scripts/power-cut-guest.ts --mode verify --root <dir> --ack-file <acks.jsonl> [--round N] [--expected-count N] [--expected-ack-sha256 <hex>] [--out report.json]\n');
       process.exitCode = 2;
     } else {
-      const acks = parseAckLog(readFileSync(ackFile, 'utf8'));
-      const report = await verifyPowerCutLedger(root, acks, round);
+      const ackBytes = readFileSync(ackFile);
+      const acks = parseAckLog(ackBytes.toString('utf8'));
+      const report = await verifyPowerCutLedger(root, acks, round, {
+        ackFileSha256: sha256(ackBytes),
+        ...(expectedAckSha256 === undefined ? {} : { expectedAckSha256 }),
+        ...(expectedCount === undefined ? {} : { expectedCount }),
+      });
       const output = `${JSON.stringify(report, null, 2)}\n`;
       if (outPath) writeFileSync(outPath, output, 'utf8');
       process.stdout.write(output);

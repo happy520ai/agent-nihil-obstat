@@ -1,17 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import {
-  closeSync,
-  fsyncSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeSync,
-} from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { lstatSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { syncDirectories, writeFileAtomically } from './durable.ts';
 import { withFileLock } from './lock.ts';
 import { ulid } from './ulid.ts';
 
@@ -20,9 +10,11 @@ export interface AnoConfig {
   readonly profile: AnoProfile;
   /**
    * Optional stable project identifier persisted in `.ano/config.toml`.
-   * Recognizes the same project across directory moves and across machines
-   * (used by S5 multi-node replication). Always `null` on legacy projects that
-   * do not declare it; never auto-written on reads. Local takeover
+   * Recognizes the same project across directory moves (`mv`) and cross-host
+   * replicas of the same project (used by S5 multi-node replication). If a
+   * project is forked into an independent copy (e.g. `cp -r`), assign a fresh
+   * `project_id` before joining multi-node sync. Always `null` on legacy
+   * projects without this key; never auto-written on reads. Local takeover
    * authorization remains strictly bound to the local filesystem path.
    */
   readonly project_id: string | null;
@@ -43,12 +35,12 @@ export interface AnoConfig {
 /**
  * Stable identity descriptor for a project checkout (S2 Item 5 -> S5 contract).
  *
- * - `source === 'configured'` means `.ano/config.toml` declares a valid
+ * - `source === 'configured'` means `.ano/config.toml` declares a unique valid
  *   `project_id`, so two checkouts at different local paths or on different
  *   hosts match when their `projectId` values are identical.
  * - `source === 'legacy-path-only'` means `.ano/config.toml` is absent or omits
- *   `project_id`; legacy projects keep their existing path-only behaviour and
- *   are never automatically rewritten.
+ *   `project_id` (or has an invalid/duplicate entry); legacy projects keep
+ *   their existing path-only behaviour and are never automatically rewritten.
  * - `localRoot` is always the resolved local path of this checkout; takeover
  *   authorization stays bound to `localRoot` regardless of `projectId`.
  */
@@ -63,6 +55,7 @@ export interface ProjectIdentity {
 
 export type ProjectIdentityErrorCode =
   | 'PROJECT_IDENTITY_INVALID'
+  | 'PROJECT_IDENTITY_DUPLICATE'
   | 'PROJECT_IDENTITY_MISSING'
   | 'PROJECT_IDENTITY_MISMATCH'
   | 'PROJECT_IDENTITY_IMMUTABLE'
@@ -95,6 +88,10 @@ const DEFAULT_CONFIG: Omit<AnoConfig, 'path' | 'exists' | 'warnings'> = {
   hooks: { mode: 'advisory', exempt: [], prompt_hint: null },
   python: { interpreter: null, roots: [] },
 };
+
+function errorCode(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined;
+}
 
 function stringValue(raw: string): string | null {
   const match = /^"((?:[^"\\]|\\["\\])*)"\s*(?:#.*)?$/u.exec(raw.trim());
@@ -132,14 +129,16 @@ function pythonStringArray(raw: string): string[] | null {
   return /^\]\s*(?:#.*)?$/u.test(remaining) ? values : null;
 }
 
-/** Deliberately small TOML reader: only documented profile, project_id, hooks and Python keys are interpreted. */
-export function readConfig(root: string): AnoConfig {
-  const path = join(root, '.ano', 'config.toml');
-  let text: string;
-  try { text = readFileSync(path, 'utf8'); }
-  catch { return { ...DEFAULT_CONFIG, hooks: { ...DEFAULT_CONFIG.hooks }, python: { interpreter: null, roots: [] }, path, exists: false, warnings: [] }; }
+type ProjectIdParseStatus = 'missing' | 'valid' | 'invalid' | 'duplicate';
+
+interface ParsedConfigInternal {
+  readonly config: AnoConfig;
+  readonly projectIdStatus: ProjectIdParseStatus;
+  readonly projectIdLines: readonly number[];
+}
+
+function parseConfigText(root: string, path: string, text: string): ParsedConfigInternal {
   let profile: AnoProfile = 'full';
-  let projectId: string | null = null;
   let mode: 'advisory' | 'strict' = 'advisory';
   let exempt: string[] = [];
   let promptHint: string | null = null;
@@ -147,9 +146,11 @@ export function readConfig(root: string): AnoConfig {
   let roots: string[] = [];
   let section = '';
   const warnings: string[] = [];
+  const projectIdEntries: Array<{ line: number; value: string | null; valid: boolean }> = [];
   const knownRoot = new Set(['profile', 'project_id']);
   const knownHooks = new Set(['mode', 'exempt', 'prompt_hint']);
   const knownPython = new Set(['interpreter', 'roots']);
+
   for (const [index, line] of text.split(/\r?\n/u).entries()) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
@@ -168,9 +169,9 @@ export function readConfig(root: string): AnoConfig {
       else warnings.push(`line ${index + 1}: profile must be "personal" or "full"`);
     } else if (section === '' && key === 'project_id') {
       const parsed = stringValue(raw);
-      if (parsed !== null && isValidProjectId(parsed)) projectId = parsed;
-      else {
-        projectId = null;
+      const valid = parsed !== null && isValidProjectId(parsed);
+      projectIdEntries.push({ line: index + 1, value: valid ? parsed : null, valid });
+      if (!valid) {
         warnings.push(`line ${index + 1}: project_id must be an 8-128 character identifier ([A-Za-z0-9._-], no "..")`);
       }
     } else if (section === 'hooks' && key === 'mode') {
@@ -216,7 +217,73 @@ export function readConfig(root: string): AnoConfig {
       warnings.push(`line ${index + 1}: unknown key ${section ? `${section}.` : ''}${key}`);
     }
   }
-  return { profile, project_id: projectId, hooks: { mode, exempt, prompt_hint: promptHint }, python: { interpreter, roots }, path, exists: true, warnings };
+
+  let projectId: string | null = null;
+  let projectIdStatus: ProjectIdParseStatus = 'missing';
+  if (projectIdEntries.length > 1) {
+    projectIdStatus = 'duplicate';
+    warnings.push(`lines ${projectIdEntries.map((entry) => entry.line).join(', ')}: duplicate project_id entries`);
+  } else if (projectIdEntries.length === 1) {
+    const only = projectIdEntries[0]!;
+    if (only.valid && only.value !== null) {
+      projectId = only.value;
+      projectIdStatus = 'valid';
+    } else {
+      projectIdStatus = 'invalid';
+    }
+  }
+
+  return {
+    config: {
+      profile,
+      project_id: projectId,
+      hooks: { mode, exempt, prompt_hint: promptHint },
+      python: { interpreter, roots },
+      path,
+      exists: true,
+      warnings,
+    },
+    projectIdStatus,
+    projectIdLines: projectIdEntries.map((entry) => entry.line),
+  };
+}
+
+/**
+ * Strict config text reader used by mutating paths (`writeDefaultConfig`,
+ * `assignProjectId`): returns `null` ONLY on `ENOENT`; every other OS error
+ * (`EIO`, `EACCES`, `EPERM`, etc.) propagates so transient read failures can
+ * never cause an existing config to be overwritten with defaults (B1).
+ */
+function readConfigTextStrict(configPath: string): string | null {
+  try {
+    return readFileSync(configPath, 'utf8');
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/**
+ * Strict config reader: returns defaults with `exists: false` ONLY when
+ * `.ano/config.toml` does not exist (`ENOENT`); propagates I/O or permission
+ * errors directly.
+ */
+export function readConfigStrict(root: string): AnoConfig {
+  const path = join(root, '.ano', 'config.toml');
+  const text = readConfigTextStrict(path);
+  if (text === null) {
+    return { ...DEFAULT_CONFIG, hooks: { ...DEFAULT_CONFIG.hooks }, python: { interpreter: null, roots: [] }, path, exists: false, warnings: [] };
+  }
+  return parseConfigText(root, path, text).config;
+}
+
+/** Deliberately small TOML reader: only documented profile, project_id, hooks and Python keys are interpreted. */
+export function readConfig(root: string): AnoConfig {
+  const path = join(root, '.ano', 'config.toml');
+  let text: string;
+  try { text = readFileSync(path, 'utf8'); }
+  catch { return { ...DEFAULT_CONFIG, hooks: { ...DEFAULT_CONFIG.hooks }, python: { interpreter: null, roots: [] }, path, exists: false, warnings: [] }; }
+  return parseConfigText(root, path, text).config;
 }
 
 /**
@@ -241,8 +308,8 @@ export function resolveProjectIdentity(root: string): ProjectIdentity {
  * Determine whether two checkouts (possibly moved or on different machines)
  * represent the same project.
  *
- * - When both declare a `project_id`, identity is determined solely by
- *   `left.projectId === right.projectId`.
+ * - When both declare a valid unique `project_id`, identity is determined
+ *   solely by `left.projectId === right.projectId`.
  * - When either checkout lacks `project_id`, legacy path-only behaviour holds:
  *   only two legacy checkouts at the exact same `localRoot` match.
  */
@@ -255,8 +322,8 @@ export function sameProjectIdentity(left: ProjectIdentity, right: ProjectIdentit
 
 /**
  * Fail-closed guard for S5 multi-node Raft/cluster handshakes: verifies that
- * `root` declares a `project_id` matching `expectedProjectId`. Refuses legacy
- * checkouts without `project_id` and mismatched projects.
+ * `root` declares a valid unique `project_id` matching `expectedProjectId`.
+ * Refuses legacy checkouts without `project_id` and mismatched projects.
  */
 export function assertProjectIdentityMatch(expectedProjectId: string, root: string): ProjectIdentity {
   if (!isValidProjectId(expectedProjectId)) {
@@ -266,7 +333,7 @@ export function assertProjectIdentityMatch(expectedProjectId: string, root: stri
   if (identity.projectId === null) {
     throw new ProjectIdentityError(
       'PROJECT_IDENTITY_MISSING',
-      `Project at ${identity.localRoot} has no project_id in .ano/config.toml; assign one explicitly before multi-node sync`,
+      `Project at ${identity.localRoot} has no valid unique project_id in .ano/config.toml; assign one explicitly before multi-node sync`,
     );
   }
   if (identity.projectId !== expectedProjectId) {
@@ -290,60 +357,6 @@ export function defaultConfigText(options: { readonly projectId?: string } = {})
   return `# ANO personal defaults; existing projects without this file remain full.\n${prefix}profile = "personal"\n\n[hooks]\nmode = "advisory"\nexempt = []\n# prompt_hint = "先读取 ANO brief，再继续上次任务。"\n`;
 }
 
-/** Create defaults once. Existing configuration is never overwritten. */
-export async function writeDefaultConfig(
-  root: string,
-  options: { readonly projectId?: string } = {},
-): Promise<{ path: string; written: boolean }> {
-  const path = join(root, '.ano', 'config.toml');
-  try { await readFile(path); return { path, written: false }; }
-  catch { /* only the create path below may write */ }
-  await mkdir(join(root, '.ano'), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, defaultConfigText(options), { encoding: 'utf8', flag: 'wx' });
-  try { await rename(temporary, path); }
-  catch (error) { try { const { unlink } = await import('node:fs/promises'); await unlink(temporary); } catch { /* best effort */ } throw error; }
-  return { path, written: true };
-}
-
-function errorCode(error: unknown): string | undefined {
-  return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined;
-}
-
-function syncDirBestEffort(directory: string): void {
-  if (process.platform === 'win32') return;
-  const fd = openSync(directory, 'r');
-  try { fsyncSync(fd); }
-  catch (error) {
-    if (errorCode(error) === 'EINVAL' || errorCode(error) === 'ENOTSUP') return;
-    throw error;
-  } finally { closeSync(fd); }
-}
-
-function writeConfigAtomically(configPath: string, root: string, content: string): void {
-  mkdirSync(dirname(configPath), { recursive: true });
-  const temporary = `${configPath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
-  const payload = Buffer.from(content, 'utf8');
-  const fd = openSync(temporary, 'wx');
-  try {
-    try {
-      let offset = 0;
-      while (offset < payload.length) {
-        const written = writeSync(fd, payload, offset, payload.length - offset, null);
-        if (written === 0) throw new Error(`Write made no progress for ${temporary}`);
-        offset += written;
-      }
-      fsyncSync(fd);
-    } finally { closeSync(fd); }
-    renameSync(temporary, configPath);
-  } catch (error) {
-    try { unlinkSync(temporary); } catch { /* retain original error */ }
-    throw error;
-  }
-  syncDirBestEffort(dirname(configPath));
-  syncDirBestEffort(resolve(root));
-}
-
 function assertNotSymlinkIfExists(targetPath: string): void {
   try {
     if (lstatSync(targetPath).isSymbolicLink()) {
@@ -355,16 +368,56 @@ function assertNotSymlinkIfExists(targetPath: string): void {
   }
 }
 
+function configLockPath(root: string): string {
+  return join(resolve(root), '.ano', '.config.lock');
+}
+
+/**
+ * Create defaults once under the shared config lock. Existing configuration is
+ * never overwritten; read errors other than ENOENT propagate directly, and
+ * directory sync runs outside the ENOENT branch so sync errors never overwrite
+ * an existing configuration.
+ */
+export async function writeDefaultConfig(
+  root: string,
+  options: { readonly projectId?: string } = {},
+): Promise<{ path: string; written: boolean }> {
+  const resolvedRoot = resolve(root);
+  const anoDir = join(resolvedRoot, '.ano');
+  const path = join(anoDir, 'config.toml');
+  assertNotSymlinkIfExists(anoDir);
+  assertNotSymlinkIfExists(path);
+  return withFileLock(configLockPath(resolvedRoot), async () => {
+    assertNotSymlinkIfExists(anoDir);
+    assertNotSymlinkIfExists(path);
+    const existingText = readConfigTextStrict(path);
+    if (existingText !== null) {
+      // Sync outside the ENOENT check so a sync error propagates and never
+      // falls through to overwrite an existing user configuration.
+      syncDirectories(dirname(path), resolvedRoot);
+      return { path, written: false };
+    }
+    writeFileAtomically(path, Buffer.from(defaultConfigText(options), 'utf8'));
+    syncDirectories(dirname(path), resolvedRoot);
+    return { path, written: true };
+  });
+}
+
 /**
  * Explicitly assign a `project_id` in `.ano/config.toml` (opt-in; legacy
  * projects are never auto-rewritten unless this is called explicitly).
  *
+ * - Shares `.ano/cache/.config.lock`, strict `ENOENT`-only read semantics, and
+ *   `writeFileAtomically` + `syncDirectories` with `writeDefaultConfig` (B1/I1).
  * - Refuses symlinked `.ano` or `.ano/config.toml`.
- * - Preserves all existing comments, sections, and keys when inserting
- *   `project_id` into an existing `.ano/config.toml`.
+ * - Rejects configs containing an invalid (`PROJECT_IDENTITY_INVALID`) or
+ *   duplicate (`PROJECT_IDENTITY_DUPLICATE`) `project_id` entry instead of
+ *   prepending another line (B2).
  * - Once assigned, `project_id` is immutable: calling again without a different
  *   ID returns `{ created: false }`; supplying a different ID fails closed with
  *   `PROJECT_IDENTITY_IMMUTABLE`.
+ * - Asserts the serialized config re-parses cleanly to the unique expected ID
+ *   before atomically replacing `.ano/config.toml`.
  */
 export async function assignProjectId(
   root: string,
@@ -378,28 +431,52 @@ export async function assignProjectId(
   if (options.projectId !== undefined && !isValidProjectId(options.projectId)) {
     throw new ProjectIdentityError('PROJECT_IDENTITY_INVALID', `Invalid project_id: ${options.projectId}`);
   }
-  const lockPath = join(resolvedRoot, '.ano', 'cache', '.config.lock');
-  return withFileLock(lockPath, async () => {
+  return withFileLock(configLockPath(resolvedRoot), async () => {
     assertNotSymlinkIfExists(anoDir);
     assertNotSymlinkIfExists(configPath);
-    const current = readConfig(resolvedRoot);
-    if (current.project_id !== null) {
-      if (options.projectId !== undefined && options.projectId !== current.project_id) {
+    const existingText = readConfigTextStrict(configPath);
+    if (existingText !== null) {
+      const parsed = parseConfigText(resolvedRoot, configPath, existingText);
+      if (parsed.projectIdStatus === 'invalid') {
         throw new ProjectIdentityError(
-          'PROJECT_IDENTITY_IMMUTABLE',
-          `Cannot overwrite existing project_id "${current.project_id}" with "${options.projectId}"`,
+          'PROJECT_IDENTITY_INVALID',
+          `Existing ${configPath} contains an invalid project_id on line ${parsed.projectIdLines[0]}; fix or remove that line manually before assigning a project_id`,
         );
       }
-      return { projectId: current.project_id, created: false, path: configPath };
+      if (parsed.projectIdStatus === 'duplicate') {
+        throw new ProjectIdentityError(
+          'PROJECT_IDENTITY_DUPLICATE',
+          `Existing ${configPath} contains duplicate project_id entries on lines ${parsed.projectIdLines.join(', ')}; remove duplicates manually so a single project_id remains`,
+        );
+      }
+      if (parsed.projectIdStatus === 'valid' && parsed.config.project_id !== null) {
+        if (options.projectId !== undefined && options.projectId !== parsed.config.project_id) {
+          throw new ProjectIdentityError(
+            'PROJECT_IDENTITY_IMMUTABLE',
+            `Cannot overwrite existing project_id "${parsed.config.project_id}" with "${options.projectId}"`,
+          );
+        }
+        syncDirectories(dirname(configPath), resolvedRoot);
+        return { projectId: parsed.config.project_id, created: false, path: configPath };
+      }
     }
+
     const nextId = options.projectId ?? generateProjectId((options.now ?? Date.now)());
-    if (!current.exists) {
-      writeConfigAtomically(configPath, resolvedRoot, defaultConfigText({ projectId: nextId }));
-      return { projectId: nextId, created: true, path: configPath };
+    const nextText = existingText === null
+      ? defaultConfigText({ projectId: nextId })
+      : `project_id = ${JSON.stringify(nextId)}\n${existingText}`;
+
+    // Verify before committing that the resulting config uniquely resolves to nextId (B2).
+    const verified = parseConfigText(resolvedRoot, configPath, nextText);
+    if (verified.projectIdStatus !== 'valid' || verified.config.project_id !== nextId) {
+      throw new ProjectIdentityError(
+        'PROJECT_IDENTITY_INVALID',
+        `Post-edit verification failed for ${configPath}: expected unique project_id "${nextId}", got status=${verified.projectIdStatus}`,
+      );
     }
-    const existingText = readFileSync(configPath, 'utf8');
-    const updatedText = `project_id = ${JSON.stringify(nextId)}\n${existingText}`;
-    writeConfigAtomically(configPath, resolvedRoot, updatedText);
+
+    writeFileAtomically(configPath, Buffer.from(nextText, 'utf8'));
+    syncDirectories(dirname(configPath), resolvedRoot);
     return { projectId: nextId, created: true, path: configPath };
   });
 }

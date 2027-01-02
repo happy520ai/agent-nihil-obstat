@@ -64,7 +64,7 @@
 - T1 执行测试清单由调用方提供，当前没有独立 runner 清单证明；不得伪造或默认全量执行。
 - 证据解析支持 Node TAP 风格计数、受限 pytest JUnit XML 与 Go `go test -json` 事件流；每种格式都由独立适配器与退出状态交叉校验。Python 适配器不覆盖 unittest/nose 的直接入口；Go 适配器只接受单根模块的受限 package-directory 选择。
 - 非 Git 根、源码在执行期间变化、图 stale/degraded 均拒绝完成；这是安全取舍而非可绕过选项。
-- 多进程并发有真实测试，但 Windows 目录 fsync 未通过，因此不承诺掉电持久性。
+- 账本断电持久性尚未在真实断电环境实测，因此不承诺。一次写入返回前会同步分段文件；新分段、冷段归档、游标密钥与默认配置在 POSIX 上还会同步从目标目录到项目根的每级目录，仅对返回 `EINVAL`/`ENOTSUP` 的文件系统跳过目录同步，其余错误（含 POSIX `EPERM`、`EIO`）使写入失败。Windows 因不支持目录 fsync（实测返回 `EPERM`，见 S5）在 `process.platform === 'win32'` 时显式跳过目录同步，但普通分段/归档文件仍照常刷盘且绝不忽略其 `EPERM`。归档中断恢复在受协作锁保护的路径下校验压缩归档的身份与逐字节内容后才删除冗余 live 原件，仍以协作锁为前提，不宣称抵御绕过锁的同用户并发篡改。当前证据仅为进程内 POSIX 落盘顺序模型与故障注入单测，不等于真实断电；真实断电持久性以虚拟机断电测试为准。
 - 审计 `deps` 默认只做离线 manifest/lock 检查；只有 CLI `--online --confirm` 才注入 OSV querybatch（仅 `deps`，仅 npm 锁文件包），其他 scope 记录 `network.refused=not-configured`；OSV 常只返回 id/modified，缺少严重级时保留保守默认值而不是推算评分；`security` 不扫 git 历史与二进制。
 - 审计事件可通过 sink 接账本；当前 Surface 仍写 `.ano/audit/findings.json`，默认不启用 ledger sink。
 - release 的源码指纹与制品哈希分别计算；源码指纹有意排除 `dist/`、`.ano/` 等缓存/制品，不能用源码指纹代替 tarball SHA-256。
@@ -188,7 +188,7 @@
 ## 个人模式边界（M21）
 
 - **无配置不迁移**：既有项目没有 `.ano/config.toml` 时保持 `full`；`personal` 只改变默认帮助、doctor 可见性和 setup 新配置，不删除高级命令、不降低 Gate 要求。
-- **配置解析有意受限**：只解释 `profile`、`project_id`、`hooks.mode`、`hooks.exempt`、`hooks.prompt_hint` 与 M23 的 `python.interpreter`、`python.roots`，未知键/段给出警告而不执行任意 TOML 内容；配置不是授权，不能替代 takeover、安装或发布的人工确认。`project_id` 用于跨目录移动或跨机器识别同一项目（供 S5 多机模块使用），旧项目缺少该字段时保持 `null` 且不自动改写；接管授权继续严格绑定本机目录路径，不因 `project_id` 相同而放宽。
+- **配置解析有意受限**：只解释 `profile`、`project_id`、`hooks.mode`、`hooks.exempt`、`hooks.prompt_hint` 与 M23 的 `python.interpreter`、`python.roots`，未知键/段给出警告而不执行任意 TOML 内容；配置不是授权，不能替代 takeover、安装或发布的人工确认。`project_id` 用于同一项目迁移目录（`mv`）或跨机器同一项目同步副本的身份识别（供 S5 多机模块使用），旧项目缺少该字段时保持 `null` 且不自动改写；若通过 `cp -r` 复制出**独立的衍生/新项目**，在接入多机同步前必须手动删除或替换为新的 `project_id`。接管授权继续严格绑定本机目录路径，不因 `project_id` 相同而放宽。
 - **setup 默认零写**：非 TTY 只输出计划，即使带 `--yes-dry-run` 也不写。真实写入要求 TTY 逐步确认；任一步拒绝即停止，已完成的接管/钩子步骤需用对应 disable/recover/restore 回退，历史不删除。
 - **真实个人闭环未由单测替代**：隔离夹具与三会话连续性证明机制，不构成 `<external-project>` 的 setup、cutover、误拦率或三次真实工作会话验收；这些仍以 M22 具名人工证据为准。
 - **M22 按具名人工判定闭环（2026-11-27，Administrator）**：接管 enforced、两项切换任务有有效 Gate 证据、两个候选真实工作会话已核实；三次会话的量化指标与误拦标注未采集、停止判据 insufficient-data。该闭环是项目所有者的主观决定，不是指标达标声明；复核须按 `docs/evidence/m22-real-project-loop.md` 补齐，不得回填。

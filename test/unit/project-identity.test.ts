@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {
+import { createHash } from 'node:crypto';
+import fs, {
   cpSync,
   existsSync,
   mkdirSync,
@@ -10,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -21,6 +23,7 @@ import {
   isValidProjectId,
   ProjectIdentityError,
   readConfig,
+  readConfigStrict,
   resolveProjectIdentity,
   sameProjectIdentity,
   writeDefaultConfig,
@@ -29,6 +32,7 @@ import { createAuthorization } from '../../src/connect/takeover-policy.ts';
 import { TakeoverStore } from '../../src/connect/takeover-store.ts';
 import { Ledger } from '../../src/ledger/ledger.ts';
 import { parseAckLog, payloadSha256, verifyPowerCutLedger, type PowerCutAckRecord } from '../../scripts/power-cut-guest.ts';
+import { runHostCoordinator } from '../../scripts/power-cut-host.ts';
 import { onCleanup } from '../helpers/cleanup.ts';
 
 function tempRoot(t: TestContext, prefix = 'ano-proj-id-'): string {
@@ -51,6 +55,81 @@ test('project_id validation and generator enforce path-safe 8-128 char identifie
   assert.equal(isValidProjectId(12345), false);
 });
 
+test('B1: transient EIO/EACCES reading config.toml propagates from assignProjectId and writeDefaultConfig without overwriting original file', async (t) => {
+  for (const errCode of ['EIO', 'EACCES'] as const) {
+    const root = tempRoot(t, `ano-pid-b1-${errCode}-`);
+    mkdirSync(join(root, '.ano'), { recursive: true });
+    const configPath = join(root, '.ano', 'config.toml');
+    const original = 'profile = "full"\n[hooks]\nmode = "strict"\n';
+    writeFileSync(configPath, original, 'utf8');
+
+    const realRead = fs.readFileSync;
+    const readMock = t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof realRead>) => {
+      if (String(args[0]) === configPath) {
+        throw Object.assign(new Error(`${errCode}: transient config read failure`), { code: errCode });
+      }
+      return realRead(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => readConfigStrict(root), { code: errCode });
+      await assert.rejects(assignProjectId(root), { code: errCode });
+      await assert.rejects(writeDefaultConfig(root), { code: errCode });
+    } finally {
+      readMock.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.equal(readFileSync(configPath, 'utf8'), original, `original config must survive ${errCode} untouched`);
+  }
+});
+
+test('B2: assignProjectId refuses invalid or duplicate existing project_id lines instead of prepending a second line', async (t) => {
+  // 1. Existing invalid project_id -> must reject and leave file untouched!
+  const badRoot = tempRoot(t, 'ano-pid-b2-invalid-');
+  mkdirSync(join(badRoot, '.ano'), { recursive: true });
+  const badPath = join(badRoot, '.ano', 'config.toml');
+  const badContent = 'profile = "personal"\nproject_id = "../escape"\n';
+  writeFileSync(badPath, badContent, 'utf8');
+  assert.equal(readConfig(badRoot).project_id, null);
+  await assert.rejects(
+    assignProjectId(badRoot),
+    (err: unknown) => err instanceof ProjectIdentityError && err.code === 'PROJECT_IDENTITY_INVALID',
+  );
+  assert.equal(readFileSync(badPath, 'utf8'), badContent, 'invalid config must remain untouched for operator repair');
+
+  // 2. Existing duplicate project_id lines -> readConfig resolves null with warning and assignProjectId rejects!
+  const dupRoot = tempRoot(t, 'ano-pid-b2-dup-');
+  mkdirSync(join(dupRoot, '.ano'), { recursive: true });
+  const dupPath = join(dupRoot, '.ano', 'config.toml');
+  const dupContent = 'project_id = "proj_00000001"\nproject_id = "proj_00000002"\nprofile = "full"\n';
+  writeFileSync(dupPath, dupContent, 'utf8');
+  const parsedDup = readConfig(dupRoot);
+  assert.equal(parsedDup.project_id, null);
+  assert.ok(parsedDup.warnings.some((w) => w.includes('duplicate project_id')));
+  await assert.rejects(
+    assignProjectId(dupRoot),
+    (err: unknown) => err instanceof ProjectIdentityError && err.code === 'PROJECT_IDENTITY_DUPLICATE',
+  );
+  assert.equal(readFileSync(dupPath, 'utf8'), dupContent, 'duplicate config must remain untouched');
+});
+
+test('I1: concurrent writeDefaultConfig (setup) and assignProjectId serialize cleanly via shared config lock', async (t) => {
+  for (let i = 0; i < 4; i += 1) {
+    const root = tempRoot(t, `ano-pid-i1-race-${i}-`);
+    const [setupRes, assignRes] = await Promise.all([
+      writeDefaultConfig(root),
+      assignProjectId(root, { projectId: `proj_concurrent_000${i}` }),
+    ]);
+    assert.equal(assignRes.projectId, `proj_concurrent_000${i}`);
+    assert.ok(existsSync(setupRes.path));
+    const finalCfg = readConfigStrict(root);
+    assert.equal(finalCfg.project_id, `proj_concurrent_000${i}`);
+    assert.equal(finalCfg.profile, 'personal');
+    assert.deepEqual(finalCfg.warnings, []);
+    assert.equal(resolveProjectIdentity(root).source, 'configured');
+  }
+});
+
 test('legacy projects without project_id keep legacy-path-only behaviour and are never auto-rewritten', async (t) => {
   const root = tempRoot(t, 'ano-legacy-id-');
   const legacyContent = 'profile = "full"\n[hooks]\nmode = "strict"\n';
@@ -67,18 +146,15 @@ test('legacy projects without project_id keep legacy-path-only behaviour and are
   assert.equal(identity.source, 'legacy-path-only');
   assert.equal(identity.configExists, true);
 
-  // Opening/writing the ledger and calling writeDefaultConfig must never auto-rewrite legacy config.toml.
   const ledger = await Ledger.open(root, { sessionId: 'legacy' });
   try { await ledger.createTask('T-LEG', ['src/a.ts']); } finally { ledger.close(); }
   assert.equal((await writeDefaultConfig(root)).written, false);
   assert.equal(readFileSync(configPath, 'utf8'), legacyContent);
 
-  // S5 assertProjectIdentityMatch refuses legacy projects without project_id.
   assert.throws(
     () => assertProjectIdentityMatch('proj_01kf0000000000000000000001', root),
     (err: unknown) => err instanceof ProjectIdentityError && err.code === 'PROJECT_IDENTITY_MISSING',
   );
-  // Two legacy projects at different directories do not match; same path matches itself.
   const otherLegacy = tempRoot(t, 'ano-legacy-other-');
   assert.equal(sameProjectIdentity(identity, resolveProjectIdentity(root)), true);
   assert.equal(sameProjectIdentity(identity, resolveProjectIdentity(otherLegacy)), false);
@@ -102,25 +178,19 @@ test('a project with project_id is recognized after moving directory or copying 
   const beforeIdentity = resolveProjectIdentity(originalPath);
   assert.equal(beforeIdentity.source, 'configured');
 
-  // 1. Copy to simulate a second machine at a different path.
   cpSync(originalPath, secondHostPath, { recursive: true });
   const hostBIdentity = resolveProjectIdentity(secondHostPath);
   assert.equal(sameProjectIdentity(beforeIdentity, hostBIdentity), true);
   assert.equal(assertProjectIdentityMatch(assigned.projectId, secondHostPath).projectId, assigned.projectId);
 
-  // 2. Move the original directory to a brand-new path.
   renameSync(originalPath, movedPath);
   const movedIdentity = resolveProjectIdentity(movedPath);
   assert.equal(sameProjectIdentity(beforeIdentity, movedIdentity), true);
   assert.equal(assertProjectIdentityMatch(assigned.projectId, movedPath).projectId, assigned.projectId);
 
-  // Ledger opens cleanly at the moved path with all tasks intact.
   const ledgerMoved = await Ledger.open(movedPath, { sessionId: 'after-move' });
-  try {
-    assert.deepEqual(ledgerMoved.getTasks().map((task) => task.id), ['T-MOVE-1']);
-  } finally { ledgerMoved.close(); }
+  try { assert.deepEqual(ledgerMoved.getTasks().map((task) => task.id), ['T-MOVE-1']); } finally { ledgerMoved.close(); }
 
-  // Different project_id fails closed in S5 match check.
   const otherProject = tempRoot(t, 'ano-other-proj-');
   const otherAssigned = await assignProjectId(otherProject);
   assert.equal(sameProjectIdentity(movedIdentity, resolveProjectIdentity(otherProject)), false);
@@ -135,7 +205,7 @@ test('a project with project_id is recognized after moving directory or copying 
   );
 });
 
-test('assignProjectId preserves existing config content, is immutable once set, and rejects invalid/symlink configs', async (t) => {
+test('assignProjectId preserves existing config content, is immutable once set, and rejects symlinks', async (t) => {
   const root = tempRoot(t, 'ano-assign-preserve-');
   mkdirSync(join(root, '.ano'), { recursive: true });
   const configPath = join(root, '.ano', 'config.toml');
@@ -152,14 +222,9 @@ test('assignProjectId preserves existing config content, is immutable once set, 
   assert.deepEqual(parsed.hooks.exempt, ['docs/**']);
   assert.ok(readFileSync(configPath, 'utf8').includes('# custom comment'));
 
-  // Calling again without a different ID is idempotent.
-  const second = await assignProjectId(root);
-  assert.equal(second.created, false);
-  assert.equal(second.projectId, 'proj_custom_identity_01');
-  const sameExplicit = await assignProjectId(root, { projectId: 'proj_custom_identity_01' });
-  assert.equal(sameExplicit.created, false);
+  assert.equal((await assignProjectId(root)).created, false);
+  assert.equal((await assignProjectId(root, { projectId: 'proj_custom_identity_01' })).created, false);
 
-  // Attempting to overwrite with a different project_id fails closed.
   await assert.rejects(
     assignProjectId(root, { projectId: 'proj_different_identity_02' }),
     (err: unknown) => err instanceof ProjectIdentityError && err.code === 'PROJECT_IDENTITY_IMMUTABLE',
@@ -169,20 +234,10 @@ test('assignProjectId preserves existing config content, is immutable once set, 
     (err: unknown) => err instanceof ProjectIdentityError && err.code === 'PROJECT_IDENTITY_INVALID',
   );
 
-  // Invalid project_id in config.toml warns and resolves to null.
-  const badRoot = tempRoot(t, 'ano-bad-pid-');
-  mkdirSync(join(badRoot, '.ano'), { recursive: true });
-  writeFileSync(join(badRoot, '.ano', 'config.toml'), 'project_id = "../escape"\nprofile = "personal"\n', 'utf8');
-  const badConfig = readConfig(badRoot);
-  assert.equal(badConfig.project_id, null);
-  assert.ok(badConfig.warnings.some((w) => w.includes('project_id')));
-
-  // defaultConfigText with projectId validates and formats cleanly; without projectId stays unchanged.
   assert.ok(defaultConfigText({ projectId: 'proj_default_test_01' }).includes('project_id = "proj_default_test_01"'));
   assert.throws(() => defaultConfigText({ projectId: 'bad' }), ProjectIdentityError);
   assert.equal(defaultConfigText().includes('project_id'), false);
 
-  // Symlinked .ano is rejected by assignProjectId.
   const symRoot = tempRoot(t, 'ano-sym-pid-');
   const target = tempRoot(t, 'ano-sym-target-');
   let symCreated = false;
@@ -219,18 +274,16 @@ test('takeover authorization remains strictly bound to localRoot even when proje
   storeA.saveAuthorization(auth);
   assert.equal(storeA.loadAuthorization()?.authorizationId, auth.authorizationId);
 
-  // Copy the entire project (including .ano/config.toml with identical project_id and .ano/takeover/authorization.json) to rootB.
   cpSync(rootA, rootB, { recursive: true });
   assert.equal(sameProjectIdentity(resolveProjectIdentity(rootA), resolveProjectIdentity(rootB)), true);
   assert.equal(assertProjectIdentityMatch(projectId, rootB).projectId, projectId);
 
-  // Takeover authorization MUST still fail closed at rootB because it is bound to rootA!
   const storeB = new TakeoverStore(rootB);
   assert.throws(() => storeB.loadAuthorization(), /root|bound|mismatch|different/iu);
   assert.equal(existsSync(join(rootB, '.ano', 'takeover', 'authorization.json')), true);
 });
 
-test('VM power-cut guest verifier checks every host-logged ACK and catches missing or mismatched records', async (t) => {
+test('I3/I4: VM power-cut guest verifier binds ACK digest/count and host coordinator persists failure reports even on exit 1 or timeout', async (t) => {
   const root = tempRoot(t, 'ano-powercut-verify-');
   const ledger = await Ledger.open(root, { sessionId: 'guest-r1' });
   const acks: PowerCutAckRecord[] = [];
@@ -247,15 +300,38 @@ test('VM power-cut guest verifier checks every host-logged ACK and catches missi
     });
   } finally { ledger.close(); }
 
-  const roundTripped = parseAckLog(`${acks.map((a) => JSON.stringify(a)).join('\n')}\n`);
-  const okReport = await verifyPowerCutLedger(root, roundTripped, 1);
+  const serialized = `${acks.map((a) => JSON.stringify(a)).join('\n')}\n`;
+  const ackSha = createHash('sha256').update(serialized).digest('hex');
+  const roundTripped = parseAckLog(serialized);
+
+  // 1. Valid bound verification passes.
+  const okReport = await verifyPowerCutLedger(root, roundTripped, 1, {
+    ackFileSha256: ackSha,
+    expectedAckSha256: ackSha,
+    expectedCount: 1,
+  });
   assert.equal(okReport.ok, true, okReport.reason);
-  assert.equal(okReport.confirmedExpected, 1);
-  assert.equal(okReport.confirmedFound, 1);
-  assert.equal(okReport.confirmedLost, 0);
+  assert.equal(okReport.ackFileSha256, ackSha);
   assert.equal(okReport.continueWriteOk, true);
 
-  // Negative test: missing host ACK must be reported as lost!
+  // 2. ACK digest mismatch or count mismatch fails closed before declaring green!
+  const badSha = await verifyPowerCutLedger(root, roundTripped, 1, {
+    ackFileSha256: ackSha,
+    expectedAckSha256: '0'.repeat(64),
+    expectedCount: 1,
+  });
+  assert.equal(badSha.ok, false);
+  assert.match(badSha.reason ?? '', /digest mismatch/u);
+
+  const badCount = await verifyPowerCutLedger(root, roundTripped, 1, {
+    ackFileSha256: ackSha,
+    expectedAckSha256: ackSha,
+    expectedCount: 2,
+  });
+  assert.equal(badCount.ok, false);
+  assert.match(badCount.reason ?? '', /count mismatch/u);
+
+  // 3. Missing host ACK is reported as lost!
   const missingReport = await verifyPowerCutLedger(root, [
     ...roundTripped,
     {
@@ -271,4 +347,35 @@ test('VM power-cut guest verifier checks every host-logged ACK and catches missi
   assert.equal(missingReport.ok, false);
   assert.equal(missingReport.confirmedLost, 1);
   assert.deepEqual(missingReport.missingKeys, ['PC-R1-S2']);
+
+  // 4. Host coordinator handles ACK wait timeout cleanly and persists failure summary JSON to --out!
+  const hostDir = tempRoot(t, 'ano-powercut-host-');
+  const outPath = join(hostDir, 'summary.json');
+  const noopCmd = process.platform === 'win32' ? 'exit /b 0' : 'true';
+  const prevExitCode = process.exitCode;
+  try {
+    const summary = await runHostCoordinator({
+      rounds: 1,
+      seed: 20270102,
+      listenHost: '127.0.0.1',
+      listenPort: 0,
+      ackLogPath: join(hostDir, 'acks.jsonl'),
+      outPath,
+      startGuestWriteCmd: noopCmd,
+      powerCutCmd: noopCmd,
+      bootAndVerifyCmd: noopCmd,
+      maxJitterMs: 0,
+      waitAckTimeoutMs: 120,
+      stepTimeoutMs: 5_000,
+    });
+    assert.equal(summary.ok, false);
+    assert.equal(summary.failures.length, 1);
+    assert.match(summary.failures[0]!.reason, /Timed out/u);
+    assert.equal(existsSync(outPath), true, 'host coordinator MUST persist failure summary JSON on timeout');
+    const persisted = JSON.parse(readFileSync(outPath, 'utf8')) as { ok: boolean; failures: unknown[] };
+    assert.equal(persisted.ok, false);
+    assert.equal(persisted.failures.length, 1);
+  } finally {
+    process.exitCode = prevExitCode;
+  }
 });
