@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { readFile, realpath } from 'node:fs/promises';
-import { isAbsolute, resolve } from 'node:path';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { auditSurface, brief, clientAccessPlanReport, clientDoctorReport, clientDoctorSingle, clientInstallSurface, clientRestoreSurface, createClientAuthorization, cutoverConfirmSurface, cutoverStatusSurface, defaultRoot, explore, migrateApplySurface, migrateBackupSurface, migrateBackupsSurface, migratePlanSurface, migrateReconcileSurface, migrateRestoreSurface, note, noteRelate, noteRevise, recall, recallProbe, rebuildGraph, releaseVerification, takeoverApply, takeoverDisable, takeoverGrant, takeoverRecover, takeoverRevoke, takeoverStatusSurface, trackTask, trackTaskUpdate, verifyContext, verifySurface, type ClientSurfaceEnvironment, type RecallProbeSurfaceInput } from './service.ts';
 import { createOsvOnlineScanner } from '../audit/osv.ts';
 import type { OnlineScanner } from '../audit/types.ts';
+import { debugLog } from './debug-log.ts';
 import { doctor } from './doctor.ts';
+import { buildDoctorBundle, describeDoctorBundle } from './doctor-bundle.ts';
 import { decidePreTool } from '../hooks/pre-tool.ts';
 import { readConfig } from '../core/config.ts';
 import { isDirectInvocation } from '../core/paths.ts';
@@ -89,7 +91,7 @@ Usage:
   ano note revise --fact-key <key> --kind <decision|pitfall|memory> --text <text> --supersedes <json> --reason <text> --effective-from <iso|null> --effective-to <iso|null> [--file <path>] [--symbol <id>] [--qualified-name <name>]
   ano note relate --edge <depends_on|explains|related_to> --from-ref <id> --to-ref <id> [--reason <text>]
   ano audit <drift|security|license|governance|deps> [--online --confirm] [--root <path>]
-  ano doctor [--root <path>]
+  ano doctor [--root <path>] [--home <path>] [--bundle [--dry-run] [--out <path>]]
   ano doctor clients [--json] [--plan] [--all] [--root <path>] [--home <path>] [--env KEY=VALUE] [--probe-path <dir>] [--timeout-ms <ms>]
   ano doctor client <id> [--json] [--root <path>] [--home <path>] [--env KEY=VALUE] [--probe-path <dir>] [--timeout-ms <ms>]
   ano clients plan [--json] [--root <path>] [--home <path>] [--env KEY=VALUE] [--probe-path <dir>] [--timeout-ms <ms>]
@@ -1322,7 +1324,44 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       return { code: 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
     }
   }
-  if (ownArgs[0] === 'doctor') return json(await doctor(root, { invokedPath: context.invokedPath ?? process.argv[1] }));
+  if (ownArgs[0] === 'doctor') {
+    const unknown = unknownFlag(ownArgs, ['--root', '--home', '--bundle', '--dry-run', '--out']);
+    if (unknown) return { code: 2, output: `doctor does not accept ${unknown}\n` };
+    const bundle = hasFlag(ownArgs, '--bundle');
+    const dryRun = hasFlag(ownArgs, '--dry-run');
+    const outRaw = value(ownArgs, '--out');
+    if (!bundle && (dryRun || outRaw !== undefined)) {
+      return { code: 2, output: 'doctor --dry-run and --out require --bundle\n' };
+    }
+    const homeRaw = value(ownArgs, '--home');
+    if (bundle) {
+      const manifest = describeDoctorBundle();
+      if (dryRun) {
+        return json({
+          ...manifest,
+          dryRun: true,
+          ...(outRaw === undefined ? {} : { targetPath: resolve(outRaw) }),
+        });
+      }
+      const bundleDoc = await buildDoctorBundle(root, {
+        invokedPath: context.invokedPath ?? process.argv[1],
+        ...(homeRaw === undefined ? {} : { home: resolve(homeRaw) }),
+      });
+      if (outRaw !== undefined) {
+        const targetPath = resolve(outRaw);
+        await mkdir(dirname(targetPath), { recursive: true });
+        await writeFile(targetPath, `${JSON.stringify(bundleDoc, null, 2)}\n`, 'utf8');
+        return json({
+          ...manifest,
+          generatedAt: bundleDoc.generatedAt,
+          written: true,
+          outputPath: targetPath,
+        });
+      }
+      return json(bundleDoc);
+    }
+    return json(await doctor(root, { invokedPath: context.invokedPath ?? process.argv[1] }));
+  }
   if (ownArgs[0] === 'rebuild') {
     if (ownArgs[1] !== 'graph') return { code: 2, output: 'rebuild currently supports only: rebuild graph\n' };
     return json(await rebuildGraph(root));
@@ -1487,15 +1526,19 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
 }
 const invokedPath = process.argv[1];
 if (invokedPath !== undefined && isDirectInvocation(invokedPath, import.meta.url)) {
+  const startedMs = performance.now();
+  const argv = process.argv.slice(2);
+  debugLog('cli', 'command.start', { command: argv[0] ?? 'help' });
   try {
-    const argv = process.argv.slice(2);
     const result = await runCli(argv, { invokedPath });
+    debugLog('cli', 'command.done', { command: argv[0] ?? 'help', code: result.code, durationMs: Math.round(performance.now() - startedMs) });
     // T-166: hooks must emit their JSON on stdout even when exitCode is 2
     // (PreToolUse deny, S8 Q4); the host reads hookSpecificOutput from stdout.
     if (argv[0] === 'hook') process.stdout.write(result.output.trimEnd() + '\n');
     else (result.code === 0 ? console.log : console.error)(result.output.trimEnd());
     process.exitCode = result.code;
   } catch (error) {
+    debugLog('cli', 'command.error', { command: argv[0] ?? 'help', durationMs: Math.round(performance.now() - startedMs) });
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   }

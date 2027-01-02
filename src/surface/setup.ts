@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { buildHooksDocument, installClientHooks, resolveHooksTarget, type HookInstallClient } from '../clients/install.ts';
 import { readConfig, writeDefaultConfig } from '../core/config.ts';
+import { ensureAnoGitignore } from './ano-gitignore.ts';
 import { doctor, type InstallationInput } from './doctor.ts';
 import { takeoverApply, takeoverGrant, takeoverStatusSurface } from './service.ts';
 
@@ -136,6 +137,7 @@ export async function runSetup(options: SetupOptions): Promise<SetupResult> {
     if (!await confirm(activeStep, { path: resolve(root, '.ano', 'config.toml'), profile: 'personal', mode: 'advisory', preservesExisting: true })) {
       return { ...base, mode: 'stopped', steps: [...steps, { id: activeStep, status: 'skipped' }], rollback };
     }
+    ensureAnoGitignore(root);
     const config = await writeDefaultConfig(root);
     steps.push({ id: activeStep, status: config.written ? 'applied' : 'skipped', detail: { ...config, config: readConfig(root) } });
     activeStep = 'doctor';

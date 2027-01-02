@@ -9,6 +9,7 @@ import { frozenProbeManifestSchema, ProbeManifestStore } from '../memory/probe-m
 import type { GraphStore } from '../structure/store.ts';
 import { parseGoTarget } from '../structure/go-target.ts';
 import { anchorProbeSnapshotSampler } from './anchor-probe.ts';
+import { ensureAnoGitignore } from './ano-gitignore.ts';
 import {
   assertTakeoverAllowsNativeWrite,
   memoryFactSurface,
@@ -345,6 +346,7 @@ export async function verifySurface(root: string, input: Record<string, unknown>
   // cannot leak an open ledger, and native verify sees the same read-only
   // `.pm/project.json` exclusions as brief/explore/rebuild.
   const scan = scanInput === undefined ? undefined : await resolveGraphScan(projectRoot, scanInput);
+  ensureAnoGitignore(projectRoot);
   const ledger = await Ledger.open(projectRoot);
   try {
     const Store = await loadGraphStore();
@@ -377,6 +379,7 @@ export async function auditSurface(root: string, input: Record<string, unknown>,
   const projectRoot = await existingProjectRoot(root);
   const scope = typeof input.scope === 'string' ? input.scope as AuditScope : undefined;
   if (!scope || !AUDIT_SCOPES.includes(scope)) throw new Error(`audit requires one of: ${AUDIT_SCOPES.join(', ')}`);
+  ensureAnoGitignore(projectRoot);
   const context: AuditContext = {};
   let ledger: Ledger | undefined;
   let graph: GraphStore | undefined;
@@ -404,6 +407,7 @@ export async function auditSurface(root: string, input: Record<string, unknown>,
 export async function note(root: string, input: NoteSurfaceInput): Promise<Record<string, unknown>> {
   const projectRoot = await existingProjectRoot(root);
   const takeover = assertTakeoverAllowsNativeWrite(projectRoot);
+  ensureAnoGitignore(projectRoot);
   const ledger = await Ledger.open(projectRoot);
   try {
     const result = await noteSurface(ledger, input);
@@ -629,6 +633,7 @@ export function probeManifestToFrozenContext(manifest: unknown): FrozenContextMa
 export async function noteRevise(root: string, input: MemoryReviseSurfaceInput): Promise<Record<string, unknown>> {
   const projectRoot = await existingProjectRoot(root);
   const takeover = assertTakeoverAllowsNativeWrite(projectRoot);
+  ensureAnoGitignore(projectRoot);
   const ledger = await Ledger.open(projectRoot);
   try {
     const result = await noteReviseSurface(ledger, input);
@@ -640,6 +645,7 @@ export async function noteRevise(root: string, input: MemoryReviseSurfaceInput):
 export async function noteRelate(root: string, input: MemoryRelateSurfaceInput): Promise<Record<string, unknown>> {
   const projectRoot = await existingProjectRoot(root);
   const takeover = assertTakeoverAllowsNativeWrite(projectRoot);
+  ensureAnoGitignore(projectRoot);
   const ledger = await Ledger.open(projectRoot);
   try {
     const result = await noteRelateSurface(ledger, input);
@@ -675,6 +681,7 @@ export async function releaseVerification(root: string, input: Record<string, un
 export async function rebuildGraph(root: string, scanInput?: ProjectScanOptions): Promise<Record<string, unknown>> {
   const projectRoot = await existingProjectRoot(root);
   const scan = await resolveGraphScan(projectRoot, scanInput);
+  ensureAnoGitignore(projectRoot);
   const Store = await loadGraphStore();
   const graph = await Store.open(projectRoot, { ...(scan !== undefined ? { scan } : {}), rebuild: true });
   try {
