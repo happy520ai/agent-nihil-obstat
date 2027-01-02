@@ -41,6 +41,8 @@ export type VendorCliResolution =
 export interface VendorCliRunResult {
   readonly ok: boolean;
   readonly exitCode: number | null;
+  /** True ONLY when the executable was not found / ENOENT before starting; timeout/signal/error is false. */
+  readonly notFound?: boolean;
   readonly stdout: string;
   readonly stderr: string;
   readonly error?: string;
@@ -118,6 +120,16 @@ export function findVendorExecutable(command: string, probePaths?: readonly stri
   return null;
 }
 
+function hasExtraUnknownKeys(existingEntry: unknown, nextEntry: Record<string, unknown> | null): boolean {
+  if (nextEntry === null || existingEntry === null || typeof existingEntry !== 'object' || Array.isArray(existingEntry)) {
+    return false;
+  }
+  for (const key of Object.keys(existingEntry as Record<string, unknown>)) {
+    if (!Object.hasOwn(nextEntry, key)) return true;
+  }
+  return false;
+}
+
 /**
  * Determine whether a non-interactive vendor CLI can execute the requested
  * configuration mutation strictly against `target.path`.
@@ -125,8 +137,14 @@ export function findVendorExecutable(command: string, probePaths?: readonly stri
 export function resolveVendorCliAction(
   target: ClientConfigTarget,
   entry: Record<string, unknown> | null,
-  options: { readonly root?: string } = {},
+  options: { readonly root?: string; readonly existingEntry?: unknown } = {},
 ): VendorCliResolution {
+  if (hasExtraUnknownKeys(options.existingEntry, entry)) {
+    return {
+      supported: false,
+      reason: 'existing server entry contains vendor-private unknown keys; using surgical field-level writer to preserve them',
+    };
+  }
   const file = resolve(target.path);
   const baseEnv: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -283,6 +301,7 @@ export function runVendorCli(
     return {
       ok: false,
       exitCode: null,
+      notFound: true,
       stdout: '',
       stderr: '',
       error: `vendor executable not found on PATH: ${invocation.command}`,
@@ -298,17 +317,30 @@ export function runVendorCli(
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   if (result.error !== undefined) {
+    const code = (result.error as NodeJS.ErrnoException).code;
     return {
       ok: false,
       exitCode: result.status,
+      notFound: code === 'ENOENT',
       stdout: result.stdout ?? '',
       stderr: result.stderr ?? '',
       error: result.error.message,
     };
   }
+  if (result.signal !== null) {
+    return {
+      ok: false,
+      exitCode: result.status,
+      notFound: false,
+      stdout: result.stdout ?? '',
+      stderr: result.stderr ?? '',
+      error: `vendor CLI terminated by signal ${result.signal}`,
+    };
+  }
   return {
     ok: result.status === 0,
     exitCode: result.status,
+    notFound: false,
     stdout: result.stdout ?? '',
     stderr: result.stderr ?? '',
     ...(result.status === 0 ? {} : { error: `vendor CLI exited ${String(result.status)}` }),

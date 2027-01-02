@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { canonicalJson, sha256Hex } from '../connect/canonical.ts';
 import { anchoredPath } from '../core/paths.ts';
 import {
+  extractConfigComments,
   parseJsoncDocument,
   parseYamlDocument,
   patchJsoncServerEntry,
@@ -405,9 +406,18 @@ export function assertSafeServerPath(serverPath: readonly string[]): void {
   }
 }
 
+function assertSafeServerName(serverName: string): void {
+  if (typeof serverName !== 'string' || serverName.length === 0 || serverName.includes('\0')) {
+    throw new ClientConfigError('CLIENT_CONFIG_PATH', 'serverName must be a non-empty string');
+  }
+  if (RESERVED_SERVER_PATH_KEYS.has(serverName)) {
+    throw new ClientConfigError('CLIENT_CONFIG_PATH', `Refusing reserved serverName: ${serverName}`);
+  }
+}
+
 /**
  * Resolve and validate a target path. Refuses escape from the declared scope,
- * symlinked files/directories, non-regular files, and reserved serverPath keys.
+ * symlinked files/directories, non-regular files, and reserved serverPath/serverName keys.
  */
 export function assertSafeTargetPath(target: ClientConfigTarget): string {
   if (typeof target.path !== 'string' || target.path.trim().length === 0) {
@@ -417,9 +427,7 @@ export function assertSafeTargetPath(target: ClientConfigTarget): string {
     throw new ClientConfigError('CLIENT_CONFIG_PATH', 'allowedRoot must be a non-empty string');
   }
   assertSafeServerPath(target.serverPath);
-  if (typeof target.serverName !== 'string' || target.serverName.length === 0) {
-    throw new ClientConfigError('CLIENT_CONFIG_PATH', 'serverName must be a non-empty string');
-  }
+  assertSafeServerName(target.serverName);
   assertSafeClientId(target.clientId);
 
   const allowedRoot = resolve(target.allowedRoot);
@@ -885,6 +893,16 @@ interface MergeOutcome {
   readonly kind: ClientConfigChange['kind'];
 }
 
+function mergePlainEntry(before: unknown, entry: Record<string, unknown>): Record<string, unknown> {
+  if (!isPlainObject(before)) return structuredClone(entry);
+  const merged = structuredClone(before);
+  for (const [k, v] of Object.entries(entry)) {
+    if (v === undefined) continue;
+    merged[k] = isPlainObject(v) && isPlainObject(merged[k]) ? mergePlainEntry(merged[k], v) : structuredClone(v);
+  }
+  return merged;
+}
+
 function mergeServerEntry(
   document: Record<string, unknown>,
   target: ClientConfigTarget,
@@ -893,6 +911,7 @@ function mergeServerEntry(
   // Defense in depth: the target validator already rejects reserved keys, but
   // the merge must stay safe even when called directly with an untrusted path.
   assertSafeServerPath(target.serverPath);
+  assertSafeServerName(target.serverName);
   const clone = structuredClone(document);
   let current: Record<string, unknown> = clone;
   for (const segment of target.serverPath) {
@@ -915,15 +934,17 @@ function mergeServerEntry(
     delete current[target.serverName];
     return { document: clone, container: current, before, after: null, changed: true, kind: 'remove-server' };
   }
-  if (has && deepEqual(current[target.serverName], entry)) {
-    return { document: clone, container: current, before, after: entry, changed: false, kind: 'unchanged' };
+  // Field-level merge preserves pre-existing vendor-private unknown keys inside `target.serverName`.
+  const mergedEntry = has ? mergePlainEntry(before, entry) : structuredClone(entry);
+  if (has && deepEqual(before, mergedEntry)) {
+    return { document: clone, container: current, before, after: mergedEntry, changed: false, kind: 'unchanged' };
   }
-  current[target.serverName] = entry;
+  current[target.serverName] = mergedEntry;
   return {
     document: clone,
     container: current,
     before,
-    after: entry,
+    after: mergedEntry,
     changed: true,
     kind: has ? 'update-server' : 'add-server',
   };
@@ -1235,11 +1256,11 @@ function restoreBytes(file: string, original: Buffer, io?: ClientConfigIo): void
   }
 }
 
-function assertPreserved(before: unknown, after: unknown, target: ClientConfigTarget): void {
+function assertPreserved(before: unknown, after: unknown, target: ClientConfigTarget, entry: Record<string, unknown> | null): void {
   // Every value present before the write must still be present and equal after
-  // it, except the ANO entry itself. This subset check allows creating a
-  // missing servers container while any dropped or mutated unknown field, other
-  // MCP service, or nested value fails verification.
+  // it, except keys explicitly overwritten in the ANO entry (or the whole ANO
+  // entry when removing it). Unknown vendor-private keys inside an updated ANO
+  // entry are also checked and must be preserved.
   const containerTrail = target.serverPath.join('.');
   const walk = (expected: unknown, actual: unknown, trail: string): void => {
     if (isPlainObject(expected)) {
@@ -1247,7 +1268,18 @@ function assertPreserved(before: unknown, after: unknown, target: ClientConfigTa
         throw new ClientConfigError('CLIENT_CONFIG_WRITE', `Written config dropped or changed the object at ${trail || '/'}`);
       }
       for (const [key, value] of Object.entries(expected)) {
-        if (trail === containerTrail && key === target.serverName) continue;
+        if (trail === containerTrail && key === target.serverName) {
+          if (entry !== null && isPlainObject(value) && isPlainObject(actual[key])) {
+            const actualAno = actual[key] as Record<string, unknown>;
+            for (const [anoKey, anoVal] of Object.entries(value)) {
+              if (Object.hasOwn(entry, anoKey)) continue;
+              if (!Object.hasOwn(actualAno, anoKey) || !deepEqual(anoVal, actualAno[anoKey])) {
+                throw new ClientConfigError('CLIENT_CONFIG_WRITE', `Written config dropped or changed unknown key ${containerTrail}.${target.serverName}.${anoKey}`);
+              }
+            }
+          }
+          continue;
+        }
         if (!Object.hasOwn(actual, key)) {
           throw new ClientConfigError('CLIENT_CONFIG_WRITE', `Written config dropped the existing key ${trail === '' ? key : `${trail}.${key}`}`);
         }
@@ -1271,24 +1303,30 @@ function assertPreserved(before: unknown, after: unknown, target: ClientConfigTa
   walk(before, after, '');
 }
 
-function extractCommentLines(text: string, format: ClientConfigFormat): string[] {
-  const lines = text.split(/\r?\n/u);
-  if (format === 'toml' || format === 'yaml') {
-    return lines.map((l) => l.trim()).filter((l) => l.startsWith('#'));
-  }
-  if (format === 'jsonc') {
-    return lines.map((l) => l.trim()).filter((l) => l.startsWith('//') || l.startsWith('/*'));
-  }
-  return [];
-}
-
 function vendorPreservedComments(beforeText: string, afterText: string, format: ClientConfigFormat): boolean {
-  const beforeComments = extractCommentLines(beforeText, format);
+  const beforeComments = extractConfigComments(beforeText, format);
   if (beforeComments.length === 0) return true;
-  return beforeComments.every((comment) => afterText.includes(comment));
+  const afterCounts = new Map<string, number>();
+  for (const comment of extractConfigComments(afterText, format)) {
+    afterCounts.set(comment, (afterCounts.get(comment) ?? 0) + 1);
+  }
+  const beforeCounts = new Map<string, number>();
+  for (const comment of beforeComments) {
+    beforeCounts.set(comment, (beforeCounts.get(comment) ?? 0) + 1);
+  }
+  for (const [comment, needed] of beforeCounts.entries()) {
+    if ((afterCounts.get(comment) ?? 0) < needed) return false;
+  }
+  return true;
 }
 
-function verifyWrittenConfig(target: ClientConfigTarget, entry: Record<string, unknown> | null, before: unknown, expectedHash: string | null): ClientConfigSnapshot {
+function verifyWrittenConfig(
+  target: ClientConfigTarget,
+  entry: Record<string, unknown> | null,
+  expectedAno: unknown,
+  before: unknown,
+  expectedHash: string | null,
+): ClientConfigSnapshot {
   const snapshot = readClientConfig(target);
   if (expectedHash !== null && snapshot.beforeHash !== expectedHash) {
     throw new ClientConfigError('CLIENT_CONFIG_WRITE', 'Written config hash does not match the planned bytes');
@@ -1297,10 +1335,10 @@ function verifyWrittenConfig(target: ClientConfigTarget, entry: Record<string, u
     if (snapshot.anoEntry !== null) {
       throw new ClientConfigError('CLIENT_CONFIG_WRITE', 'Written config still contains the ANO entry');
     }
-  } else if (!deepEqual(snapshot.anoEntry, entry)) {
+  } else if (!deepEqual(snapshot.anoEntry, expectedAno)) {
     throw new ClientConfigError('CLIENT_CONFIG_WRITE', 'Written config does not contain the intended ANO entry');
   }
-  assertPreserved(before, snapshot.document, target);
+  assertPreserved(before, snapshot.document, target, entry);
   return snapshot;
 }
 
@@ -1403,7 +1441,10 @@ export function applyClientConfig(
   try {
     let usedVendorCli = false;
     if (options.vendorCli !== false && io === undefined) {
-      const cliResolution = resolveVendorCliAction(target, entry, { root });
+      const cliResolution = resolveVendorCliAction(target, entry, {
+        root,
+        existingEntry: plan.snapshot.anoEntry,
+      });
       if (cliResolution.supported) {
         const hasRunnerOrBinary =
           options.vendorCliRunner !== undefined ||
@@ -1414,17 +1455,17 @@ export function applyClientConfig(
             ...(options.probePaths === undefined ? {} : { probePaths: options.probePaths }),
           });
           if (!cliOutcome.ok) {
-            // If an explicit runner was injected, or the vendor process ran and
-            // exited non-zero, abort and roll back. Only a non-spawnable PATH
-            // binary (`exitCode === null`) falls back to the surgical file writer.
-            if (options.vendorCliRunner !== undefined || cliOutcome.exitCode !== null) {
+            // ONLY fall back to surgical file writer when the vendor binary was
+            // explicitly absent (`notFound === true` / ENOENT before starting).
+            // Any timeout, signal, non-zero exit, or runner failure must roll back!
+            if (options.vendorCliRunner !== undefined || cliOutcome.notFound !== true) {
               throw new ClientConfigError(
                 'CLIENT_CONFIG_WRITE',
                 `Vendor CLI ${cliResolution.invocation.description} failed: ${cliOutcome.error ?? cliOutcome.stderr}`,
               );
             }
           } else {
-            const verified = verifyWrittenConfig(target, entry, plan.snapshot.document, null);
+            const verified = verifyWrittenConfig(target, entry, plan.after, plan.snapshot.document, null);
             const afterText = readFileSync(file, 'utf8');
             if (!vendorPreservedComments(original.toString('utf8'), afterText, target.format)) {
               if (options.vendorCliRunner !== undefined) {
@@ -1445,8 +1486,11 @@ export function applyClientConfig(
       }
     }
     if (!usedVendorCli) {
+      if (sha256Hex(readFileSync(file)) !== beforeHash) {
+        throw new ClientConfigError('CLIENT_CONFIG_DRIFT', 'Config changed before file write fallback');
+      }
       atomicWriteFile(file, mergedBytes, io);
-      verifyWrittenConfig(target, entry, plan.snapshot.document, finalHash);
+      verifyWrittenConfig(target, entry, plan.after, plan.snapshot.document, finalHash);
     }
   } catch (error) {
     try {
