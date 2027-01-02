@@ -8,6 +8,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   unlinkSync,
@@ -368,6 +369,9 @@ function assertNotSensitiveDirectory(resolvedDir: string): void {
 /**
  * Walk EVERY existing ancestor from filesystem root down to `targetPath` via
  * `lstatSync` and refuse any symbolic link or NTFS junction (T6-G1).
+ * On macOS, `/var -> private/var` and `/tmp -> private/tmp` are immutable OS
+ * root aliases (returned by `os.tmpdir()`); allow only those two exact root
+ * aliases while continuing to reject every symlink beneath them.
  */
 function assertNoSymlinkAncestors(targetPath: string): string {
   const resolved = resolve(targetPath);
@@ -379,7 +383,12 @@ function assertNoSymlinkAncestors(targetPath: string): string {
     try {
       const st = lstatSync(current);
       if (st.isSymbolicLink()) {
-        throw new LedgerBackupError('BACKUP_SYMLINK_REJECTED', `Refusing to follow symbolic link or junction: ${current}`);
+        const isDarwinRootAlias = process.platform === 'darwin'
+          && ((current === '/var' && readlinkSync(current) === 'private/var')
+            || (current === '/tmp' && readlinkSync(current) === 'private/tmp'));
+        if (!isDarwinRootAlias) {
+          throw new LedgerBackupError('BACKUP_SYMLINK_REJECTED', `Refusing to follow symbolic link or junction: ${current}`);
+        }
       }
     } catch (error) {
       if (error instanceof LedgerBackupError) throw error;
@@ -430,9 +439,9 @@ function backupsRootFor(root: string, customDir?: string): string {
     if (customDir.trim().length === 0) {
       throw new LedgerBackupError('BACKUP_INVALID_PATH', 'Custom backup directory must be non-empty');
     }
-    const resolved = assertNoSymlinkAncestors(customDir);
+    const resolved = resolve(customDir);
     assertNotSensitiveDirectory(resolved);
-    return resolved;
+    return assertNoSymlinkAncestors(resolved);
   }
   return assertNoSymlinks(root, ['.ano', BACKUP_DIR_NAME], true);
 }
@@ -454,8 +463,9 @@ function resolveBackupTarget(root: string, backupIdOrPath: string, customDir?: s
   if (rawParts.some((part) => part === '..')) {
     throw new LedgerBackupError('BACKUP_PATH_TRAVERSAL', `Refusing backup path containing '..': ${backupIdOrPath}`);
   }
-  const candidate = assertNoSymlinkAncestors(backupIdOrPath);
-  assertNotSensitiveDirectory(candidate);
+  const resolvedCandidate = resolve(backupIdOrPath);
+  assertNotSensitiveDirectory(resolvedCandidate);
+  const candidate = assertNoSymlinkAncestors(resolvedCandidate);
   const st = lstatSync(candidate);
   if (st.isSymbolicLink() || !st.isDirectory()) {
     throw new LedgerBackupError('BACKUP_SYMLINK_REJECTED', `Backup path must be a regular directory: ${candidate}`);
