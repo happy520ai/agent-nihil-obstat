@@ -15,6 +15,10 @@ test('human release, attestation and sync capabilities are not MCP tools', () =>
     assert.ok(!expected.includes(command));
   }
   assert.ok(!expected.some((name) => /approve|attest|sync|push|publish/.test(name)));
+  for (const unimplemented of ['attest', 'release approve', 'sync'] as const) {
+    assert.equal((cliCommands as readonly string[]).includes(unimplemented), false, `${unimplemented} is unimplemented and must not be published in cliCommands`);
+    assert.equal((humanOnlyCommands as readonly string[]).includes(unimplemented), false, `${unimplemented} is unimplemented and must not be published in humanOnlyCommands`);
+  }
 });
 
 test('read schemas reject executable recall scripts and unknown fields', () => {
