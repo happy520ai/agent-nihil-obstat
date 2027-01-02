@@ -1,8 +1,8 @@
 import type { LedgerTask } from '../ledger/ledger.ts';
 export { BRIEF_MAX_UNMET_CHECKS } from '../memory/session-continuity.ts';
 
-/** Default brief projections are bounded; source_read pages remain byte-exact. */
-export const BRIEF_DEFAULT_BUDGET_BYTES = 192 * 1024;
+/** Default brief projections stay under the 32 KB MCP response cap; source_read pages remain byte-exact. */
+export const BRIEF_DEFAULT_BUDGET_BYTES = 30 * 1024;
 export const BRIEF_MAX_TASKS = 200;
 
 export interface BriefTaskSelection {
@@ -27,7 +27,7 @@ export function prioritizeBriefTasks(tasks: readonly LedgerTask[], total: number
 }
 
 type KeyPath = readonly string[];
-const DROP_PLAN: readonly KeyPath[] = [
+const DETAIL_DROP_PLAN: readonly KeyPath[] = [
   ['memory', 'knowledge', 'relevant'],
   ['memory', 'knowledge', 'stale'],
   ['last_sessions', 'recent'],
@@ -35,10 +35,12 @@ const DROP_PLAN: readonly KeyPath[] = [
   ['last_sessions', 'latest'],
   ['memory_context', 'required_facts'],
   ['touched'],
+  ['memory'],
+];
+const SUMMARY_DROP_PLAN: readonly KeyPath[] = [
   ['graph'],
   ['connected'],
   ['memory_context'],
-  ['memory'],
 ];
 const CONTINUATION = 'Brief response exceeded its byte budget; full task, memory and touched-file detail is readable via brief(source_read:true) continuation pages.';
 
@@ -139,7 +141,7 @@ export function enforceBriefByteBudget<T extends Record<string, unknown>>(record
   out['limitations'] = [...limitations, CONTINUATION];
   const annotate = (): void => { out['truncated'] = [...truncated].sort(); };
   annotate();
-  for (const path of DROP_PLAN) {
+  for (const path of DETAIL_DROP_PLAN) {
     if (fitsByteBudget(out, budgetBytes)) return out as T;
     if (path.length === 1 && path[0] === 'memory' && isRecord(out['memory'])) {
       const knowledge = out['memory']['knowledge'];
@@ -160,6 +162,12 @@ export function enforceBriefByteBudget<T extends Record<string, unknown>>(record
     annotate();
     if (fitsByteBudget(out, budgetBytes)) return out as T;
   }
+  for (const path of SUMMARY_DROP_PLAN) {
+    if (fitsByteBudget(out, budgetBytes)) return out as T;
+    if (dropPath(out, path)) truncated.add(path.join('.'));
+    annotate();
+  }
+  if (fitsByteBudget(out, budgetBytes)) return out as T;
 
   // Unknown/additive sections and diagnostic metadata must not escape the cap.
   const essential = new Set(['phase', 'tools', 'tasks', 'task_truncation', 'task_recovery', 'memory', 'limitations', 'truncated']);

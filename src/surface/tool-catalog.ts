@@ -175,17 +175,24 @@ const briefSchema = z.object({
   source_pm_page_bytes: z.number().int().min(128).max(65_536).optional(),
   source_pm_task_ids: z.array(z.string().min(1).max(128)).max(256).optional(),
   source_newest_first: z.boolean().optional(),
+  /** S3: read the next page of an oversized tool response held by this server. */
+  source_response: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+  source_response_path: z.string().regex(/^(?:|\/.*)$/u).max(1024).optional(),
+  source_response_offset: z.number().int().min(0).optional(),
   /** M41-01: read-only capability overview over explicit host roots. */
   capability_roots: z.array(z.string().min(1)).max(256).optional(),
 }).strict().superRefine((value, context) => {
   // A budget alone opts into memory context in the service. Keep this schema
   // an object (not a transform) so MCP lists its properties and constraints.
-  const sourceOptions = value.source_snapshot_id !== undefined || value.source_cursor !== undefined || value.source_page_bytes !== undefined
+  const ledgerSourceOptions = value.source_snapshot_id !== undefined || value.source_cursor !== undefined || value.source_page_bytes !== undefined
     || value.source_task_ids !== undefined || value.source_all_events !== undefined || value.source_files !== undefined
-    || value.source_file !== undefined || value.source_file_snapshot_id !== undefined || value.source_file_cursor !== undefined
-    || value.source_file_page_bytes !== undefined || value.source_pm_tasks !== undefined || value.source_pm_snapshot_id !== undefined
-    || value.source_pm_cursor !== undefined || value.source_pm_page_bytes !== undefined || value.source_pm_task_ids !== undefined
     || value.source_newest_first !== undefined;
+  const fileSourceOptions = value.source_file !== undefined || value.source_file_snapshot_id !== undefined
+    || value.source_file_cursor !== undefined || value.source_file_page_bytes !== undefined;
+  const pmSourceOptions = value.source_pm_tasks !== undefined || value.source_pm_snapshot_id !== undefined
+    || value.source_pm_cursor !== undefined || value.source_pm_page_bytes !== undefined || value.source_pm_task_ids !== undefined;
+  const responseSourceOptions = value.source_response !== undefined || value.source_response_path !== undefined || value.source_response_offset !== undefined;
+  const sourceOptions = ledgerSourceOptions || fileSourceOptions || pmSourceOptions || responseSourceOptions;
   if (value.source_read !== true && sourceOptions) {
     context.addIssue({ code: 'custom', path: ['source_read'], message: 'source-read options require source_read=true' });
   }
@@ -200,6 +207,12 @@ const briefSchema = z.object({
   }
   if (value.source_pm_tasks !== true && (value.source_pm_snapshot_id !== undefined || value.source_pm_cursor !== undefined || value.source_pm_page_bytes !== undefined || value.source_pm_task_ids !== undefined)) {
     context.addIssue({ code: 'custom', path: ['source_pm_tasks'], message: 'PM task page options require source_pm_tasks=true' });
+  }
+  if (value.source_response === undefined && (value.source_response_path !== undefined || value.source_response_offset !== undefined)) {
+    context.addIssue({ code: 'custom', path: ['source_response'], message: 'response paging options require source_response' });
+  }
+  if (value.source_response !== undefined && (ledgerSourceOptions || fileSourceOptions || pmSourceOptions)) {
+    context.addIssue({ code: 'custom', path: ['source_response'], message: 'source_response cannot be combined with ledger, file or PM source options' });
   }
   if (value.source_file !== undefined && value.source_all_events === true) {
     context.addIssue({ code: 'custom', path: ['source_file'], message: 'source_file cannot be combined with source_all_events' });
@@ -476,8 +489,8 @@ const trackSchema = z.object({
 });
 
 export const toolCatalog = [
-  { name: 'brief', access: 'read', summary: '恢复项目当前视图；source_read=true 可按权威账本快照读取原始事件并续页，source_file 可按源文件快照读取原文；未读全会显式标记。', input: briefSchema },
-  { name: 'explore', access: 'read', summary: '返回符号、调用路径、影响范围及结构降级说明；文件级 outline/impact 查询与九类覆盖分类经结构分析投影提供（ADR-010）。', input: z.object({ root, query: z.string().min(1), budget: z.number().int().positive().optional() }).strict() },
+  { name: 'brief', access: 'read', summary: '恢复项目当前视图；source_read=true 可按权威账本快照读取原始事件并续页，source_file 可按源文件快照读取原文，source_response 可分页续读被截断的工具响应；未读全会显式标记。', input: briefSchema },
+  { name: 'explore', access: 'read', summary: '按相关性返回符号、调用路径、影响范围及结构降级说明（支持 budget/offset 翻页）；文件级 outline/impact 查询与九类覆盖分类经结构分析投影提供（ADR-010）。', input: z.object({ root, query: z.string().min(1), budget: z.number().int().positive().optional(), offset: z.number().int().min(0).optional() }).strict() },
   { name: 'recall', access: 'read', summary: '按固定结构化条件检索合成会话历史；source=connected 时检索已接入的 pm-mcp 记录，不执行脚本、不自动记录为 note；结果附接管状态（只读）。', input: recallSchema },
   { name: 'track', access: 'write', summary: '管理原生任务（create/update/complete/cancel/reopen；多会话工作区应在 task/update 提交非空 hash-backed owned_files；已创建任务的历史声明路径可用 declared_files 追加更正；complete 必须携带已记录的 Gate evidence_id）与 Connect 接入（plan/connect/status/export/handoff）及 PM→ANO 迁移（migrate_plan/migrate_apply/reconcile，写操作幂等）；接管生命周期 grant/apply/status/recover/disable/revoke（apply/recover/disable/revoke 必须显式 confirm=true）；接管项目按策略路由（enforced=ANO 主写，recovery 拒绝写）。', input: trackSchema },
   { name: 'note', access: 'write', summary: '记录带 Anchor 的 Decision、Pitfall、Memory 或会话摘要到账本；接管项目按策略路由（enforced=ANO 主写，recovery 拒绝写）。', input: noteSchema },

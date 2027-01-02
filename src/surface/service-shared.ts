@@ -11,6 +11,7 @@ import { takeoverSurfaceField } from './memory.ts';
 import { toolCatalog } from './tool-catalog.ts';
 import type { ConnectedTask, ConnectionStatus, ConnectionSummary } from '../connect/index.ts';
 import type { GraphStore } from '../structure/store.ts';
+import type { GraphCaveats } from '../structure/types.ts';
 
 export const loadGraphStore = async (): Promise<typeof GraphStore> => (await import('../structure/store.ts')).GraphStore;
 export const loadStructureAnalysis = () => import('../structure/analysis.ts');
@@ -315,6 +316,30 @@ export function errorMessage(error: unknown): string {
 
 export function defaultRoot(): string { return process.env.ANO_ROOT ? resolve(process.env.ANO_ROOT) : process.cwd(); }
 export function displayPath(root: string): string { return basename(root) || root; }
+
+/** Reorder caveat detail lists so files relevant to the current query appear first. */
+export function prioritizeCaveats(
+  caveats: GraphCaveats,
+  primaryFiles: ReadonlySet<string>,
+  secondaryFiles: ReadonlySet<string> = new Set(),
+): GraphCaveats {
+  if (primaryFiles.size === 0 && secondaryFiles.size === 0) return caveats;
+  const rank = (file: string): number => (primaryFiles.has(file) ? 0 : secondaryFiles.has(file) ? 1 : 2);
+  const orderObjects = <T extends { readonly file: string }>(items: readonly T[]): T[] => (
+    items.length <= 1 ? [...items] : [...items].sort((left, right) => rank(left.file) - rank(right.file))
+  );
+  const orderFiles = (items: readonly string[]): string[] => (
+    items.length <= 1 ? [...items] : [...items].sort((left, right) => rank(left) - rank(right))
+  );
+  return {
+    ...caveats,
+    ...(caveats.semanticGaps !== undefined ? { semanticGaps: orderObjects(caveats.semanticGaps) } : {}),
+    ...(caveats.dynamicLoadSites !== undefined ? { dynamicLoadSites: orderObjects(caveats.dynamicLoadSites) } : {}),
+    ...(caveats.registryFiles !== undefined ? { registryFiles: orderFiles(caveats.registryFiles) } : {}),
+    ...(caveats.reflectionFiles !== undefined ? { reflectionFiles: orderFiles(caveats.reflectionFiles) } : {}),
+    ...(caveats.zeroSymbolFiles !== undefined ? { zeroSymbolFiles: orderFiles(caveats.zeroSymbolFiles) } : {}),
+  };
+}
 
 export {
   resolveGraphScan,
