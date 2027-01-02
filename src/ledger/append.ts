@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { syncDirectories, syncDirectory, syncDirectoryEntries } from '../core/durable.ts';
+import { recordCreatedDirectory, syncDirectories, syncDirectory, syncDirectoryEntries } from '../core/durable.ts';
 import { LedgerIntegrityError, ledgerEventSchema, type LedgerEvent } from './event.ts';
 import { normalizeLineEnding } from './segment.ts';
 
@@ -311,11 +311,17 @@ export function truncateSegmentFile(path: string, length: number): void {
  *
  * Also syncs the directories from the segment up to `entryRoot`: a new file is
  * lost with its directory entry. Pass null only when this process has already
- * done that for this segment.
+ * done that for this segment. Cross-process callers that may retry after a
+ * crash must pass an explicit, repeatable `entryRoot` (such as the project
+ * root), because a new process cannot tell from `mkdirSync` whether existing
+ * ancestor directories were previously synced.
  */
 export function appendAtomically(path: string, buffer: Buffer, entryRoot: string | null = dirname(path)): void {
   const directory = dirname(path);
   const created = mkdirSync(directory, { recursive: true });
+  // Record newly created parents before file I/O so a retry after write/fsync
+  // failure still syncs them in the same process.
+  recordCreatedDirectory(directory, created);
   const fd = openSync(path, 'a');
   try {
     let offset = 0;
@@ -331,7 +337,7 @@ export function appendAtomically(path: string, buffer: Buffer, entryRoot: string
   syncDirectoryEntries(directory, entryRoot, created);
 }
 
-export function flushExistingFile(filePath: string): void {
+function flushExistingFile(filePath: string): void {
   let fd: number;
   // Windows requires write access to fsync a regular file; never ignore EPERM
   // on regular files, because failing to flush a segment must block lock

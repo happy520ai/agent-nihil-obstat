@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { defaultConfigText, writeDefaultConfig } from '../../src/core/config.ts';
 import { appendAtomically, listSegmentFiles } from '../../src/ledger/append.ts';
-import { ARCHIVE_DIR_NAME } from '../../src/ledger/checkpoint.ts';
+import { ARCHIVE_DIR_NAME, reconcileInterruptedArchives } from '../../src/ledger/checkpoint.ts';
 import { Ledger, LedgerIntegrityError } from '../../src/ledger/ledger.ts';
 import { ledgerSourceCursorKey } from '../../src/ledger/source-read.ts';
 import { onCleanup } from '../helpers/cleanup.ts';
@@ -296,4 +297,146 @@ test('I3: retrying direct appendAtomically after an ancestor sync failure still 
   }
 });
 
+test('B2: archive recovery never deletes the live segment if the archive disappears or changes before unlink', async (t) => {
+  const { root, scratch } = project(t);
+  const ledger = await openLedger(t, root, 'cold');
+  await ledger.createTask('T-ONLY', ['src/only.ts']);
+  const coldName = listSegmentFiles(ledger.ledgerDir)[0]!;
+  ledger.close();
 
+  const livePath = join(root, '.ano', 'ledger', coldName);
+  const archiveDir = join(root, '.ano', 'ledger', ARCHIVE_DIR_NAME);
+  const archivePath = join(archiveDir, `${coldName}.gz`);
+  mkdirSync(archiveDir, { recursive: true });
+  const liveBytes = readFileSync(livePath);
+  writeFileSync(archivePath, gzipSync(liveBytes));
+
+  // Case 1: archive vanishes right before flush (ENOENT on open/flush).
+  const realOpen = fs.openSync;
+  const openMock = t.mock.method(fs, 'openSync', (...args: Parameters<typeof realOpen>) => {
+    if (String(args[0]) === archivePath) {
+      try { unlinkSync(archivePath); } catch { /* already gone */ }
+      throw Object.assign(new Error('ENOENT: archive vanished'), { code: 'ENOENT' });
+    }
+    return realOpen(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => reconcileInterruptedArchives(join(root, '.ano', 'ledger'), root), { code: 'ENOENT' });
+  } finally {
+    openMock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(existsSync(livePath), true, 'live segment MUST survive when archive disappears before flush');
+  assert.deepEqual(readFileSync(livePath), liveBytes);
+
+  // Case 2: archive vanishes after flush while syncing archiveDir.
+  writeFileSync(archivePath, gzipSync(liveBytes));
+  const powerLoss = model(t, root, scratch);
+  powerLoss.onAfterDirectorySync((rel) => {
+    if (rel === '.ano/ledger/archive' && existsSync(archivePath)) unlinkSync(archivePath);
+  });
+  assert.throws(() => reconcileInterruptedArchives(join(root, '.ano', 'ledger'), root), { code: 'ENOENT' });
+  powerLoss.onAfterDirectorySync(undefined);
+  assert.equal(existsSync(livePath), true, 'live segment MUST survive when archive vanishes during dir sync');
+
+  // Case 3: archive is replaced with different bytes during dir sync.
+  writeFileSync(archivePath, gzipSync(liveBytes));
+  powerLoss.onAfterDirectorySync((rel) => {
+    if (rel === '.ano/ledger/archive') writeFileSync(archivePath, gzipSync(Buffer.from('tampered\n', 'utf8')));
+  });
+  assert.throws(() => reconcileInterruptedArchives(join(root, '.ano', 'ledger'), root), LedgerIntegrityError);
+  powerLoss.onAfterDirectorySync(undefined);
+  assert.equal(existsSync(livePath), true, 'live segment MUST survive when archive changes before unlink');
+});
+
+test('I5: an open writer rotates to a new durable segment after another instance archives its segment', async (t) => {
+  const { root, scratch } = project(t);
+  const powerLoss = model(t, root, scratch);
+  const writerA = await openLedger(t, root, 'sess-a');
+  await writerA.createTask('T-A1', ['src/a1.ts']);
+  const archivedName = writerA.segmentName;
+
+  // Another instance interrupts archiveColdSegments with EIO, then recovery finalizes the archive.
+  const writerB = await openLedger(t, root, 'sess-b');
+  await writerB.createTask('T-B1', ['src/b1.ts']);
+  powerLoss.failDirectorySync(Object.assign(new Error('EIO: archive interrupted'), { code: 'EIO' }), {
+    path: '.ano/ledger/archive',
+    onCall: 1,
+  });
+  await assert.rejects(writerB.archiveColdSegments([archivedName]), { code: 'EIO' });
+  powerLoss.failDirectorySync(undefined);
+
+  // Writer A (kept open the whole time!) writes again: must reconcile the
+  // interrupted archive, rotate to a brand-new live segment with a fresh header
+  // and synced directories, and never recreate the archived live filename.
+  await writerA.createTask('T-A2', ['src/a2.ts']);
+  await writerA.createTask('T-A3', ['src/a3.ts']);
+  assert.notEqual(writerA.segmentName, archivedName, 'open writer must rotate away from archived segment name');
+  assert.equal(existsSync(join(writerA.ledgerDir, archivedName)), false, 'archived live filename must not be recreated');
+  assert.equal(existsSync(join(writerA.ledgerDir, ARCHIVE_DIR_NAME, `${archivedName}.gz`)), true);
+
+  await assertSurvives(powerLoss.crash(), ['T-A1', 'T-A2', 'T-A3', 'T-B1']);
+});
+
+test('I3: retrying direct appendAtomically after a file fsync failure still syncs created ancestors, and explicit entryRoot covers fresh processes', (t) => {
+  const { root, scratch } = project(t);
+  const powerLoss = model(t, root, scratch);
+  const segment = join(root, '.ano', 'ledger', '2027-01-02T00-00-00-000Z-fsync-fail.jsonl');
+
+  // 1. Fail on regular-file fsync BEFORE syncDirectoryEntries is even reached.
+  powerLoss.failFileSync(Object.assign(new Error('EIO: file fsync'), { code: 'EIO' }), { onCall: 1 });
+  assert.throws(() => appendAtomically(segment, Buffer.from('{"a":1}\n', 'utf8')), { code: 'EIO' });
+
+  // 2. Retry without explicit entryRoot: created ancestors (.ano, .) must still be synced.
+  powerLoss.failFileSync(undefined);
+  appendAtomically(segment, Buffer.from('{"a":2}\n', 'utf8'));
+  for (const state of powerLoss.crash()) {
+    assert.equal(readFileSync(join(state, '.ano', 'ledger', '2027-01-02T00-00-00-000Z-fsync-fail.jsonl'), 'utf8'), '{"a":1}\n{"a":2}\n');
+  }
+
+  // 3. Fresh-process retry (directory already created unsynced by another process): explicit entryRoot syncs full chain.
+  const { root: root2, scratch: scratch2 } = project(t);
+  const powerLoss2 = model(t, root2, scratch2);
+  const ledger2 = join(root2, '.ano', 'ledger');
+  mkdirSync(ledger2, { recursive: true });
+  const segment2 = join(ledger2, '2027-01-02T00-00-00-000Z-cross-proc.jsonl');
+  appendAtomically(segment2, Buffer.from('{"b":1}\n', 'utf8'), root2);
+  for (const state of powerLoss2.crash()) {
+    assert.equal(readFileSync(join(state, '.ano', 'ledger', '2027-01-02T00-00-00-000Z-cross-proc.jsonl'), 'utf8'), '{"b":1}\n');
+  }
+});
+
+test('I6: writeDefaultConfig never overwrites an existing config if directory sync throws ENOENT', async (t) => {
+  const { root, scratch } = project(t);
+  const powerLoss = model(t, root, scratch);
+  mkdirSync(join(root, '.ano'), { recursive: true });
+  const custom = 'profile = "full"\n[hooks]\nmode = "strict"\n';
+  const configPath = join(root, '.ano', 'config.toml');
+  writeFileSync(configPath, custom, 'utf8');
+
+  powerLoss.failDirectorySync(Object.assign(new Error('ENOENT: injected dir sync error'), { code: 'ENOENT' }), {
+    path: '.ano',
+    onCall: 1,
+  });
+  await assert.rejects(writeDefaultConfig(root), { code: 'ENOENT' });
+  assert.equal(readFileSync(configPath, 'utf8'), custom, 'existing user config must never be overwritten');
+});
+
+test('normal archiveColdSegments via Ledger syncs directory entries all the way up to the project root', async (t) => {
+  const { root, scratch } = project(t);
+  const cold = await openLedger(t, root, 'cold-root');
+  await cold.createTask('T-COLD-R', ['src/a.ts']);
+  cold.close();
+  const active = await openLedger(t, root, 'active-root');
+  await active.createTask('T-LIVE-R', ['src/b.ts']);
+  const coldName = listSegmentFiles(active.ledgerDir).find((name) => name.endsWith('-cold-root.jsonl'))!;
+
+  const powerLoss = model(t, root, scratch);
+  await active.archiveColdSegments([coldName]);
+  const syncs = powerLoss.directorySyncs();
+  assert.ok(syncs.includes('.ano/ledger/archive'), 'archive dir synced');
+  assert.ok(syncs.includes('.ano/ledger'), 'ledger dir synced');
+  assert.ok(syncs.includes('.ano'), '.ano dir synced');
+  assert.ok(syncs.includes('.'), 'project root synced');
+});

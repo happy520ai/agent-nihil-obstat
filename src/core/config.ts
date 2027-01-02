@@ -148,15 +148,19 @@ export function defaultConfigText(): string {
 /** Create defaults once. Existing configuration is never overwritten. */
 export async function writeDefaultConfig(root: string): Promise<{ path: string; written: boolean }> {
   const path = join(root, '.ano', 'config.toml');
+  let exists = false;
   try {
     await readFile(path);
-    // Sync directory entries even when the file already exists so a retry after
-    // a failed directory fsync completes durability instead of bypassing it.
-    syncDirectories(dirname(path), root);
-    return { path, written: false };
+    exists = true;
   } catch (error) {
     if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 'ENOENT') throw error;
     /* only the create path below may write */
+  }
+  if (exists) {
+    // Sync outside the readFile ENOENT catch so a sync error propagates and
+    // can never fall through to overwrite an existing user configuration.
+    syncDirectories(dirname(path), root);
+    return { path, written: false };
   }
   writeFileAtomically(path, Buffer.from(defaultConfigText(), 'utf8'));
   syncDirectories(dirname(path), root);
