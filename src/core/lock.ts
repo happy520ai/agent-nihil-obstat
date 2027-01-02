@@ -4,7 +4,16 @@ import { dirname } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { readProcessIdentity, readProcessIdentityAsync, type ProcessIdentity } from './process-identity.ts';
 
-export interface LockOptions { timeoutMs?: number; staleAfterMs?: number }
+export interface LockOptions {
+  timeoutMs?: number;
+  staleAfterMs?: number;
+  /**
+   * Repairs what a dead owner may have left behind. Runs while its lease still
+   * blocks every other writer, so nobody can act on the state before this does;
+   * several waiters may run it at once. A throw leaves the lease in place.
+   */
+  beforeReclaim?: () => void;
+}
 export interface LockOwnerDiagnostic {
   readonly pid: number | null;
   readonly startedAt: number | null;
@@ -100,6 +109,7 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
   const token = randomUUID();
   const probes = new Map<string, ProcessIdentity | null>();
   let transientRetries = 0;
+  let repairedLease: string | undefined;
   const probe = (pid: number, raw: string): ProcessIdentity | null => {
     if (pid === process.pid) return ownIdentity;
     // Reuse a probe only for this exact lease, never for a later owner of the
@@ -156,6 +166,10 @@ function* acquire(path: string, options: LockOptions, knownIdentity?: ProcessIde
       const reclaimable = diagnostic.identity === 'dead'
         || (diagnostic.identity === 'reused' && diagnostic.ageMs !== null && diagnostic.ageMs > staleAfter);
       if (owner && reclaimable) {
+        if (repairedLease !== owner.raw) {
+          options.beforeReclaim?.();
+          repairedLease = owner.raw;
+        }
         try {
           // OS probing can take time. Never act on metadata that changed while
           // it ran, and keep the abandoned lease intact as recovery evidence.
