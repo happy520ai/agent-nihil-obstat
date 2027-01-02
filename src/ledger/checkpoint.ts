@@ -16,7 +16,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { z } from 'zod';
 import { syncDirectories, syncDirectory, writeFileAtomically } from '../core/durable.ts';
-import { DEFAULT_SEGMENT_STREAM_CHUNK_BYTES, listSegmentFiles, scanSegment } from './append.ts';
+import { DEFAULT_SEGMENT_STREAM_CHUNK_BYTES, flushExistingFile, listSegmentFiles, scanSegment } from './append.ts';
 import { canonicalJson, eventChain, hashEvent, LedgerIntegrityError, type LedgerEvent } from './event.ts';
 
 export interface CheckpointReplaySegmentLike {
@@ -160,11 +160,57 @@ export function readVerifiedCheckpoint(checkpointPath: string): LedgerCheckpoint
 
 export function listArchivedSegmentNames(ledgerDir: string): string[] {
   const archiveDir = join(ledgerDir, ARCHIVE_DIR_NAME);
-  if (!existsSync(archiveDir)) return [];
-  return readdirSync(archiveDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl.gz'))
-    .map((entry) => entry.name.slice(0, -3))
-    .sort();
+  try {
+    return readdirSync(archiveDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl.gz'))
+      .map((entry) => entry.name.slice(0, -3))
+      .sort();
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+export function hasDuplicateLiveAndArchived(ledgerDir: string): boolean {
+  const archived = listArchivedSegmentNames(ledgerDir);
+  if (archived.length === 0) return false;
+  const live = new Set(listSegmentFiles(ledgerDir));
+  return archived.some((name) => live.has(name));
+}
+
+/**
+ * Complete an interrupted `archiveColdSegments` transition under the ledger
+ * lock. When a crash or EIO leaves both `<name>` and `archive/<name>.gz`, this
+ * proves byte-for-byte equivalence and valid hash-chain integrity before
+ * syncing the archive and removing the redundant live copy. Divergent or
+ * corrupt duplicates fail closed without modifying either file.
+ */
+export function reconcileInterruptedArchives(ledgerDir: string, root: string): string[] {
+  const archivedNames = listArchivedSegmentNames(ledgerDir);
+  if (archivedNames.length === 0) return [];
+  const liveSet = new Set(listSegmentFiles(ledgerDir));
+  const archiveDir = join(ledgerDir, ARCHIVE_DIR_NAME);
+  const reconciled: string[] = [];
+  for (const name of archivedNames) {
+    if (!liveSet.has(name)) continue;
+    const sourcePath = join(ledgerDir, name);
+    const archivePath = join(archiveDir, `${name}.gz`);
+    const liveBytes = readFileSync(sourcePath);
+    const { bytes: archivedBytes } = readArchivedSegmentBytes(archivePath);
+    if (Buffer.compare(liveBytes, archivedBytes) !== 0) {
+      throw new LedgerIntegrityError(`Duplicate live and archived segment ${name} with mismatched contents`);
+    }
+    const scanned = scanSegment(liveBytes);
+    if (scanned.ignoredTail || !eventChain(scanned.events)) {
+      throw new LedgerIntegrityError(`Duplicate live and archived segment ${name} is unsealed or invalid`);
+    }
+    flushExistingFile(archivePath);
+    syncDirectories(archiveDir, root);
+    unlinkSync(sourcePath);
+    syncDirectory(ledgerDir);
+    reconciled.push(name);
+  }
+  return reconciled;
 }
 
 export function verifyCheckpointAgainstDisk(

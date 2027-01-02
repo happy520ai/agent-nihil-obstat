@@ -27,17 +27,27 @@ export function syncDirectory(path: string): boolean {
   } finally { closeSync(fd); }
 }
 
+function isAncestorOrSame(ancestor: string, descendant: string): boolean {
+  if (ancestor === descendant) return true;
+  const prefix = ancestor.endsWith(sep) ? ancestor : `${ancestor}${sep}`;
+  return descendant.startsWith(prefix);
+}
+
 /**
  * Sync `directory` and each parent up to `root`. mkdir reporting that a
  * directory already existed does not prove its entry is durable: another
  * process, or an earlier step, may have created it and never synced its parent.
+ *
+ * Validates containment before calling `syncDirectory` so an out-of-root path
+ * never triggers spurious fsyncs outside `root`.
  */
 export function syncDirectories(directory: string, root: string): void {
   const last = resolve(root);
-  for (let current = resolve(directory); ; current = dirname(current)) {
+  const start = resolve(directory);
+  if (!isAncestorOrSame(last, start)) throw new Error(`${directory} is not inside ${root}`);
+  for (let current = start; ; current = dirname(current)) {
     syncDirectory(current);
     if (current === last) return;
-    if (dirname(current) === current) throw new Error(`${directory} is not inside ${root}`);
   }
 }
 
@@ -48,10 +58,18 @@ function normalizeCreatedPath(path: string): string {
   return path;
 }
 
-function isAncestorOrSame(ancestor: string, descendant: string): boolean {
-  if (ancestor === descendant) return true;
-  const prefix = ancestor.endsWith(sep) ? ancestor : `${ancestor}${sep}`;
-  return descendant.startsWith(prefix);
+/**
+ * Highest ancestor root still awaiting a successful directory fsync for a
+ * directory whose recursive `mkdirSync` created missing parents. Preserved
+ * across retries when a directory fsync fails with EIO, and cleared only after
+ * `syncDirectories` completes through that ancestor.
+ */
+const pendingAncestorSync = new Map<string, string>();
+
+function highestAncestor(first: string, second: string): string {
+  if (isAncestorOrSame(first, second)) return first;
+  if (isAncestorOrSame(second, first)) return second;
+  return first;
 }
 
 /**
@@ -68,6 +86,38 @@ export function resolveSyncRoot(directory: string, entryRoot: string | null, cre
     return createdParent;
   }
   return entryRoot;
+}
+
+/**
+ * Sync directory entries for `directory`, remembering any parents created by
+ * `mkdirSync(..., { recursive: true })` until a sync through them actually
+ * succeeds (so a retry after EIO cannot forget newly created ancestors).
+ */
+export function syncDirectoryEntries(directory: string, entryRoot: string | null, created: string | undefined): void {
+  const resolvedDir = resolve(directory);
+  if (created !== undefined) {
+    const createdParent = dirname(resolve(normalizeCreatedPath(created)));
+    const prior = pendingAncestorSync.get(resolvedDir);
+    pendingAncestorSync.set(resolvedDir, prior === undefined ? createdParent : highestAncestor(prior, createdParent));
+  }
+  const pending = pendingAncestorSync.get(resolvedDir);
+  let targetRoot = resolveSyncRoot(directory, entryRoot, created);
+  if (pending !== undefined) {
+    if (targetRoot === null) {
+      targetRoot = pending;
+    } else {
+      const resolvedTarget = resolve(targetRoot);
+      if (isAncestorOrSame(resolvedTarget, resolvedDir)) {
+        targetRoot = highestAncestor(resolvedTarget, pending);
+      }
+    }
+  }
+  if (targetRoot === null) return;
+  syncDirectories(resolvedDir, targetRoot);
+  const resolvedTarget = resolve(targetRoot);
+  if (pending !== undefined && isAncestorOrSame(resolvedTarget, pending)) {
+    pendingAncestorSync.delete(resolvedDir);
+  }
 }
 
 /**
