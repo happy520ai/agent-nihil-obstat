@@ -553,6 +553,7 @@ export class ShadowStore {
     const temporary = `${this.#statePath}.${randomUUID()}.tmp`;
     const noFollow = typeof constants.O_NOFOLLOW === 'number' ? constants.O_NOFOLLOW : 0;
     let descriptor: number | undefined;
+    let cleanupError: unknown;
     try {
       this.#assertRoot();
       descriptor = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, 0o600);
@@ -586,7 +587,8 @@ export class ShadowStore {
       }
     } finally {
       if (descriptor !== undefined) closeSync(descriptor);
-      try { unlinkSync(temporary); } catch (error) { if (!isMissing(error)) throw error; }
+      try { unlinkSync(temporary); } catch (error) { if (!isMissing(error)) cleanupError = error; }
     }
+    if (cleanupError !== undefined) throw cleanupError;
   }
 }
