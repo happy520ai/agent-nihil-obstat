@@ -2,7 +2,7 @@
 
 **Evidence-bound task and release verdicts for agent work.**
 
-> ANO v0.1.0 是公开的 pre-1.0 早期预览版。发布制品只通过 GitHub Release 分发；npm registry 尚未发布（ADR-017）。不宣称生产级就绪、服务等级承诺、真实项目切换，也不代表 M39–M43 独立集成分支已并入。
+> ANO v0.1.0 是公开的 pre-1.0 早期预览版。发布制品只通过 GitHub Release 分发；npm registry 尚未发布（ADR-017）。不宣称生产级就绪、服务等级承诺、真实项目切换。0.1.0 安装包不含 M39–M43；这些能力已由 #33 合入 `main`，从 0.1.1 起包含。1.0 的范围与门槛见 [ADR-018](docs/adr/ADR-018-production-readiness.md)。
 
 ## 项目看板
 
