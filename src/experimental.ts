@@ -303,6 +303,11 @@ export {
   EVIDENCE_CODE_LAYER,
   CLIENT_UI_SURFACES,
   CLIENT_UI_SURFACE_STATUSES,
+  CLIENT_SUPPORT_STATUSES,
+  EFFECTIVE_CLIENT_SUPPORT_STATUSES,
+  CLIENT_SUPPORT_LABELS,
+  CLIENT_SUPPORT_MAX_AGE_DAYS,
+  CLIENT_SUPPORT_MAX_AGE_MS,
   MCP_TOOL_NAMES,
   MCP_TOOL_COUNT,
   MCP_PROTOCOL_VERSION,
@@ -336,6 +341,10 @@ export type {
   ClientUiSurfaceStatus,
   ClientUiSurfaceDeclaration,
   ClientUiSurfaceMetadata,
+  ClientSupportStatus,
+  EffectiveClientSupportStatus,
+  ClientSupportMetadata,
+  ResolvedClientSupport,
   IsolatedError,
   DetectionEvidence,
   DetectInput,
@@ -374,7 +383,16 @@ export type {
   VerifyResult,
   ClientAdapter,
 } from './clients/types.ts';
-export { defaultRegistry, createRegistry, getDescriptor, listDescriptors, resolveClientId, UnknownClientError } from './clients/registry.ts';
+export {
+  defaultRegistry,
+  createRegistry,
+  getDescriptor,
+  listDescriptors,
+  listSupportedDescriptors,
+  resolveClientId,
+  resolveClientSupportStatus,
+  UnknownClientError,
+} from './clients/registry.ts';
 export type { ClientRegistry } from './clients/registry.ts';
 export {
   doctorClients,
@@ -529,6 +547,18 @@ export {
   QODER_CONFIG_REFUSED_PREFIX,
 } from './clients/qoder.ts';
 export type { QoderAdapterOptions, QoderFs, QoderConfigCandidateDeclaration } from './clients/qoder.ts';
+export {
+  createPiAdapter,
+  PI_CLIENT_ID,
+  PI_SERVER_NAME,
+  PI_SERVER_PATH,
+  PI_PROJECT_CONFIG,
+  PI_USER_CONFIG,
+  PI_RULE_PATHS,
+  PI_IDENTITY_SOURCES,
+  PI_CONFIG_CANDIDATES,
+} from './clients/pi.ts';
+export type { PiAdapterOptions } from './clients/pi.ts';
 export {
   dshAdapter,
   piAdapter,

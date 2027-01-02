@@ -400,7 +400,11 @@ function desiredEntryFor(clientId: string, root: string): Record<string, unknown
     case 'amazon-q':
     case 'comate':
     case 'tongyi-lingma':
+    case 'jetbrains-ai':
+    case 'pi':
       return { command: process.execPath, args: [packageEntry] };
+    case 'zcode':
+      return { type: 'stdio', command: process.execPath, args: [packageEntry], enabled: true };
     default:
       return null;
   }

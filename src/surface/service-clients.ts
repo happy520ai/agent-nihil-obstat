@@ -10,6 +10,7 @@ import { CURSOR_PROJECT_CONFIG, CURSOR_SERVER_NAME, CURSOR_SERVER_PATH, CURSOR_U
 import { doctorClient, doctorClients, registerAllClientAdapters, type DoctorReport } from '../clients/doctor.ts';
 import { installClientConfig, restoreClientConfig as restoreClientConfigBase, type ClientInstallResult } from '../clients/install.ts';
 import { OPENCODE_PROJECT_ALT_CONFIG, OPENCODE_PROJECT_CONFIG, OPENCODE_SERVER_NAME, OPENCODE_SERVER_PATH, OPENCODE_USER_CONFIG } from '../clients/opencode.ts';
+import { PI_PROJECT_CONFIG, PI_SERVER_NAME, PI_SERVER_PATH, PI_USER_CONFIG } from '../clients/pi.ts';
 import { defaultRegistry, UnknownClientError } from '../clients/registry.ts';
 import { type ClientAdapter, type ClientId, type ClientReport, type ConfigScope } from '../clients/types.ts';
 import { canonicalJson, sha256Hex } from '../connect/canonical.ts';
@@ -120,10 +121,15 @@ function unsupportedClientReason(clientId: ClientId): string {
     case 'qoder':
       return 'qoder public interface is unverified (T-084) and its adapter never writes configuration; refusing to install';
     case 'dsh':
-    case 'pi':
-      return `identity or interface unclear for ${clientId}; no configuration path is declared, refusing to guess`;
+      return 'deepseek-harness uses Cordis YAML configuration and has no writable JSON target; refusing to guess';
+    case 'codegeex':
+      return 'codegeex is unsupported under ADR-018 (no open MCP interface); refusing to install';
+    case 'tabnine':
+      return 'tabnine is unsupported under ADR-018 (no free tier); refusing to install';
+    case 'replit-agent':
+      return 'replit-agent is unsupported under ADR-018 (remote URL-only MCP, free Starter tier closed); refusing to install';
     case 'zcode':
-      return 'ZCode host configuration is read-only for clients (M5/M10); refusing to modify it';
+      return 'ZCode user-level configuration is read-only for clients (M5/M10); use --config-scope workspace for <root>/.zcode/config.json';
     default:
       return `client ${clientId} has no declared writable configuration target`;
   }
@@ -260,6 +266,39 @@ export function resolveClientTarget(clientId: ClientId, options: ClientTargetOpt
         },
       };
     }
+    case 'pi': {
+      const path = explicit ?? (options.scope === 'user' ? join(home, PI_USER_CONFIG) : join(root, PI_PROJECT_CONFIG));
+      return {
+        ok: true,
+        target: {
+          clientId,
+          scope: options.scope,
+          path,
+          format: 'json',
+          serverPath: [...PI_SERVER_PATH],
+          serverName: PI_SERVER_NAME,
+          allowedRoot,
+        },
+      };
+    }
+    case 'zcode': {
+      if (options.scope !== 'workspace') {
+        return { ok: false, reason: unsupportedClientReason('zcode') };
+      }
+      const path = explicit ?? join(root, '.zcode', 'config.json');
+      return {
+        ok: true,
+        target: {
+          clientId,
+          scope: options.scope,
+          path,
+          format: 'json',
+          serverPath: ['mcp', 'servers'],
+          serverName: 'ano',
+          allowedRoot,
+        },
+      };
+    }
     default:
       return { ok: false, reason: unsupportedClientReason(clientId) };
   }
@@ -286,6 +325,10 @@ function declaredInstallEntry(clientId: ClientId, root: string): Record<string, 
       return { command: 'node', args: [packageEntry] };
     case 'opencode':
       return { type: 'local', command: ['node', packageEntry] };
+    case 'pi':
+      return { command: process.execPath, args: [packageEntry] };
+    case 'zcode':
+      return { type: 'stdio', command: process.execPath, args: [packageEntry], enabled: true };
     default:
       return null;
   }

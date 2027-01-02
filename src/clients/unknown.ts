@@ -1,17 +1,16 @@
 /**
  * Unknown-client degradation and the declarative external adapter entry point
- * (T-084 / MC-06, DSH semantic change T-097 / ADR-008 §8).
+ * (T-084 / MC-06, DSH semantic change T-097 / ADR-008 §8, Pi graduation ADR-018 S4).
  *
- * Pi still has no verifiable identity or public interface, so its adapter is a
- * fixed `unknown` degradation: every capability layer stays `unavailable`, the
- * client status is `unknown`, no path is guessed, no adapter is fabricated and
- * `validated` is never reachable. A lying injected adapter cannot change that.
+ * Both DSH (`deepseek-harness`) and Pi (`pi`) now have verified product
+ * identities and public MCP interfaces, so neither canonical client remains in
+ * the `unknown` set. `dshAdapter` and `piAdapter` stay exported here for
+ * backward compatibility and delegate to their real adapters.
  *
- * DSH is no longer part of that set. `dsh` is an alias of the real product
- * `deepseek-harness` (identity `declared`, ADR-008 §8), so the permanent ban is
- * removed and the alias is served by `src/clients/deepseek-harness.ts`. The
- * `dshAdapter` export below is only a backward-compatible re-export so existing
- * wiring keeps compiling; it is no longer an unknown degradation.
+ * The unknown-client guard (`createUnknownAdapter`, `buildUnknownClientReport`,
+ * `enforceUnknownReport`) remains active for any unidentified or synthetic
+ * `identityStatus:'unknown'` client so no unverified host can ever smuggle a
+ * `validated` verdict.
  *
  * Third-party adapters may be registered through `registerExternalAdapter`.
  * Registration is strict and never trusts a declaration by default: the four
@@ -48,22 +47,26 @@ import {
   type VerifyResult,
   weakestVerdict,
 } from './types.ts';
-import { isClientId } from './registry.ts';
+import { defaultRegistry, isClientId, type ClientRegistry } from './registry.ts';
 import { unavailableLayerReports } from './types.ts';
 import { createDeepSeekHarnessAdapter } from './deepseek-harness.ts';
+import { createPiAdapter } from './pi.ts';
 
 // ---------------------------------------------------------------------------
-// Pi unknown degradation (DSH removed: ADR-008 §8)
+// Unknown-client degradation (DSH graduated in ADR-008 §8; Pi graduated in S4)
 // ---------------------------------------------------------------------------
 
-export const UNKNOWN_CLIENT_IDS = ['pi'] as const;
-export type UnknownClientId = (typeof UNKNOWN_CLIENT_IDS)[number];
+/** Canonical clients still lacking a verified identity (empty after Pi graduation). */
+export const UNKNOWN_CLIENT_IDS = [] as const;
+export type UnknownClientId = string;
 
 export const UNKNOWN_CLIENT_STATUS = 'unknown' as const;
 export const UNKNOWN_VERDICT_CEILING = 'degraded' as const;
 
 export function isUnknownClientId(value: string): value is UnknownClientId {
-  return (UNKNOWN_CLIENT_IDS as readonly string[]).includes(value);
+  if ((UNKNOWN_CLIENT_IDS as readonly string[]).includes(value)) return true;
+  if (isClientId(value)) return defaultRegistry.get(value).identityStatus === 'unknown';
+  return false;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -104,7 +107,7 @@ export function buildUnknownClientReport(id: UnknownClientId, at: string): Clien
   }));
   return {
     schema: CLIENT_REPORT_SCHEMA,
-    clientId: id,
+    clientId: id as ClientId,
     alias: null,
     status: UNKNOWN_CLIENT_STATUS,
     coreVerdict: 'unavailable',
@@ -122,12 +125,12 @@ export function buildUnknownClientReport(id: UnknownClientId, at: string): Clien
 /**
  * Force a report into the unknown degradation. Used as a guard so a lying
  * injected adapter can never smuggle a `validated` layer into an unknown
- * client's report. Only clients that are still unknown (`pi`) are forced;
- * `deepseek-harness`/`dsh` are evidence-driven since ADR-008 §8 and are left
- * untouched.
+ * client's report. Declared canonical clients (including `deepseek-harness`
+ * and `pi`) are evidence-driven and left untouched.
  */
 export function enforceUnknownReport(report: ClientReport, at: string = report.generatedAt): ClientReport {
-  if (!isUnknownClientId(report.clientId)) return report;
+  const isUnknown = isUnknownClientId(report.clientId) || !isClientId(report.clientId);
+  if (!isUnknown) return report;
   const layers = mapLayerReports(unavailableLayerReports(at, `client:${report.clientId}`), (entry, layer) => ({
     ...entry,
     limitations: [`identity or interface unclear: ${layer} forced unavailable`],
@@ -151,24 +154,22 @@ export interface UnknownAdapterOptions {
 }
 
 /**
- * Fixed unknown adapter for clients that are still unknown (`pi`). `detect`
- * never probes an undeclared path, `inspect` always reports the unknown
- * degradation, `config` never applies, and `verify` never fabricates a
- * handshake. DSH is not accepted here (ADR-008 §8).
+ * Fixed unknown adapter for unidentified clients (`identityStatus:'unknown'`
+ * or unregistered synthetic ids). Declared canonical clients (`dsh`, `pi`,
+ * etc.) are refused here.
  */
 export function createUnknownAdapter(id: UnknownClientId, options: UnknownAdapterOptions = {}): ClientAdapter {
-  if (!isUnknownClientId(id)) {
+  if (typeof id !== 'string' || id.length === 0 || (isClientId(id) && !isUnknownClientId(id))) {
     throw new Error(`not an unknown client id: ${id}`);
   }
   const now = options.now ?? (() => new Date().toISOString());
-  const at = now();
 
   return {
-    id,
+    id: id as ClientId,
     identitySources: [],
     async detect(_input: DetectInput): Promise<DetectResult> {
       return {
-        clientId: id,
+        clientId: id as ClientId,
         detected: false,
         executablePath: null,
         version: null,
@@ -204,13 +205,11 @@ export function createUnknownAdapter(id: UnknownClientId, options: UnknownAdapte
 }
 
 /**
- * Backward-compatible export. `dsh` is an alias of `deepseek-harness` and is no
- * longer an unknown client (ADR-008 §8), so this is the real DeepSeek Harness
- * adapter; it only keeps existing wiring (`src/index.ts`, `src/surface`) and
- * integration tests compiling. `pi` keeps the unknown degradation.
+ * Backward-compatible exports. Both `dsh` (ADR-008 §8) and `pi` (ADR-018 S4)
+ * graduated out of `unknown` into declared adapters.
  */
 export const dshAdapter: ClientAdapter = createDeepSeekHarnessAdapter();
-export const piAdapter: ClientAdapter = createUnknownAdapter('pi');
+export const piAdapter: ClientAdapter = createPiAdapter();
 
 // ---------------------------------------------------------------------------
 // Declarative external adapter extension entry
@@ -289,6 +288,7 @@ function isIdentitySource(value: unknown): value is IdentitySource {
 export function validateExternalAdapter(
   declaration: unknown,
   validation: unknown,
+  registry: ClientRegistry = defaultRegistry,
 ): ExternalValidationResult {
   const issues: ExternalValidationIssue[] = [];
   const add = (code: string, message: string): void => {
@@ -303,7 +303,9 @@ export function validateExternalAdapter(
   const id = declaration.id;
   if (typeof id !== 'string' || id.length === 0) add('ID_MISSING', 'declaration.id must be a non-empty string');
   else if (!isClientId(id)) add('ID_UNKNOWN', `unknown client id: ${id}`);
-  else if (isUnknownClientId(id)) add('ID_IDENTITY_UNKNOWN', `client id ${id} has no verified identity; external adapters cannot claim it`);
+  else if (isUnknownClientId(id) || (registry.has(id) && registry.get(id).identityStatus === 'unknown')) {
+    add('ID_IDENTITY_UNKNOWN', `client id ${id} has no verified identity; external adapters cannot claim it`);
+  }
 
   if (!Array.isArray(declaration.identitySources) || declaration.identitySources.length === 0) {
     add('IDENTITY_SOURCES_MISSING', 'declaration.identitySources must be a non-empty array; no default sources are assumed');

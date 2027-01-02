@@ -39,9 +39,10 @@ import {
   type InterfaceCarrier,
   type LayerReport,
   type ProductForm,
+  type ResolvedClientSupport,
   weakestVerdict,
 } from './types.ts';
-import { defaultRegistry } from './registry.ts';
+import { defaultRegistry, resolveClientSupportStatus } from './registry.ts';
 import {
   doctorClients,
   registerAllClientAdapters,
@@ -502,10 +503,17 @@ function hasPublicInterface(descriptor: ClientDescriptor): boolean {
  * dashboard; MCP carrier -> MCP-only; otherwise none.
  */
 function fallbackUiRoute(descriptor: ClientDescriptor): UiFallback {
-  if (descriptor.identityStatus === 'unknown' || !hasPublicInterface(descriptor)) {
+  if (
+    descriptor.identityStatus === 'unknown' ||
+    descriptor.support?.status === 'unsupported' ||
+    !hasPublicInterface(descriptor)
+  ) {
     return {
       route: 'none',
-      reason: 'client identity or public interface is unknown; no UI surface or fallback is claimed',
+      reason:
+        descriptor.support?.status === 'unsupported'
+          ? 'client is unsupported; no UI surface or fallback is claimed'
+          : 'client identity or public interface is unknown; no UI surface or fallback is claimed',
     };
   }
   if (descriptor.productForms.some((form) => GRAPHICAL_PRODUCT_FORMS.has(form))) {
@@ -690,6 +698,8 @@ export interface ClientAccessPlan {
   readonly route: ClientAccessRoute;
   readonly verdict: ClientVerdict;
   readonly evidence: ClientEvidence;
+  /** ADR-018 S4 support status resolved at `client.generatedAt` (90-day freshness). */
+  readonly support: ResolvedClientSupport;
   readonly source: string;
   readonly target: ClientAccessTarget | null;
   readonly needsAuthorization: boolean;
@@ -710,6 +720,10 @@ export interface ClientAccessPlanSummary {
   readonly skip: number;
   readonly writable: number;
   readonly requireAuthorization: number;
+  readonly tested: number;
+  readonly needsRetest: number;
+  readonly untested: number;
+  readonly unsupported: number;
 }
 
 export interface ClientAccessPlanReport {
@@ -784,7 +798,7 @@ const CLIENT_ACCESS_DECLARATIONS: Readonly<Record<ClientId, ClientAccessDeclarat
   },
   'replit-agent': {
     route: 'skip',
-    reason: 'cloud-only service: no local MCP/configuration interface; refusing to generate an invalid config',
+    reason: 'unsupported under ADR-018: official custom MCP is remote URL-only (no local stdio process) and free Starter tier closed to new builders in 2026-11',
     target: null,
     rulePaths: [],
     cli: [],
@@ -826,7 +840,7 @@ const CLIENT_ACCESS_DECLARATIONS: Readonly<Record<ClientId, ClientAccessDeclarat
   },
   tabnine: {
     route: 'skip',
-    reason: 'IDE-plugin + cloud only: no public MCP interface; refusing to generate an invalid config',
+    reason: 'unsupported under ADR-018: no free tier available; support claim removed and no config generated',
     target: null,
     rulePaths: [],
     cli: [],
@@ -839,15 +853,15 @@ const CLIENT_ACCESS_DECLARATIONS: Readonly<Record<ClientId, ClientAccessDeclarat
     cli: ['kiro-cli'],
   },
   'jetbrains-ai': {
-    route: 'skip',
-    reason: 'IDE-plugin only: no public MCP interface; refusing to generate an invalid config',
-    target: null,
+    route: 'mcp',
+    reason: 'official MCP docs confirmed: Junie CLI reads <root>/.junie/mcp/mcp.json; IDE AI Assistant configures stdio/HTTP JSON manually in Settings | Tools | AI Assistant | Model Context Protocol (MCP)',
+    target: { scope: 'project', path: '<root>/.junie/mcp/mcp.json', format: 'json', serverPath: ['mcpServers'], serverName: 'ano' },
     rulePaths: [],
-    cli: [],
+    cli: ['junie'],
   },
   codegeex: {
     route: 'skip',
-    reason: 'IDE-plugin only: no public local MCP interface; refusing to generate an invalid config',
+    reason: 'unsupported under ADR-018: no open local MCP interface found; support claim removed and no config generated',
     target: null,
     rulePaths: [],
     cli: [],
@@ -903,18 +917,18 @@ const CLIENT_ACCESS_DECLARATIONS: Readonly<Record<ClientId, ClientAccessDeclarat
     cli: [],
   },
   pi: {
-    route: 'skip',
-    reason: 'identity or interface unclear: no declared public source and no config path may be guessed',
-    target: null,
-    rulePaths: [],
-    cli: [],
+    route: 'mcp',
+    reason: 'Pi supports built-in MCP (<root>/.pi/mcp.json / pi mcp add) and third-party MCP extensions (e.g. pi-mcp-adapter)',
+    target: { scope: 'project', path: '<root>/.pi/mcp.json', format: 'json', serverPath: ['mcpServers'], serverName: 'ano' },
+    rulePaths: ['AGENTS.md', 'CLAUDE.md'],
+    cli: ['pi', 'mcp', 'add'],
   },
   zcode: {
-    route: 'skip',
-    reason: 'ZCode host configuration is read-only for clients (M5/M10); refusing to modify it',
-    target: null,
+    route: 'mcp',
+    reason: 'workspace-scope <root>/.zcode/config.json (mcp.servers.ano); user-level ~/.zcode/cli/config.json remains read-only',
+    target: { scope: 'workspace', path: '<root>/.zcode/config.json', format: 'json', serverPath: ['mcp', 'servers'], serverName: 'ano' },
     rulePaths: ['AGENTS.md'],
-    cli: [],
+    cli: ['zcode'],
   },
 };
 
@@ -1010,6 +1024,9 @@ export function planClientAccess(
     client.recovery.evidence,
   ]);
 
+  const descriptor = defaultRegistry.has(client.clientId) ? defaultRegistry.get(client.clientId) : undefined;
+  const support = resolveClientSupportStatus(descriptor, client.generatedAt);
+
   return {
     clientId: client.clientId,
     alias: client.alias,
@@ -1017,6 +1034,7 @@ export function planClientAccess(
     route,
     verdict,
     evidence,
+    support,
     source: `client:${client.clientId}`,
     target,
     needsAuthorization,
@@ -1027,6 +1045,11 @@ export function planClientAccess(
     limitations: dedupe([
       ...client.limitations,
       ...(reason === null ? [] : [reason]),
+      ...(support.effectiveStatus === 'needs-retest'
+        ? [
+            `support status needs-retest (需重测): last tested ${support.testedAt ?? 'unknown'} (${support.ageDays ?? 'unknown'} days ago, limit ${support.maxAgeDays} days)`,
+          ]
+        : []),
       ...(route === 'mcp' && writable
         ? ['apply requires the declared config file to already exist; config.ts refuses to create a missing file']
         : []),
@@ -1068,6 +1091,10 @@ export function planAccessReport(
     skip: clients.filter((client) => client.route === 'skip').length,
     writable: clients.filter((client) => client.target !== null && client.target.format === 'json').length,
     requireAuthorization: clients.filter((client) => client.needsAuthorization).length,
+    tested: clients.filter((client) => client.support.effectiveStatus === 'tested').length,
+    needsRetest: clients.filter((client) => client.support.effectiveStatus === 'needs-retest').length,
+    untested: clients.filter((client) => client.support.effectiveStatus === 'untested').length,
+    unsupported: clients.filter((client) => client.support.effectiveStatus === 'unsupported').length,
   };
   return {
     schema: CLIENT_ACCESS_PLAN_SCHEMA,

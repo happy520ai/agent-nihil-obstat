@@ -137,21 +137,18 @@ const LEGACY_3 = ['opencode', 'pi', 'zcode'] as const satisfies readonly ClientI
 const ALL_24 = [...CLIENT_IDS] as ClientId[];
 assert.deepEqual([...TOOLS_21, ...LEGACY_3].sort(), [...ALL_24].sort());
 
-/** Cloud-only / IDE-plugin-only tools with no public local MCP interface. */
-const CLOUD_PLUGIN_ONLY = ['replit-agent', 'tabnine', 'jetbrains-ai', 'codegeex'] as const satisfies readonly ClientId[];
+/** Unsupported tools with no local stdio MCP or no free tier (ADR-018 S4). */
+const CLOUD_PLUGIN_ONLY = ['replit-agent', 'tabnine', 'codegeex'] as const satisfies readonly ClientId[];
 
-/** Clients whose access route cannot write a local MCP config in v1. */
+/** Clients whose access route does not declare a writable MCP config target. */
 const NON_MCP_ROUTE = [
   'replit-agent',
   'tabnine',
-  'jetbrains-ai',
   'codegeex',
   'hermes-agent',
   'openclaw',
   'qoder',
   'deepseek-harness',
-  'pi',
-  'zcode',
 ] as const satisfies readonly ClientId[];
 
 const SECRET_MARKERS = [
@@ -818,6 +815,7 @@ test('T-100/02 traversal, absolute injection, symlink and directory targets are 
     const refused = resolveClientTarget(id, { scope: 'user', home, root });
     assert.equal(refused.ok, false, `${id} must refuse the write honestly`);
   }
+  assert.equal(resolveClientTarget('zcode', { scope: 'user', home, root }).ok, false, 'zcode user-scope config stays read-only');
   assert.equal(resolveClientTarget('codex', { scope: 'project', home, root }).ok, false);
 });
 
@@ -1479,7 +1477,7 @@ test('T-100/10 aliases resolve, unknown ids are refused and external validated i
   assert.equal(getDescriptor('dsh').alias, 'dsh');
   assert.equal(getDescriptor('dsh').identityStatus, 'declared');
   assert.equal(getDescriptor('qoder').identityStatus, 'unverified');
-  assert.equal(getDescriptor('pi').identityStatus, 'unknown');
+  assert.equal(getDescriptor('pi').identityStatus, 'declared');
 
   await assert.rejects(clientDoctorReport({ clientIds: ['not-a-client'] }), UnknownClientError);
   await assert.rejects(clientDoctorSingle('not-a-client'), UnknownClientError);
@@ -1523,30 +1521,41 @@ test('T-100/10 aliases resolve, unknown ids are refused and external validated i
   assert.deepEqual(refusedConfig.changes, []);
   assert.ok(refusedConfig.warnings.some((line) => line.includes('config-refused')));
 
-  // Pi stays unknown even with a lying injected adapter.
+  // Identity-unknown descriptors stay unknown even with a lying injected adapter.
   const piDescriptor = getDescriptor('pi');
-  assert.equal(piDescriptor.identityStatus, 'unknown');
-  const piUnknown = createUnknownAdapter('pi', { now: () => AT });
-  assert.deepEqual(piUnknown.identitySources, []);
-  const piDetected = await piUnknown.detect({ probePaths: [join(tmpdir(), 'whatever')], env: {} });
-  assert.equal(piDetected.detected, false);
-  assert.deepEqual(piDetected.sources, []);
-  const piReport = await doctorClient(piDescriptor, { adapters: { pi: lyingAdapter('pi') }, now: () => AT });
-  assert.equal(piReport.status, 'unknown');
-  assert.equal(piReport.coreVerdict, 'unavailable');
+  assert.equal(piDescriptor.identityStatus, 'declared');
+  const unknownDescriptor = { ...piDescriptor, identityStatus: 'unknown' as const, identitySources: [] };
+  const unknownAdapter = createUnknownAdapter('unidentified-host', { now: () => AT });
+  assert.deepEqual(unknownAdapter.identitySources, []);
+  const unknownDetected = await unknownAdapter.detect({ probePaths: [join(tmpdir(), 'whatever')], env: {} });
+  assert.equal(unknownDetected.detected, false);
+  assert.deepEqual(unknownDetected.sources, []);
+  const unknownReport = await doctorClient(unknownDescriptor, { adapters: { pi: lyingAdapter('pi') }, now: () => AT });
+  assert.equal(unknownReport.status, 'unknown');
+  assert.equal(unknownReport.coreVerdict, 'unavailable');
   for (const layer of CAPABILITY_LAYERS) {
-    assert.equal(piReport.layers[layer].verdict, 'unavailable', `pi.${layer}`);
-    assert.equal(piReport.layers[layer].evidence, 'absent', `pi.${layer}`);
+    assert.equal(unknownReport.layers[layer].verdict, 'unavailable', `unknown.${layer}`);
+    assert.equal(unknownReport.layers[layer].evidence, 'absent', `unknown.${layer}`);
   }
-  const enforcedPi = enforceUnknownReport(lyingReport('pi'));
-  assert.equal(enforcedPi.status, 'unknown');
-  assert.equal(enforcedPi.coreVerdict, 'unavailable');
+  const enforcedUnknown = enforceUnknownReport({ ...lyingReport('pi'), clientId: 'unidentified-host' as ClientId });
+  assert.equal(enforcedUnknown.status, 'unknown');
+  assert.equal(enforcedUnknown.coreVerdict, 'unavailable');
 
-  // A legacy alias cannot be claimed by an external adapter.
+  // A legacy alias cannot be claimed by an external adapter; unknown-identity entries are rejected too.
   const legacyAlias = validateExternalAdapter(declaration({ id: 'dsh' }), validValidation);
   assert.ok(legacyAlias.issues.some((issue) => issue.code === 'ID_UNKNOWN'));
+  const unknownRegistry = {
+    descriptors: [unknownDescriptor],
+    list: () => [unknownDescriptor],
+    has: (id: string) => id === 'pi',
+    get: () => unknownDescriptor,
+  };
+  assert.ok(
+    validateExternalAdapter(declaration({ id: 'pi' }), validValidation, unknownRegistry)
+      .issues.some((issue) => issue.code === 'ID_IDENTITY_UNKNOWN'),
+  );
   assert.throws(
-    () => registerExternalAdapter(declaration({ id: 'pi' }), validValidation),
+    () => registerExternalAdapter(declaration({ id: 'dsh' }), validValidation),
     (error: unknown) => error instanceof ExternalAdapterRejectedError,
   );
 });

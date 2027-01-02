@@ -105,7 +105,7 @@ const EXPECTED_UI_ROUTES: Readonly<Record<string, ClientUiRoute>> = {
   zed: 'browser-dashboard',
   tabnine: 'none',
   'amazon-q': 'browser-dashboard',
-  'jetbrains-ai': 'none',
+  'jetbrains-ai': 'browser-dashboard',
   codegeex: 'none',
   'tongyi-lingma': 'browser-dashboard',
   comate: 'browser-dashboard',
@@ -113,7 +113,7 @@ const EXPECTED_UI_ROUTES: Readonly<Record<string, ClientUiRoute>> = {
   codebuddy: 'browser-dashboard',
   'deepseek-harness': 'browser-dashboard',
   opencode: 'mcp-only',
-  pi: 'none',
+  pi: 'mcp-only',
   zcode: 'zcode-session-panel',
 };
 
@@ -133,7 +133,7 @@ const EXPECTED_ACCESS_ROUTES: Readonly<Record<string, ClientAccessRoute>> = {
   zed: 'mcp',
   tabnine: 'skip',
   'amazon-q': 'mcp',
-  'jetbrains-ai': 'skip',
+  'jetbrains-ai': 'mcp',
   codegeex: 'skip',
   'tongyi-lingma': 'mcp',
   comate: 'mcp',
@@ -141,8 +141,8 @@ const EXPECTED_ACCESS_ROUTES: Readonly<Record<string, ClientAccessRoute>> = {
   codebuddy: 'mcp',
   'deepseek-harness': 'explicit-workflow',
   opencode: 'mcp',
-  pi: 'skip',
-  zcode: 'skip',
+  pi: 'mcp',
+  zcode: 'mcp',
 };
 
 interface ReportOptions {
@@ -371,9 +371,9 @@ test('UI-only routes preserve the current access plans and four capability colum
     home: 'C:\\ano-m25-home',
     root: 'C:\\ano-m25-root',
   });
-  assert.equal(zcodePlan.route, 'skip');
-  assert.equal(zcodePlan.target, null);
-  assert.equal(zcodePlan.needsAuthorization, false);
-  assert.equal(zcodePlan.confirm, false);
+  assert.equal(zcodePlan.route, 'mcp');
+  assert.equal(zcodePlan.target?.scope, 'workspace');
+  assert.equal(zcodePlan.needsAuthorization, true);
+  assert.equal(zcodePlan.confirm, true);
   assert.equal(resolveClientUiRoute(defaultRegistry.get('zcode')), 'zcode-session-panel');
 });
