@@ -74,16 +74,42 @@ try {
     mcpSha256: createHash('sha256').update(await readFile(mcp)).digest('hex'),
   };
   // Both documented entries must resolve from an installed package.
-  const entries = spawnSync(process.execPath, ['--input-type=module', '-e', "const stable = await import('agent-nihil-obstat'); const experimental = await import('agent-nihil-obstat/experimental'); console.log(JSON.stringify({ stable: Object.keys(stable).sort(), experimental: Object.keys(experimental).length }));"], { cwd: install, encoding: 'utf8' });
+  const entries = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      [
+        "const stable = await import('agent-nihil-obstat');",
+        "const experimental = await import('agent-nihil-obstat/experimental');",
+        "const expectedExperimental = ['Ledger', 'verifyTask', 'RepositoryShadow', 'brief'];",
+        "const missingExperimental = expectedExperimental.filter((name) => !(name in experimental));",
+        'console.log(JSON.stringify({ stable: Object.keys(stable).sort(), experimental: Object.keys(experimental).length, missingExperimental }));',
+      ].join(' '),
+    ],
+    { cwd: install, encoding: 'utf8' },
+  );
   assert.equal(entries.status, 0, entries.stderr);
   result.entries = JSON.parse(entries.stdout);
   assert.deepEqual((result.entries as { stable: string[] }).stable, ['connectMcpServer', 'startMcpServer', 'toolCatalog']);
-  if (suppliedTarball === undefined) {
-    // A compiled file without a source is left over from an earlier build.
-    const compiled = (await readdir(join(packageDir, 'dist'), { recursive: true })).filter((file) => file.endsWith('.js'));
-    const orphans = compiled.filter((file) => !existsSync(new URL(`../src/${file.replaceAll('\\', '/').replace(/\.js$/u, '.ts')}`, import.meta.url)));
-    assert.ok(compiled.length > 200, 'the package must contain the compiled sources');
-    assert.deepEqual(orphans, [], 'the package must not ship stale compiled files');
+  assert.deepEqual((result.entries as { missingExperimental: string[] }).missingExperimental, []);
+  for (const declaration of ['dist/index.d.ts', 'dist/experimental.d.ts']) {
+    const content = await readFile(join(packageDir, declaration), 'utf8');
+    assert.ok(content.trim().length > 0, `declaration file missing or empty: ${declaration}`);
+  }
+  if (suppliedTarball === undefined || process.env.ANO_PACK_VERIFY_SOURCE_TREE === '1') {
+    // A compiled file or declaration without a source is left over from an earlier build.
+    const distFiles = (await readdir(join(packageDir, 'dist'), { recursive: true })).map((file) => file.replaceAll('\\', '/'));
+    const compiled = distFiles.filter((file) => file.endsWith('.js') || file.endsWith('.d.ts'));
+    const orphans = compiled.filter((file) => {
+      const stem = file.endsWith('.d.ts') ? file.slice(0, -'.d.ts'.length) : file.slice(0, -'.js'.length);
+      return !existsSync(new URL(`../src/${stem}.ts`, import.meta.url));
+    });
+    assert.ok(compiled.length > 400, 'the package must contain compiled js and d.ts outputs');
+    assert.deepEqual(orphans, [], 'the package must not ship stale compiled files or declarations');
+    result.orphanCheck = 'passed';
+  } else {
+    result.orphanCheck = 'skipped:external-tarball';
   }
   const binVersion = spawnSync(process.execPath, [join(install, 'node_modules', 'agent-nihil-obstat', 'dist', 'surface', 'cli.js'), '--help'], { encoding: 'utf8' });
   assert.equal(binVersion.status, 0, binVersion.stderr);
