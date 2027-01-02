@@ -39,7 +39,7 @@ const INSTALL_GRANT = ['--granted-by', 'Alice', '--statement', 'authorize ANO cl
 test('T-153 CLI 参数/标志错误出口返回 2 且不落盘', async (t) => {
   const root = rootFor(t);
   const cases: ReadonlyArray<{ argv: readonly string[]; match: RegExp }> = [
-    { argv: ['brief', '--context-budget', '20'], match: /requires --memory-context/u },
+    { argv: ['brief', '--context-budget', '1.5'], match: /integer between 1 and 10000/u },
     { argv: ['brief', '--memory-context', '--context-budget', '0'], match: /integer between 1 and 10000/u },
     { argv: ['track', 'update', '--id', 'T1', '--status', 'bogus'], match: /--status must be/u },
     { argv: ['track', 'complete', '--id', 'T1'], match: /--evidence-id/u },

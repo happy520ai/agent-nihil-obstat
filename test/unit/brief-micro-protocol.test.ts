@@ -1,7 +1,7 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compileContextPacket, compileMicroProtocolCards, expandMicroProtocolItems } from '../../src/context/context-compiler.ts';
@@ -44,6 +44,8 @@ describe('S3-03 micro-protocol brief index cards & lazy recall fetch', () => {
     const microBrief = await brief(root, { micro_protocol: true, context_budget: 2500 });
 
     assert.equal(microBrief.protocol, 'ano.micro.v1');
+    assert.equal('memory_context' in microBrief, false);
+    assert.equal(existsSync(join(root, '.ano', 'memory', 'probes')), false, 'micro mode must not freeze a memory context');
     const cards = microBrief.cards as Array<{ id: string; gist: string; anchor: string | null }>;
     assert.equal(cards.length, 1);
     assert.equal(cards[0]!.id, noteId);

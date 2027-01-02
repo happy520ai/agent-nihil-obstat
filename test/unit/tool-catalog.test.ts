@@ -69,7 +69,7 @@ test('brief source-read branches are strict and mutually exclusive', () => {
   assert.equal(brief.input.safeParse({ source_read: true, source_file: 'src/a.ts', source_file_page_bytes: 512 }).success, true);
   assert.equal(brief.input.safeParse({ source_read: true, source_pm_tasks: true, source_pm_page_bytes: 512 }).success, true);
   assert.equal(brief.input.safeParse({ include_memory_context: false }).success, false, 'the flag is a literal true');
-  assert.equal(brief.input.safeParse({ context_budget: 8 }).success, false, 'a budget requires the opt-in flag');
+  assert.equal(brief.input.safeParse({ context_budget: 8 }).success, true, 'a standalone budget opts into memory context');
   assert.equal(brief.input.safeParse({ source_cursor: 'cursor' }).success, false, 'cursor requires source_read=true');
   assert.equal(brief.input.safeParse({ source_read: true, include_memory_context: true }).success, false, 'source pages cannot be mixed with probe context freezing');
   assert.equal(brief.input.safeParse({ source_read: true, source_all_events: true, source_task_ids: ['T-1'] }).success, false, 'all-events scope cannot be mixed with task scope');
@@ -126,4 +126,19 @@ test('verify scope=context is strict and separate from Gate evidence fields', ()
   assert.equal(verify.input.safeParse({ ...context, target: '0.1.0' }).success, false, 'release fields are rejected for context');
   assert.equal(verify.input.safeParse({ ...context, evidence_id: 'E1' }).success, false, 'context verify never carries Gate evidence');
   assert.equal(verify.input.safeParse({ scope: 'task', idem_key: 'T1', task_id: 'T1', argv: ['node'], test_files: ['test/a.test.ts'], context_id: 'ctx-1' }).success, false, 'context fields are rejected for task verify');
+});
+
+test('brief standalone budgets retain validation, modes and the public object schema', () => {
+  const brief = toolCatalog.find((tool) => tool.name === 'brief')!;
+  for (const context_budget of [1, 4000, 10_000]) {
+    assert.equal(brief.input.safeParse({ context_budget }).success, true);
+    assert.equal(brief.input.safeParse({ include_memory_context: true, context_budget }).success, true);
+    assert.equal(brief.input.safeParse({ micro_protocol: true, context_budget }).success, true);
+    assert.equal(brief.input.safeParse({ source_read: true, context_budget }).success, false);
+  }
+  for (const context_budget of [0, -1, 1.5, 10_001, NaN, Infinity, '4000', null]) {
+    assert.equal(brief.input.safeParse({ context_budget }).success, false, String(context_budget));
+  }
+  assert.equal(brief.input.safeParse({ include_memory_context: false, context_budget: 4000 }).success, false);
+  assert.equal(brief.input.safeParse({ context_budget: 4000, unexpected: true }).success, false);
 });

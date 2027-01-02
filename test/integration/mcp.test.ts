@@ -644,3 +644,35 @@ test('MCP dispatches the takeover lifecycle through track while tools stay at se
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('stdio MCP brief accepts a standalone context budget without changing explicit modes', async () => {
+  const root = await gitProject();
+  const client = await connect(root);
+  try {
+    const result = await client.callTool({ name: 'brief', arguments: { root, context_budget: 4000 } });
+    assert.notEqual(result.isError, true, text(result));
+    const content = result.content as Array<{ type: string; text?: string }>;
+    const implicit = JSON.parse(content.find((item) => item.type === 'text')!.text!);
+    assert.match(implicit.memory_context.context_id, /^ctx-[0-9a-f]{32}$/u);
+    const explicitResult = await client.callTool({ name: 'brief', arguments: { root, include_memory_context: true, context_budget: 4000 } });
+    assert.notEqual(explicitResult.isError, true, text(explicitResult));
+    const explicit = JSON.parse((explicitResult.content as Array<{ text: string }>)[0]!.text);
+    assert.equal(implicit.memory_context.context_id, explicit.memory_context.context_id);
+    const frozen = JSON.parse(await readFile(join(root, '.ano', 'memory', 'probes', `${implicit.memory_context.context_id}.json`), 'utf8'));
+    assert.equal(frozen.rules.budget.max_nodes, 4000);
+    const microResult = await client.callTool({ name: 'brief', arguments: { root, micro_protocol: true, context_budget: 4000 } });
+    assert.notEqual(microResult.isError, true, text(microResult));
+    const micro = JSON.parse((microResult.content as Array<{ text: string }>)[0]!.text);
+    assert.equal('memory_context' in micro, false);
+    const tools = await client.listTools();
+    const schema = tools.tools.find((tool) => tool.name === 'brief')!.inputSchema;
+    assert.equal(schema.type, 'object');
+    assert.ok('context_budget' in properties({ inputSchema: schema }));
+    const mixed = await client.callTool({ name: 'brief', arguments: { root, source_read: true, context_budget: 4000 } });
+    assert.equal(mixed.isError, true);
+    assert.match(text(mixed), /source_read cannot be combined with memory-context fields/u);
+  } finally {
+    await client.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

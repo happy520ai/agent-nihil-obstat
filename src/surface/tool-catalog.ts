@@ -156,7 +156,7 @@ const recallSchema = z.object({
 const briefSchema = z.object({
   root,
   include_memory_context: z.literal(true).optional(),
-  context_budget: z.number().int().positive().max(10_000).optional(),
+  context_budget: z.number().int().positive().max(10_000).optional().describe('Budget from 1 to 10000. By itself, enables memory context and limits AnchorProbe candidate nodes (not tokens). With micro_protocol=true, limits characters instead. Cannot be combined with source_read=true.'),
   micro_protocol: z.literal(true).optional(),
   source_read: z.literal(true).optional(),
   source_snapshot_id: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
@@ -178,9 +178,8 @@ const briefSchema = z.object({
   /** M41-01: read-only capability overview over explicit host roots. */
   capability_roots: z.array(z.string().min(1)).max(256).optional(),
 }).strict().superRefine((value, context) => {
-  if (value.context_budget !== undefined && value.include_memory_context !== true && value.micro_protocol !== true) {
-    context.addIssue({ code: 'custom', path: ['context_budget'], message: 'context_budget requires include_memory_context=true or micro_protocol=true' });
-  }
+  // A budget alone opts into memory context in the service. Keep this schema
+  // an object (not a transform) so MCP lists its properties and constraints.
   const sourceOptions = value.source_snapshot_id !== undefined || value.source_cursor !== undefined || value.source_page_bytes !== undefined
     || value.source_task_ids !== undefined || value.source_all_events !== undefined || value.source_files !== undefined
     || value.source_file !== undefined || value.source_file_snapshot_id !== undefined || value.source_file_cursor !== undefined

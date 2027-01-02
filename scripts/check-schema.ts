@@ -48,7 +48,9 @@ export const PINNED: SchemaPins = {
   tools: {
     // T-202 adds opt-in raw source paging for ledger events, PM task records
     // and project files; T-256 adds opt-in micro_protocol index card projection.
-    brief: '93dcf6bf64a388289c7775875b88ec7d147a877c19d85da04a808db534cd68ed',
+    // Standalone context_budget now opts into memory context; describe its
+    // node/character units without changing the seven-tool surface.
+    brief: '9c7d66b584d25e734e352ccf83aa627eee39828cf883e2920786a8384b20c293',
     explore: 'cb3ae02fc86590300f507d6d5ada9045af904f92879c93606102b8705a418fcd',
     // Connect v1 adds opt-in source/query/limit and connection lifecycle operations.
     // The seven tool names and Gate/ledger event contracts remain unchanged.

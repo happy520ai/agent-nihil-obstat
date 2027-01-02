@@ -187,6 +187,15 @@ test('unmet checks are capped and the recovery marker survives both brief paths'
     assert.deepEqual(response.task_recovery, { available: false, reason: 'LOCK_TIMEOUT' });
     assert.ok(utf8Length(response) <= 6_000, 'degraded responses stay small');
   }
+  for (const input of [{ context_budget: 4000 }, { include_memory_context: true as const, context_budget: 4000 }]) {
+    const response = await brief(root, input, { lockTimeoutMs: 30 });
+    assert.deepEqual(response.memory_context, { available: false, reason: 'LOCK_TIMEOUT' });
+    assert.equal(response.tasks, null, 'an implicit budget never hides locked task recovery');
+  }
+  for (const input of [{}, { micro_protocol: true as const, context_budget: 4000 }]) {
+    const response = await brief(root, input, { lockTimeoutMs: 30 });
+    assert.equal('memory_context' in response, false, 'plain and micro-protocol brief keep memory context disabled');
+  }
   await rm(viewsPath);
   const recovered = await brief(root);
   assert.ok(Array.isArray(recovered.tasks));
